@@ -15,8 +15,8 @@ import { publicLocationBounds, snapPublicLocation } from '../../../../src/shared
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { gunBaseURL } from '../../helpers/ports';
 
-// The walk's home: its 10 km square is centred about 5 km west, outside a 1 km box around here.
-const HOME = { latitude: 32.9183, longitude: -117.1789 };
+// Golden Gate Park: its 10 km square is centred about 4 km east, outside a 3 km box around here.
+const HOME = { latitude: 37.7694, longitude: -122.48 };
 const JERRY = { latitude: HOME.latitude + 0.0006, longitude: HOME.longitude + 0.0004 };
 
 test.describe('Map: a rough fix next to me is on my box', () => {

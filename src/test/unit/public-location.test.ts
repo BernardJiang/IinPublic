@@ -81,7 +81,7 @@ describe('public location', () => {
   // OPEN-81 walk 2026-12-13: the P30's fixes alternated between ~20 m and ~600 m accuracy; each poor
   // one moved it to a 10 km square centred 5 km west, so the people next to it fell outside its area.
   it('keeps the finer square while a less accurate fix still agrees with it', () => {
-    const home = { latitude: 32.9186, longitude: -117.1782 };
+    const home = { latitude: 37.7694, longitude: -122.48 };
     const previous = snapPublicLocation(home, 1_000);
     const fuzzy = { latitude: home.latitude + 0.002, longitude: home.longitude - 0.003, accuracy: 600 };
     expect(publicLocationFor(fuzzy, 'neighborhood')?.precisionMeters).toBe(10_000);

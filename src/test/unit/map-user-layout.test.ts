@@ -4,6 +4,8 @@ import { layoutMapUsers, layoutVisitedAreas, selfMapPosition, type UserLayoutSou
 import { createMapUserDots } from '../../web/ui/chatroom-map-view';
 
 const center = snapPublicLocation({ latitude: 32.7157, longitude: -117.1611 }, 1_000);
+/** Golden Gate Park: the 10 km square around it is centred about 4 km away. */
+const PARK = { latitude: 37.7694, longitude: -122.48 };
 const source: UserLayoutSource = { selfUserId: 'me', selfPoint: center, roomMemberIds: new Set(['friend']) };
 const dot = (userId: string, traveler = false) => ({ ...center, userId, traveler });
 const viewport = (scale = 25_000, zoom = 15) => ({
@@ -16,9 +18,9 @@ describe('map shared-location layout', () => {
   // OPEN-81 walk 2026-12-13: two GPS-less phones on the same desk published 10 km squares centred
   // 5 km away and were drawn off-screen, outside the viewer's 1 km box.
   it('puts people whose coarser square holds mine on my box, not at that square’s far centre', () => {
-    const home = snapPublicLocation({ latitude: 32.9183, longitude: -117.1789 }, 1_000);
-    const rough = { ...snapPublicLocation({ latitude: 32.9189, longitude: -117.1785 }, 10_000), userId: 'tablet', traveler: false };
-    const elsewhere = { ...snapPublicLocation({ latitude: 33.2, longitude: -117.1789 }, 10_000), userId: 'far', traveler: false };
+    const home = snapPublicLocation(PARK, 1_000);
+    const rough = { ...snapPublicLocation(PARK, 10_000), userId: 'tablet', traveler: false };
+    const elsewhere = { ...snapPublicLocation({ latitude: 38.1, longitude: PARK.longitude }, 10_000), userId: 'far', traveler: false };
     expect(publicLocationContains(home, rough)).toBe(false);
     const { groups } = layoutMapUsers({ selfUserId: 'me', selfPoint: home, roomMemberIds: new Set() }, [rough, elsewhere], viewport());
     const bounds = publicLocationBounds(home);
@@ -33,9 +35,9 @@ describe('map shared-location layout', () => {
 
   // OPEN-81 walk 2026-12-13: the C10's ±2 km fix sat 600 m east of the 10 km square hysteresis kept.
   it('keeps my marker inside my box when my fix sits just past a held square’s edge', () => {
-    const box = { latitude: 32.923105, longitude: -117.233854, precisionMeters: 10_000 as const };
-    const gps = { latitude: 32.91891891891892, longitude: -117.17371818878938 };
+    const box = snapPublicLocation(PARK, 10_000);
     const bounds = publicLocationBounds(box);
+    const gps = { latitude: PARK.latitude, longitude: bounds.east + 0.006 };
     const shown = selfMapPosition({ selfPoint: box, selfGpsPoint: gps })!;
     expect(shown.latitude).toBe(gps.latitude);
     expect(shown.longitude).toBeLessThan(bounds.east);
@@ -44,7 +46,7 @@ describe('map shared-location layout', () => {
       .groups.find((group) => group.kind === 'self')!;
     expect(self.displayPoint).toEqual(shown);
     // Inside the box, my exact fix is shown unchanged.
-    const inside = { latitude: 32.92, longitude: -117.2 };
+    const inside = { latitude: PARK.latitude, longitude: box.longitude + 0.03 };
     expect(selfMapPosition({ selfPoint: box, selfGpsPoint: inside })).toEqual(inside);
   });
 
