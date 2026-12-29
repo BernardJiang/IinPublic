@@ -65,8 +65,8 @@ Wi-Fi or Bluetooth is a normal user, a tablet without it is a Traveler.
 
 The marker is part of the person's own signed card, so it is self-declared. It is shown as a tiny ✈ on
 the top-right corner of the avatar, partly over it, never as a separate icon or a "✈ Traveler" label.
-The bottom-right corner belongs to the 🤖: that person's chatbot gave the latest answer to a Talk of
-mine (`src/web/ui/avatar-marks.ts`).
+The bottom-right corner belongs to the 🤖, only in the lists a Talk's numbers open: that person's
+chatbot answered that Talk (`src/web/ui/avatar-marks.ts`).
 
 The **area size** applies to either kind and defines the actual published blurred cell used for
 Nearby counting:

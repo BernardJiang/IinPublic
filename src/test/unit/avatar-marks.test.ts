@@ -3,13 +3,9 @@
 import type { ExchangeRecord } from '../../core/exchanges';
 
 let exchanges: Partial<ExchangeRecord>[] = [];
-let revision = 0;
-jest.mock('../../web/services/exchange-view', () => ({
-  readExchanges: () => exchanges,
-  exchangesRevision: () => revision,
-}));
+jest.mock('../../web/services/exchange-view', () => ({ readExchanges: () => exchanges }));
 
-import { avatarMarksHtml, setTravelers, smallAvatarHtml } from '../../web/ui/avatar-marks';
+import { answeredByChatbot, avatarMarksHtml, setTravelers, smallAvatarHtml } from '../../web/ui/avatar-marks';
 
 const text = (key: string): string => key;
 const marks = (html: string): string[] => {
@@ -17,33 +13,39 @@ const marks = (html: string): string[] => {
   box.innerHTML = html;
   return [...box.querySelectorAll('.avatar-badge')].map((mark) => `${mark.textContent}:${mark.getAttribute('aria-label')}`);
 };
-const answer = (peerId: string, answerMode: 'auto' | 'manual', respondedAt: string, direction: 'sent' | 'received' = 'sent') => ({
-  peerId, answerMode, respondedAt, date: respondedAt, direction, talkId: `${peerId}-${respondedAt}`, answers: [{ questionId: 'q', answerId: 'a', answerText: 'Yes' }],
+const answer = (peerId: string, talkId: string, answerMode: 'auto' | 'manual', respondedAt = '2026-12-02T10:00:00Z', more: Partial<ExchangeRecord> = {}) => ({
+  peerId, talkId, answerMode, respondedAt, date: respondedAt, direction: 'sent' as const, answers: [{ questionId: 'q', answerId: 'a', answerText: 'Yes' }], ...more,
 });
-const set = (rows: Partial<ExchangeRecord>[]): void => { exchanges = rows; revision += 1; };
+const byChatbot = (...talkIds: string[]): string[] => [...answeredByChatbot(talkIds)];
 
 describe('marks on a person\'s avatar', () => {
-  beforeEach(() => { set([]); setTravelers(new Set()); });
+  beforeEach(() => { exchanges = []; setTravelers(new Set()); });
 
-  it('🤖 follows the latest answer to a Talk of mine', () => {
-    expect(marks(avatarMarksHtml('bob', text))).toEqual([]);
-    set([answer('bob', 'manual', '2026-12-01T10:00:00Z'), answer('bob', 'auto', '2026-12-02T10:00:00Z')]);
-    expect(marks(avatarMarksHtml('bob', text))).toEqual(['🤖:answeredByTheirChatbot']);
-    set([answer('bob', 'auto', '2026-12-02T10:00:00Z'), answer('bob', 'manual', '2026-12-03T10:00:00Z')]);
-    expect(marks(avatarMarksHtml('bob', text))).toEqual([]);
+  it('🤖 belongs to the answer to one Talk, not to the person', () => {
+    exchanges = [answer('bob', 'jazz', 'auto'), answer('bob', 'walk', 'manual'), answer('cat', 'jazz', 'manual')];
+    expect(byChatbot('jazz')).toEqual(['bob']);
+    expect(byChatbot('walk')).toEqual([]);
+    expect(byChatbot()).toEqual([]);
+    expect(marks(avatarMarksHtml('bob', text))).toEqual([]); // Nearby, Contacts, the person's page
+    expect(marks(avatarMarksHtml('bob', text, { chatbot: true }))).toEqual(['🤖:answeredByTheirChatbot']);
   });
 
-  it('my own chatbot\'s answer to their Talk is not theirs, and a Talk without an answer says nothing', () => {
-    set([answer('bob', 'auto', '2026-12-02T10:00:00Z', 'received'), { ...answer('cat', 'auto', '2026-12-02T10:00:00Z'), answers: [] }]);
-    expect(marks(avatarMarksHtml('bob', text))).toEqual([]);
-    expect(marks(avatarMarksHtml('cat', text))).toEqual([]);
+  it('several Talks behind one question: the latest answer counts', () => {
+    exchanges = [answer('bob', 'one', 'auto', '2026-12-02T10:00:00Z'), answer('bob', 'two', 'manual', '2026-12-03T10:00:00Z')];
+    expect(byChatbot('one', 'two')).toEqual([]);
+    exchanges = [answer('bob', 'one', 'manual', '2026-12-02T10:00:00Z'), answer('bob', 'two', 'auto', '2026-12-03T10:00:00Z')];
+    expect(byChatbot('one', 'two')).toEqual(['bob']);
+  });
+
+  it('my own chatbot\'s answer to their Talk is not theirs, no answer says nothing, and a survey names nobody', () => {
+    exchanges = [answer('bob', 't', 'auto', undefined, { direction: 'received' }), answer('cat', 't', 'auto', undefined, { answers: [] }), answer('dan', 't', 'auto', undefined, { type: 'survey' })];
+    expect(byChatbot('t')).toEqual([]);
   });
 
   it('✈ comes from my room, or from the person\'s own card where the caller has it; both marks fit on one avatar', () => {
     setTravelers(new Set(['bob']));
-    set([answer('bob', 'auto', '2026-12-02T10:00:00Z')]);
-    expect(marks(smallAvatarHtml('bob', avatarMarksHtml('bob', text)))).toEqual(['✈:chatroomTraveler', '🤖:answeredByTheirChatbot']);
-    expect(marks(avatarMarksHtml('bob', text, { traveler: false, chatbot: false }))).toEqual([]);
+    expect(marks(smallAvatarHtml('bob', avatarMarksHtml('bob', text, { chatbot: true })))).toEqual(['✈:chatroomTraveler', '🤖:answeredByTheirChatbot']);
+    expect(marks(avatarMarksHtml('bob', text, { traveler: false }))).toEqual([]);
     expect(marks(avatarMarksHtml('cat', text, { traveler: true }))).toEqual(['✈:chatroomTraveler']);
   });
 

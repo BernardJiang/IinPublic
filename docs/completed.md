@@ -3,7 +3,7 @@
 Last updated 2026-12-28
 
 <a id="avatar-marks-2026-12-28"></a>
-## 2026-12-28 — Who is a Traveler, and the tiny ✈ and 🤖 on the avatar (1.0.501)
+## 2026-12-28 — Who is a Traveler, and the tiny ✈ and 🤖 on the avatar (1.0.501, 1.0.503)
 
 - **The owner's rule:** somebody with real GPS who stays at it is a normal user. Everybody else is a Traveler ✈: a chosen point, a Place somewhere else, GPS switched off, a device without GPS
   (a tablet knows its place from Wi-Fi only) and everyone on the website or the desktop app. To be tuned later.
@@ -11,8 +11,10 @@ Last updated 2026-12-28
 - The Android app says itself whether the device has GPS and whether it is switched on (`hasGps`). The mark travels in the person's own signed card, also while the phone's node runs without a window.
 - Settings says "Estimated without GPS" there. "Residents only" for Talks now also leaves out these people.
 - **✈** is a tiny icon on the top-right corner of the avatar, half over it, on every list, the person's page and the map's list of names. My own row had it beside the name, my star on the map in its middle.
-- **🤖** sits on the bottom-right corner when that person's chatbot gave the latest answer to a Talk of mine. Until now it was a loose sign after a name or a date, and the record never said
-  who had answered (`answerMode` was always "manual"), so it could not appear on the page of replies at all. Answers recorded before this version stay without it.
+- **🤖** sits on the bottom-right corner in the lists a Talk's numbers open, when that person's chatbot answered that Talk: "👥 N" (the people who answered), "N matches" (their answers) and the
+  chooser behind "Matched with". It belongs to the answer, not to the person, so Nearby, the plain contact list and the person's page never show it (owner, 2026-12-29; 1.0.501 showed it there, 1.0.503 does not).
+  A survey names nobody and has no such list. Until now the robot was a loose sign after a name or a date, and the record never said who had answered (`answerMode` was always "manual"),
+  so it could not appear in these lists at all. Answers recorded before 1.0.501 stay without it.
 - What **my own** chatbot answered keeps its 🤖 on the Talk's row and on Me: no avatar stands there.
 - Both come from `src/web/ui/avatar-marks.ts`. Journeys `stage2/98-traveler-without-gps` and `stage2/98-chatbot-mark-on-avatar` measure that the mark lies on the avatar's rim.
 

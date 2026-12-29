@@ -18,7 +18,7 @@ function bindPersonPickerRows(modal: HTMLElement, rowSelector: string, navigateT
 
 /** Talk-response "reply to whom" picker — several senders matched the same answer. */
 export function showChooseWhoToDmPicker(
-  people: Array<{ id: string; name: string }>,
+  people: Array<{ id: string; name: string; byChatbot?: boolean }>,
   deps: { t: (key: UiTranslationKey) => string; navigateToPerson: NavigateToPerson },
 ): void {
   document.getElementById('talk-dm-picker-modal')?.remove();
@@ -29,7 +29,7 @@ export function showChooseWhoToDmPicker(
     .map(
       (person) => `
     <div class="talk-dm-picker-row" data-user-id="${escapeHtml(person.id)}" data-user-name="${escapeHtml(person.name)}" style="display:flex;align-items:center;gap:8px;padding:10px;background:var(--bg-muted);border-radius:8px;margin-bottom:6px;cursor:pointer;">
-      ${smallAvatarHtml(person.name, avatarMarksHtml(person.id, deps.t))}
+      ${smallAvatarHtml(person.name, avatarMarksHtml(person.id, deps.t, { chatbot: person.byChatbot === true }))}
       <span class="talk-dm-picker-name" style="font-weight:600;">${escapeHtml(person.name)}</span>
     </div>
   `,

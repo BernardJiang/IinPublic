@@ -1,5 +1,6 @@
 /**
- * 🤖 on a person's avatar (owner, 2026-12-28): their chatbot gave the latest answer to a Talk of mine.
+ * 🤖 on a person's avatar (owner, 2026-12-28/29): in the list of people behind the numbers of a Talk, when that
+ * person's chatbot answered that Talk. Everywhere else the person carries no robot.
  */
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
@@ -47,41 +48,46 @@ test.describe('Chatbot mark on the avatar', () => {
     await openIncomingTalkModal(ben, 'Harbour walk');
     await ben.locator('#talk-response-modal input.choice-radio[data-answer-text="Yes, gladly"]').first().click();
     await waitForResponseModalClosed(ben);
-    await open(ann, 'contacts');
-    await expect(contactRow(ann, 'Ben Bot')).toHaveCount(1, { timeout: 60_000 });
-    await expect(contactRow(ann, 'Ben Bot').locator('.avatar-badge')).toHaveCount(0);
-    await open(ann, 'chatrooms');
-    await expect(nearbyRow(ann, 'Ben Bot').locator('.avatar-badge')).toHaveCount(0);
+    const ownRow = (title: string) => ann.locator('.talk-list-item[data-role="created"]').filter({ hasText: title });
+    await open(ann, 'talks');
+    await expect(ownRow('Harbour walk').locator('.talk-matched-people')).toContainText('Ben Bot', { timeout: 60_000 });
 
     // Ben's own private Talk teaches his chatbot the answer to Ann's next question.
     await createSimpleFlowTalk(ben, 'Ben on jazz', 'Yes, always', 'No, never', { isPublic: false, questionText: 'Jazz on Fridays?' });
     await createSimpleFlowTalk(ann, 'Friday jazz', 'Yes, always', 'No, never', { questionText: 'Jazz on Fridays?' });
-    const ownRow = ann.locator('.talk-list-item[data-role="created"]').filter({ hasText: 'Friday jazz' });
-    await expect(ownRow.locator('.talk-matched-people')).toContainText('Ben Bot', { timeout: 120_000 });
+    await expect(ownRow('Friday jazz').locator('.talk-matched-people')).toContainText('Ben Bot', { timeout: 120_000 });
+    await expect(ownRow('Friday jazz').locator('.talk-matched-people')).not.toContainText('🤖');
 
-    // Now the robot sits on Ben's avatar, bottom right, on every list Ann has; the name carries no loose robot.
-    await expect(ownRow.locator('.talk-matched-people')).not.toContainText('🤖');
-    await open(ann, 'chatrooms');
-    await expect(nearbyRow(ann, 'Ben Bot').locator('.avatar-chatbot-badge')).toBeVisible({ timeout: 15_000 });
-    await expectMarkOnAvatar(nearbyRow(ann, 'Ben Bot'), '🤖');
-    await open(ann, 'contacts');
-    await expect(contactRow(ann, 'Ben Bot').locator('.avatar-chatbot-badge')).toBeVisible();
-    await expectMarkOnAvatar(contactRow(ann, 'Ben Bot'), '🤖');
+    // "👥 1" on a Talk leads to the people who answered it: the robot is on Ben's avatar for the Talk his chatbot
+    // answered, and not for the one he answered himself.
+    const peopleOf = async (title: string) => {
+      await open(ann, 'talks');
+      await ownRow(title).locator('[data-testid="answer-people"]').click();
+      await waitForTabActive(ann, 'contacts');
+      await expect(ann.locator('#contacts-focus-chip')).toContainText(title);
+      await expect(contactRow(ann, 'Ben Bot')).toBeVisible({ timeout: 15_000 });
+      return contactRow(ann, 'Ben Bot');
+    };
+    await expectMarkOnAvatar(await peopleOf('Friday jazz'), '🤖');
+    await expect((await peopleOf('Harbour walk')).locator('.avatar-badge')).toHaveCount(0);
 
-    // The replies behind "1 match" on her own Talk: each answer says for itself who gave it.
+    // "1 match" leads to the answers: the same there.
     const repliesTo = async (title: string) => {
       await open(ann, 'talks');
-      await ann.locator('.talk-list-item[data-role="created"]').filter({ hasText: title }).locator('[data-testid="talk-matches-link"]').click();
+      await ownRow(title).locator('[data-testid="talk-matches-link"]').click();
       const reply = ann.locator('#creator-replies-panel .creator-reply-row').filter({ hasText: 'Ben Bot' });
       await expect(reply).toBeVisible({ timeout: 15_000 });
       return reply;
     };
     await expect((await repliesTo('Harbour walk')).locator('.avatar-badge')).toHaveCount(0);
-    const byRobot = await repliesTo('Friday jazz');
-    await expectMarkOnAvatar(byRobot, '🤖');
+    await expectMarkOnAvatar(await repliesTo('Friday jazz'), '🤖');
 
-    // Ann's chatbot answered nobody: Ben sees her without a robot.
-    await open(ben, 'chatrooms');
-    await expect(nearbyRow(ben, 'Ann Asks').locator('.avatar-badge')).toHaveCount(0);
+    // The robot belongs to that answer, not to Ben: Nearby and the plain contact list show him without it.
+    await open(ann, 'chatrooms');
+    await expect(nearbyRow(ann, 'Ben Bot').locator('.avatar-badge')).toHaveCount(0);
+    await open(ann, 'contacts');
+    await expect(ann.locator('#contacts-focus-chip')).toBeHidden(); // the tab itself opens the whole list again
+    await expect(contactRow(ann, 'Ben Bot')).toBeVisible();
+    await expect(contactRow(ann, 'Ben Bot').locator('.avatar-badge')).toHaveCount(0);
   });
 });

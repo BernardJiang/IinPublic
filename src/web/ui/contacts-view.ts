@@ -6,7 +6,7 @@ import { personRowHtml, personRowText } from './person-row';
 import { shortWhen } from './short-when';
 import { syncFilterSummary } from './filter-summary';
 import { buildDisplayName, formatRelationshipLabel } from './person-row-data';
-import { avatarMarksHtml } from './avatar-marks';
+import { answeredByChatbot, avatarMarksHtml } from './avatar-marks';
 import type { UiTranslationKey } from './ui-translations';
 import {
   deriveLocalPeers,
@@ -529,7 +529,9 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
       });
     // A Me row's people (contacts-focus.ts): only them, whoever most recently got my answer first.
     const focus = getContactsFocus();
-    const theirAnswers = answersToTopic(focus ? getContactsTopic() : null);
+    const topic = focus ? getContactsTopic() : null;
+    const theirAnswers = answersToTopic(topic);
+    const byChatbot = answeredByChatbot(topic?.talkIds ?? []); // 🤖: who let their chatbot answer the Talk this list came from
     syncFocusChip('contacts-focus-chip', focus?.label ?? null, deps.text, () => { clearContactsFocus(); void displayContactsList(deps); });
     syncTopicOptions();
     const topicInput = document.getElementById('contacts-filter-topic') as HTMLInputElement | null;
@@ -596,7 +598,7 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         userId: peer.peerId,
         displayName,
         headshot: deps.getCachedHeadshot?.(peer.peerId) ?? null,
-        avatarBadgeHtml: avatarMarksHtml(peer.peerId, deps.text),
+        avatarBadgeHtml: avatarMarksHtml(peer.peerId, deps.text, { chatbot: byChatbot.has(peer.peerId) }),
         online: deps.isUserOnline(peer.peerId),
         ...(known?.labels?.length ? { relationship: formatRelationshipLabel(known, deps) } : {}),
         stats: {

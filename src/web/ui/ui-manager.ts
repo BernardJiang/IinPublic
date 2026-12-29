@@ -1058,7 +1058,7 @@ export class UIManager extends EventEmitter {
    * from "pick which talks to send" to "pick which person to DM." Picking a row navigates via
    * the same `navigateToGraphNode` 'person' destination N1/item 6 already settled on.
    */
-  private showChooseWhoToDmPicker(people: Array<{ id: string; name: string }>): void {
+  private showChooseWhoToDmPicker(people: Array<{ id: string; name: string; byChatbot?: boolean }>): void {
     renderChooseWhoToDmPicker(people, {
       t: this.t.bind(this),
       navigateToPerson: (person) => this.navigateToGraphNode(person),
