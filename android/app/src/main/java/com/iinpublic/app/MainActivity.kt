@@ -17,11 +17,11 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.net.HttpURLConnection
 import java.net.URL
@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private val packagedPage by lazy { PackagedPage(assets, NodeForegroundService.LOCAL_PORT) }
     /** The launch picture, over the page until its first screen has been drawn. */
     private var launchPicture: View? = null
+    private var imeVisible: Boolean? = null
 
     // Android 13+ (API 33, TIRAMISU) requires POST_NOTIFICATIONS to be granted
     // at runtime — declaring it in the manifest alone is not enough. Without
@@ -219,6 +220,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         if (savedInstanceState == null) keepOpenedMatch(intent)
 
         // Debug builds only: lets Playwright's _android module (or chrome://inspect)
@@ -257,10 +259,8 @@ class MainActivity : AppCompatActivity() {
             try { backupTargetLauncher.launch(name) } catch (_: ActivityNotFoundException) { deviceBackup.chosen(null) }
         }
         webView.addJavascriptInterface(deviceBackup, "IinPublicBackup")
-        // targetSdk 35+ forces edge-to-edge on Android 15+: without this the top bar sits under
-        // the status bar / camera cutout and the bottom nav under the gesture bar. Pad a container
-        // by the system-bar + cutout insets (and the keyboard, which adjustResize no longer
-        // handles edge-to-edge) so the WebView only gets the safe area.
+        // The WebView receives the area inside the system bars, cutout and keyboard on every
+        // supported Android version. It also gets the IME state for rotations and floating IMEs.
         val root = FrameLayout(this).apply {
             setBackgroundColor(if (isNightMode()) 0xFF15100E.toInt() else 0xFFFFFFFF.toInt())
             addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -270,15 +270,20 @@ class MainActivity : AppCompatActivity() {
         root.addView(picture, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            val imeType = WindowInsetsCompat.Type.ime()
+            val ime = insets.getInsets(imeType)
+            view.setPadding(maxOf(bars.left, ime.left), maxOf(bars.top, ime.top), maxOf(bars.right, ime.right), maxOf(bars.bottom, ime.bottom))
+            val visible = insets.isVisible(imeType)
+            if (imeVisible != visible) {
+                imeVisible = visible
+                webView.evaluateJavascript(
+                    "window.__iinpublicImeVisible = $visible; window.dispatchEvent(new Event('iinpublic-ime-change'));",
+                    null,
+                )
+            }
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
-        WindowCompat.getInsetsController(window, root).apply {
-            isAppearanceLightStatusBars = !isNightMode()
-            isAppearanceLightNavigationBars = !isNightMode()
-        }
 
         // Back does what the page's ‹ does (src/web/ui/back-key.ts). Only with nothing left to step
         // out of does it leave the app, and then the page stays as it is.

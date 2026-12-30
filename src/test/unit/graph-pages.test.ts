@@ -4,6 +4,8 @@ import { bindGraphLinks, configureGraphPersonPage, getGraphPage, goBackAlongGrap
 import { setupGraphPages } from '../../web/ui/graph-pages';
 import { goBackOnce, bindBackKey } from '../../web/ui/back-key';
 import { syncSoftKeyboard } from '../../web/ui/soft-keyboard';
+import { showStatusFacts, stopStatusFacts } from '../../web/ui/status-facts-line';
+import { uiText } from '../../web/ui/ui-translations';
 import { showStatisticsDialog, type LocalStatisticsDeps } from '../../web/ui/local-statistics';
 import { syncChatPresence } from '../../web/ui/conversation-detail-view';
 import { upsertExchange } from '../../web/services/exchange-view';
@@ -160,6 +162,43 @@ it('the tabs make room only while a text is written with the on-screen keyboard 
   // Turned on its side: a lower window is no keyboard.
   syncSoftKeyboard(800, 390);
   expect(document.body.classList.contains('keyboard-open')).toBe(false);
+});
+
+it('keeps the tabs out of the keyboard after rotation and restores them when it closes', () => {
+  const field = document.getElementById('contacts-filter-topic')!;
+  syncSoftKeyboard(400, 820);
+  field.focus();
+  syncSoftKeyboard(400, 430);
+  syncSoftKeyboard(820, 190);
+  expect(document.body.classList.contains('keyboard-open')).toBe(true);
+  syncSoftKeyboard(820, 400);
+  expect(document.body.classList.contains('keyboard-open')).toBe(false);
+
+  syncSoftKeyboard(820, 400, 200);
+  expect(document.body.style.getPropertyValue('--keyboard-inset')).toBe('200px');
+  syncSoftKeyboard(820, 400, 400, true);
+  expect(document.body.classList.contains('keyboard-open')).toBe(true);
+  expect(document.body.style.getPropertyValue('--keyboard-inset')).toBe('0px');
+  syncSoftKeyboard(820, 190, 190, false);
+  expect(document.body.classList.contains('keyboard-open')).toBe(false);
+});
+
+it('the global online count opens Nearby and Back returns to the source tab', () => {
+  document.body.insertAdjacentHTML('beforeend', '<div id="status-facts"></div><div id="chatroom-list-container"><section data-testid="nearby-people-section" tabindex="-1"></section></div>');
+  const facts = document.getElementById('status-facts')!;
+  showStatusFacts(facts, [{ id: 'online', count: 42 }], (key) => uiText('en', key));
+  try {
+    const link = facts.querySelector<HTMLElement>('[role="link"]')!;
+    expect(link.textContent).toBe('42 people online');
+    expect(link.getAttribute('aria-label')).toBe('42 people online. Show nearby people');
+    link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(active()).toBe('chatrooms');
+    expect(document.activeElement).toBe(document.querySelector('[data-testid="nearby-people-section"]'));
+    goBackAlongGraph();
+    expect(active()).toBe('talks');
+  } finally {
+    stopStatusFacts(facts);
+  }
 });
 
 it('a press outside the field does not lose its place when the keyboard ends its open word (BUG-44)', () => {

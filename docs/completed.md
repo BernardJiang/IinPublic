@@ -1,6 +1,15 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-29
+Last updated 2026-12-30
+
+<a id="shared-ui-controls-2026-12-30"></a>
+## 2026-12-30 — Row presses, shared controls and the Nearby link (BUG-30, UI-34)
+
+- Contacts, Talks, Me and chat threads keep the row under a press until the click or cancellation. Only the latest pending redraw is applied. A regression test keeps the row through a delayed touch click and checks that the update is applied afterwards.
+- The main controls share sizing and corner tokens. The person, chat, graph, Talk editor and response headers use the same line icon family, and recurring text and headings share type tokens.
+- The online total opens Nearby with pointer or keyboard activation. The hub count stays aggregate-only. Nearby uses the existing device data and the graph's Back path.
+- Implemented safe insets and keyboard rotation handling. Physical Android verification remains under UI-8, UI-44 and PLAY-1. WebKit smoke verification remains under TEST-12.
+- Checks passed for lint, TypeScript, the Android debug build and Android unit tests. The full Jest run had 4,955 passes, 11 skips and the existing iOS loopback topology assertion failure.
 
 <a id="release-1-0-512"></a>
 ## 2026-12-29 — 1.0.512 released to iinpublic.com

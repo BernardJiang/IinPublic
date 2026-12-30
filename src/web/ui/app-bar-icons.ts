@@ -23,9 +23,15 @@ const shapes = {
   location: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
   more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
   inbox: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 16 4-4 4 4 4-5 6 6"/>',
+  attachment: '<path d="m9 13 6-6a2 2 0 0 1 3 3l-8 8a4 4 0 0 1-6-6l9-9a6 6 0 0 1 8 8l-9 9"/>',
+  place: '<path d="M12 21S5 16 5 10a7 7 0 1 1 14 0c0 6-7 11-7 11Z"/><circle cx="12" cy="10" r="2"/>',
+  block: '<circle cx="12" cy="12" r="8"/><path d="m6.3 6.3 11.4 11.4"/>',
+  pending: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+  done: '<path d="m5 12 4 4L19 6"/>',
 } as const;
 
-/** Decorative line icons for the controls in the main app bar. */
+/** Decorative line icons for app controls. */
 export function appBarIcon(name: keyof typeof shapes): string {
   return `<svg class="app-bar-btn-icon" viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shapes[name]}</svg>`;
 }

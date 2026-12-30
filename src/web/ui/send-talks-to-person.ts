@@ -8,6 +8,7 @@ import { talkOwedToPeer } from '../services/exchange-state';
 import { activateModalAccessibility } from './modal-accessibility';
 import { shownName } from './person-names';
 import { escapeHtml } from './ui-formatters';
+import { appBarIcon } from './app-bar-icons';
 import type { UiTranslationKey } from './ui-translations';
 
 export type SendTalksDeps = {
@@ -39,8 +40,8 @@ function myTalksFor(peerId: string, myTalks: Record<string, any>, broadcast: 'on
   });
 }
 
-export function showSendTalksState(button: HTMLElement, icon: string, label: string): void {
-  button.innerHTML = `<span class="app-bar-btn-icon">${icon}</span><span class="app-bar-btn-label">${escapeHtml(label)}</span>`;
+export function showSendTalksState(button: HTMLElement, icon: 'broadcast' | 'pending' | 'done', label: string): void {
+  button.innerHTML = `${appBarIcon(icon)}<span class="app-bar-btn-label">${escapeHtml(label)}</span>`;
   button.title = label;
   button.setAttribute('aria-label', label);
 }
@@ -67,7 +68,7 @@ export async function sendMyTalksToPerson(peerId: string, peerName: string, deps
   const on = myTalksFor(peerId, myTalks, 'on');
   const owed = on.filter((talk) => talk.owed);
   button.disabled = true;
-  if (owed.length > 0) showSendTalksState(button, '⏳', deps.text('peerSending'));
+  if (owed.length > 0) showSendTalksState(button, 'pending', deps.text('peerSending'));
   const sent = await sendTalks(owed, peerId, peerName, deps);
   const message = [
     owed.length === 0 ? deps.text(on.length > 0 ? 'peerAllTalksSent' : 'peerNoEligibleTalks') : sentMessage(sent, deps.text),
@@ -76,9 +77,9 @@ export async function sendMyTalksToPerson(peerId: string, peerName: string, deps
   ].join('. ');
   button.disabled = false;
   // The AppBar has room for an icon only: ✓ there, the words in a notification.
-  showSendTalksState(button, '✓', message);
+  showSendTalksState(button, 'done', message);
   deps.showNotification?.(message, 'info');
-  setTimeout(() => { if (!button.disabled) showSendTalksState(button, '📤', deps.text('peerSendMyTalks')); }, 3000);
+  setTimeout(() => { if (!button.disabled) showSendTalksState(button, 'broadcast', deps.text('peerSendMyTalks')); }, 3000);
 }
 
 export function showOffTalksPicker(peerId: string, peerName: string, deps: SendTalksDeps): void {

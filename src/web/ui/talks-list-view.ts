@@ -11,6 +11,7 @@ import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
 import { answeredByChatbot, avatarMarksHtml } from './avatar-marks';
 import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
+import { redrawAfterPointerPress } from './pointer-redraw';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
 import { formatTalkExpiryTone, getIncomingQuestionCount } from './talk-list-metadata';
@@ -533,7 +534,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
   if (filteredOutEntries.length === 0 && inEntries.length === 0) {
     const hasTalkHistory = allEntries.length > 0 || rawIncomingEntries.length > 0;
-    talksList.innerHTML = `
+    redrawAfterPointerPress(talksList, () => {
+      if (renderSeq !== documentState.renderSeq) return;
+      talksList.innerHTML = `
       <div class="empty-state" style="padding: 60px 20px; text-align: center;">
         <div style="font-size: 3em; margin-bottom: 16px;">💬</div>
         <p style="font-size: 1.2em; color:var(--text-secondary); margin-bottom: 8px;">${deps.t('talksNoTalks')}</p>
@@ -545,8 +548,9 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         </div>` : ''}
       </div>
     `;
-    talksList.querySelector('#talks-starter-more')?.addEventListener('click', deps.showTalkTemplatePicker);
-    talksList.querySelector('#talks-starter-scratch')?.addEventListener('click', () => deps.showTalkEditorDialog());
+      talksList.querySelector('#talks-starter-more')?.addEventListener('click', deps.showTalkTemplatePicker);
+      talksList.querySelector('#talks-starter-scratch')?.addEventListener('click', () => deps.showTalkEditorDialog());
+    });
   } else {
     // TODO §R2: named so it can be passed to renderListProgressively as `renderRow`,
     // instead of an inline .map() callback over the entire list at once.

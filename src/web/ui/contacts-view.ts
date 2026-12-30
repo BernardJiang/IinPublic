@@ -12,6 +12,7 @@ import {
   deriveLocalPeers,
 } from '../services/local-peer-derivation';
 import { renderRowsKeyed } from './render-rows-keyed';
+import { redrawAfterPointerPress } from './pointer-redraw';
 import { getPinnedIds, pinnedFirst } from './list-pins';
 import type { BlockNotifyResult } from './block-notify-modal';
 import { contactsRowSelection } from './contacts-row-selection';
@@ -543,16 +544,11 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     const pinnedContactIds = getPinnedIds('contacts');
     syncFilterSummary('contacts', formatCountText(deps, visiblePeers.length, 'contactsPeopleOne', 'contactsPeople'), deps.text);
 
-    if (peers.length === 0 && !showSupportContact) {
-      listEl.innerHTML = `
-        <p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text('contactsEmpty')}</p>
-      `;
-      return;
-    }
     if (visiblePeers.length === 0 && !showSupportContact) {
-      listEl.innerHTML = `
-        <p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text('contactsNoMatch')}</p>
-      `;
+      redrawAfterPointerPress(listEl, () => {
+        if (coreSeq !== contactsCoreRenderSeq) return;
+        listEl.innerHTML = `<p style="text-align: center; padding: 40px 20px; color:var(--text-tertiary);">${deps.text(peers.length ? 'contactsNoMatch' : 'contactsEmpty')}</p>`;
+      });
       return;
     }
 

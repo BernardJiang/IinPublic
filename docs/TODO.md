@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-29. All open work, in five categories:
+Last reviewed 2026-12-30. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -73,10 +73,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 55 points in 33 minutes out of 7 hours, because of
     BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
 
-- [ ] **BUG-30 — A tap can still be lost on a row that changes at that moment (Contacts, Talks, Me).** These lists replace only the rows that changed, so
-  it takes a change of exactly the pressed row; seen in the code, not in use. The rest of [BUG-29](completed.md#tap-lost-in-redraw-2026-12-27). Let
-  `renderRowsKeyed` wait for the release as the list of chats does.
-
 ### Watch — not reproduced lately, act only if seen again
 
 - With 1,300 Talks the M10 once took 39 s to reopen after a cold start (December), and once 26 s to finish syncing while it was
@@ -115,21 +111,17 @@ deferred items wait until the owner promotes them. Inside a category the most im
   can do in that time. [History](TODO-HISTORY.md#open-129)
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
-- [ ] **TEST-12 — A lost tap in WebKit, seen once (2026-12-29).** `platform-smoke/00`: a tap on a chat row opened no chat. 508 tries did not repeat
-  it, nor did 12 runs before and the one after. The test now writes down where the tap went; look at that if it fails again.
+- [ ] **TEST-12 — Verify a chat tap during refresh in WebKit.** `platform-smoke/00` now checks that a refresh keeps the row under the press and that release opens the chat. A unit test covers a delayed touch click. The original WebKit loss happened once and was not reproduced in 508 attempts. The updated WebKit smoke run could not launch the browser in this session.
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
 
 ## 3. GUI and layout
 
-- [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). Look at the wide layout on the
-  tablet lying on its side. The main app-bar menu now scrolls in a short viewport.
+- [ ] **UI-8 — Verify the landscape layout on a physical tablet.** The people, Talks, Me and chat layouts share a reading width. Short landscape windows use a compact tab bar. The new browser smoke test could not launch the browser in this session, and the M10 was reserved for a sweep.
 
 ### Walk the graph: every number leads on (owner review, 2026-12-25)
 
-The GUI is a way to walk the graph: each page shows one default list and leads to the two or three things wanted next; every
-total leads to what it counts; no page needs several steps back to leave. The links between the lists work, the statistics
-mostly lead nowhere ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
-No new buttons inside views.
+Each page shows one default list and leads to the two or three things wanted next. Totals lead to their details where the data is available. The global online total leads to Nearby, which shows the people this device can discover.
+No new buttons inside views. [Review](design/graph-traversal-audit.md#second-review-2026-12-25).
 
 Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)), UI-19 ([completed](completed.md#numbers-lead-on-2026-12-25)),
 UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](completed.md#one-page-per-talk-2026-12-25)).
@@ -142,15 +134,10 @@ numbers below are the numbers in that sheet.
 Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)); in 1.0.461: UI-35 ([completed](completed.md#view-review-answers-2026-12-25));
 in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
-- [ ] **UI-34 — The same shapes everywhere (view 16).** The colors are done in 1.0.463 ([completed](completed.md#violet-and-yellow-2026-12-25)).
-  The main app bar has line icons and a common button height. The [review](design/color-and-shape-review.md) still covers control sizing,
-  corners, type sizes, and icons in the other headers.
-
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
 UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
-- [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
-  (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
+- [ ] **UI-44 — Verify chat rotation with a real keyboard.** The native WebView now receives Android's keyboard visibility and the browser watches its visible viewport. Tests cover rotation and dismissal. Verify on the FRD and the M10 once they are free.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
@@ -213,9 +200,7 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.
 
-- [ ] **PLAY-1 — "Edge-to-edge may not display for all users".** From Android 15 on, an app draws under the status bar and the navigation bar. `MainActivity` already keeps the page
-  out of them and of the camera cutout. Left: look at every kind of page on Android 15 or later (the M10 has 16), upright, sideways and with the keyboard open; then
-  decide on `enableEdgeToEdge()`, which makes older phones look the same. Belongs with UI-44.
+- [ ] **PLAY-1 — Verify edge-to-edge layout on Android 15 or newer.** `MainActivity` enables edge-to-edge and pads the WebView for the bars, cutout and keyboard. The debug APK builds. Check the main views on the M10 in portrait, landscape and with the keyboard open, together with UI-44.
 - [ ] **PLAY-2 — "Your app uses deprecated APIs or parameters for edge-to-edge".** `setStatusBarColor` and `setNavigationBarColor`, both called only by the date picker of Google's
   Material library. Our code uses nothing of that library (the theme is AppCompat's), so first try the app without `com.google.android.material:material`; the file gets smaller too.
 - [ ] **PLAY-3 — "Improve your app's memory and performance with R8 optimization".** Google asks for the Android Gradle plugin 9.0 or higher; we have 8.7.3, with Gradle 8.9 and Kotlin

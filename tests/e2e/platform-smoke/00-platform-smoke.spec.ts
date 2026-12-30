@@ -110,7 +110,8 @@ test.describe('@smoke platform smoke set', () => {
     await p.locator('.nav-btn[data-view="contacts"]').click({ timeout: 30_000 });
     await p.locator('.contact-item[data-support-contact="true"] .contact-item-name').first().click({ timeout: 30_000 });
     // The list is redrawn between press and release, as when a message comes in: the tap must count (BUG-29).
-    await p.locator('#peer-detail-overlay .peer-thread-item').first().hover({ timeout: 15_000 });
+    const thread = p.locator('#peer-detail-overlay .peer-thread-item').first();
+    await thread.waitFor({ state: 'visible', timeout: 15_000 });
     // Lost once in WebKit (2026-12-29), not again in 500 tries: a repeat has to say where the tap went.
     await p.evaluate(() => {
       const log: string[] = (window as any).__tapLog = [];
@@ -126,9 +127,13 @@ test.describe('@smoke platform smoke set', () => {
         new MutationObserver(() => say(`${id} changed, display "${element.style.display}"`)).observe(element, { childList: true, attributes: true });
       }
     });
+    const pressed = await thread.elementHandle();
+    await pressed?.hover();
     await p.mouse.down();
     await p.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.refreshOpenPeerThreadList());
+    expect(await pressed?.evaluate((row) => row.isConnected)).toBe(true);
     await p.mouse.up();
+    await pressed?.dispose();
     const field = p.locator('#conversation-message-input');
     const send = p.locator('#send-conversation-message');
     if (!await field.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
@@ -146,6 +151,35 @@ test.describe('@smoke platform smoke set', () => {
     await field.evaluate((element) => (element as HTMLElement).blur());
     await send.click();
     await expect(field).toBeFocused();
+  });
+
+  test('landscape tablet tabs fit, and a chat stays usable when the keyboard opens and rotates', async () => {
+    const p = page!;
+    await p.setViewportSize({ width: 1280, height: 800 });
+    for (const view of VIEWS) {
+      await p.locator(`.nav-btn[data-view="${view}"]`).click();
+      await expect(p.locator(`#${view}-view`)).toBeVisible();
+      const fits = await p.evaluate(() => {
+        const active = document.querySelector<HTMLElement>('.view-panel.active')!;
+        return active.scrollWidth <= active.clientWidth + 2 && document.documentElement.scrollWidth <= innerWidth + 2;
+      });
+      expect(fits, `${view} fits on a landscape tablet`).toBe(true);
+    }
+
+    await p.setViewportSize({ width: 400, height: 820 });
+    await p.locator('.nav-btn[data-view="contacts"]').click();
+    await p.locator('.contact-item[data-support-contact="true"] .contact-item-name').first().click();
+    await p.locator('#peer-detail-overlay .peer-thread-item').first().click();
+    const field = p.locator('#conversation-message-input');
+    await field.focus();
+    await p.setViewportSize({ width: 400, height: 430 });
+    await expect(p.locator('.bottom-nav')).toBeHidden();
+    await p.setViewportSize({ width: 820, height: 200 });
+    await expect(p.locator('.bottom-nav')).toBeHidden();
+    await expect(field).toBeInViewport();
+    await expect(p.locator('#send-conversation-message')).toBeInViewport();
+    await p.setViewportSize({ width: 820, height: 400 });
+    await expect(p.locator('.bottom-nav')).toBeVisible();
   });
 
   test('HTTP, WebSocket, localStorage, IndexedDB, and Gun work together', async () => {

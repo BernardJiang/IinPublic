@@ -85,8 +85,15 @@
 :root {
   /* Typography */
   --font-display: ui-rounded, "SF Pro Rounded", "Nunito", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --type-caption: 0.75rem;
+  --type-small: 0.875rem;
+  --type-body: 1rem;
+  --type-heading: 1.125rem;
+  --type-title: 1.375rem;
 
   /* Shape */
+  --control-size: 44px;
+  --reading-width: 860px;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -183,7 +190,8 @@ button:focus:not(:focus-visible) {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  height: 100dvh; /* mobile: exclude browser URL bar so bottom nav stays visible */
+  height: calc(100dvh - var(--keyboard-inset, 0px));
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   overflow: hidden;
   background: var(--bg-muted);
 }
@@ -229,17 +237,20 @@ button:focus:not(:focus-visible) {
 }
 
 .app-bar-back-btn {
-  width: 36px;
-  height: 36px;
+  width: var(--control-size);
+  height: var(--control-size);
+  flex-shrink: 0;
   background: none;
   border: none;
   font-size: 1.4em;
   cursor: pointer;
   color: var(--text-primary);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   align-items: center;
   justify-content: center;
 }
+
+.app-bar-back-btn:not([hidden]) { display: inline-flex; }
 
 .app-bar-back-btn:hover {
   background: var(--bg-muted);
@@ -364,19 +375,16 @@ button:focus:not(:focus-visible) {
   font-size: 0.9em;
 }
 
-.top-header .app-bar-btn-icon {
+.app-bar-btn-icon {
   display: block;
   flex-shrink: 0;
 }
 
 .top-header .app-bar-back-btn,
-.top-header .header-btn {
-  height: 44px;
+.top-header .header-btn,
+.peer-detail-header .header-btn {
+  height: var(--control-size);
   border-radius: var(--radius-md);
-}
-
-.top-header .app-bar-back-btn:not([hidden]) {
-  display: inline-flex;
 }
 
 #app-bar-actions > .header-btn,
@@ -392,7 +400,8 @@ button:focus:not(:focus-visible) {
   justify-content: center;
 }
 
-#app-bar-overflow-panel {
+#app-bar-overflow-panel,
+#peer-overflow-panel {
   max-width: calc(100vw - 64px);
   max-height: calc(100vh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px);
   max-height: calc(100dvh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px - env(safe-area-inset-bottom, 0px));
@@ -400,18 +409,18 @@ button:focus:not(:focus-visible) {
   overscroll-behavior: contain;
 }
 
-#app-bar-overflow-panel .app-bar-action-btn {
+:is(#app-bar-overflow-panel, #peer-overflow-panel) .app-bar-action-btn {
   height: auto;
-  min-height: 44px;
+  min-height: var(--control-size);
   flex-shrink: 0;
   border-radius: 0;
 }
 
-#app-bar-overflow-panel .app-bar-action-btn:focus-visible {
+:is(#app-bar-overflow-panel, #peer-overflow-panel) .app-bar-action-btn:focus-visible {
   outline-offset: -2px;
 }
 
-#app-bar-overflow-panel .app-bar-btn-label {
+:is(#app-bar-overflow-panel, #peer-overflow-panel) .app-bar-btn-label {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -753,7 +762,6 @@ body.keyboard-open .bottom-nav { display: none; }
   align-items: center;
   flex-shrink: 0;
   flex-grow: 0;
-  padding: 0;
   box-sizing: border-box;
 }
 
@@ -790,7 +798,7 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .nav-label {
   font-family: var(--font-display);
-  font-size: 0.75em;
+  font-size: var(--type-caption);
   color: var(--text-muted);
   font-weight: 600;
   transition: all 0.2s;
@@ -807,7 +815,12 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 /* Inside the button: the bar cuts off an outer ring. */
-.nav-btn:focus-visible { outline-offset: -4px; border-radius: 12px; }
+.nav-btn:focus-visible { outline-offset: -4px; border-radius: var(--radius-md); }
+
+@media (orientation: landscape) and (max-height: 520px) {
+  :root { --bottom-nav-height: calc(48px + env(safe-area-inset-bottom, 0px)); }
+  .nav-btn { flex-direction: row; gap: 6px; }
+}
 
 .nav-btn:hover {
   background: var(--bg-subtle);
@@ -3502,11 +3515,12 @@ button.talk-icon-btn:hover {
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   padding: 9px 19px;
-  border-radius: var(--radius-sm);
+  min-height: var(--control-size);
+  border-radius: var(--radius-md);
   cursor: pointer;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1em;
+  font-size: var(--type-body);
   transition: all 0.2s ease;
   display: inline-flex;
   align-items: center;
@@ -3583,7 +3597,7 @@ button.talk-icon-btn:hover {
   background: var(--surface);
   color: var(--text-primary);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   outline: none;
   transition: border-color 0.2s ease;
 }
@@ -3651,10 +3665,8 @@ button.talk-icon-btn:hover {
 /* Modal */
 .modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0 0 var(--keyboard-inset, 0px);
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   background: var(--backdrop);
   backdrop-filter: blur(2px);
   display: flex;
@@ -3666,7 +3678,7 @@ button.talk-icon-btn:hover {
 .modal-content {
   background: var(--surface);
   color: var(--text-primary);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   padding: 30px;
   max-width: 500px;
@@ -3696,6 +3708,7 @@ button.talk-icon-btn:hover {
 
 .modal-title {
   margin-bottom: 10px;
+  font-size: var(--type-title);
   color: var(--text-primary);
 }
 
@@ -3709,6 +3722,9 @@ button.talk-icon-btn:hover {
   line-height: 1;
   cursor: pointer;
   color: var(--text-tertiary);
+  width: var(--control-size);
+  height: var(--control-size);
+  border-radius: var(--radius-md);
   padding: 0;
   flex-shrink: 0;
 }
@@ -4236,9 +4252,9 @@ ol.device-backup-text {
 
 /* My Answers list – single row per item, wider layout */
 .answers-view-inner {
-  max-width: min(900px, 95%);
-  margin-left: auto;
-  margin-right: auto;
+  max-width: calc(var(--reading-width) + 32px);
+  margin: 0 auto;
+  padding: 16px;
 }
 
 .answer-outcome-item {
@@ -4290,21 +4306,26 @@ ol.device-backup-text {
   gap: 8px;
 }
 
-.response-close-button {
+.response-close-button,
+.response-back-button {
   border: none;
   background: none;
   color: var(--text-secondary);
   cursor: pointer;
-  width: 32px;
-  height: 32px;
-  font-size: 22px;
-  line-height: 1;
+  width: var(--control-size);
+  height: var(--control-size);
+  border-radius: var(--radius-md);
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
 }
+
+.response-close-button:hover,
+.response-back-button:hover { background: var(--bg-subtle); }
 
 #talk-response-modal .response-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 #talk-response-modal .modal-content { width: 100%; }
 .response-heading { flex: 1 1 auto; min-width: 0; }
-.response-back-button { flex: 0 0 auto; width: 36px; height: 36px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-muted); color: var(--text-primary); font-size: 1.1rem; cursor: pointer; }
 .review-actions > .btn { white-space: nowrap; }
 #talk-response-modal .response-header p { margin: 4px 0 0; color: var(--text-secondary); font-size: 0.9em; }
 .response-question-text { min-width: 0; margin-bottom: 12px; color: var(--text-primary); font-size: 1.1em; font-weight: 600; }
@@ -4811,13 +4832,10 @@ ol.device-backup-text {
 /* Conversation Detail Overlay */
 .conversation-detail-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    calc(var(--bottom-nav-height) + var(--keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
   background: var(--surface);
   /* The tabs stay in reach under a chat and a person page: one tap leaves both (UI-18). */
-  bottom: var(--bottom-nav-height);
   /* Above the peer/User layout (1000): rule N2a stacks ⟨Conv⟩ on top of ⟨User⟩. */
   z-index: 1001;
   display: none; /* Hidden by default */
@@ -4840,6 +4858,7 @@ ol.device-backup-text {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .peer-thread-item:hover {
@@ -4929,17 +4948,19 @@ ol.device-backup-text {
 
 .conversation-detail-info {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .conversation-detail-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 1.1em;
+  font-size: var(--type-heading);
   color: var(--text-primary);
 }
 
 .conversation-detail-status {
-  font-size: 0.85em;
+  font-size: var(--type-small);
   color: var(--text-muted);
 }
 
@@ -5218,13 +5239,16 @@ body.iinpublic-debug .conversation-health-status {
 /* Shared-media gallery */
 .conversation-media-btn {
   flex-shrink: 0;
-  width: 36px;
-  height: 36px;
+  width: var(--control-size);
+  height: var(--control-size);
   border: none;
   background: none;
+  color: var(--text-primary);
   cursor: pointer;
-  font-size: 1.2em;
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .conversation-media-btn:hover {
@@ -5400,11 +5424,12 @@ body.iinpublic-debug .conversation-health-status {
 
 .conversation-attach-btn {
   flex-shrink: 0;
-  width: 40px;
-  height: 40px;
+  width: var(--control-size);
+  height: var(--control-size);
   border: 1px solid var(--border-strong);
   background: var(--surface);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
   cursor: pointer;
   font-size: 1.2em;
   line-height: 1;
@@ -5427,10 +5452,10 @@ body.iinpublic-debug .conversation-health-status {
   flex: 1;
   padding: 10px 14px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-md);
   resize: none;
   font-family: inherit;
-  font-size: 0.95em;
+  font-size: var(--type-body);
   outline: none;
   min-width: 0;
   background: var(--surface);
@@ -5446,7 +5471,7 @@ body.iinpublic-debug .conversation-health-status {
   color: var(--on-accent);
   border: none;
   padding: 10px 20px;
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-md);
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
@@ -5505,7 +5530,8 @@ body.iinpublic-debug .conversation-health-status {
    ============================================================ */
 .peer-detail-overlay {
   position: fixed;
-  inset: 0 0 var(--bottom-nav-height);
+  inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+    calc(var(--bottom-nav-height) + var(--keyboard-inset, 0px)) env(safe-area-inset-left, 0px);
   background: var(--surface);
   z-index: 1000;
   display: flex;
@@ -5538,13 +5564,13 @@ body.iinpublic-debug .conversation-health-status {
 }
 
 .peer-detail-name {
-  font-size: 1.1em;
+  font-size: var(--type-heading);
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .peer-detail-subtitle {
-  font-size: 0.85em;
+  font-size: var(--type-small);
   color: var(--text-tertiary);
   margin-top: 2px;
 }
@@ -5763,9 +5789,6 @@ body.iinpublic-debug .conversation-health-status {
 .talk-editor-close {
   display: grid;
   place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 999px;
 }
 
 .talk-editor-close:hover {
@@ -5862,7 +5885,7 @@ body.iinpublic-debug .conversation-health-status {
 .route-answer > .route-answer-kind { order: 2; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-size: 0.85em; }
 .route-answer > .route-remove-answer-btn { order: 3; }
 .route-answer > .route-add-child-btn { order: 4; margin-left: 22px; }
-.btn.btn-small { min-height: 34px; padding: 6px 10px; font-size: 0.88em; }
+.btn.btn-small { padding: 6px 10px; font-size: var(--type-small); }
 .talk-template-row .chatroom-info { padding: 0; border: 0; background: none; }
 .talk-template-row .chatroom-description { white-space: normal; margin-bottom: 4px; }
 @media (max-width: 640px) {
@@ -5946,11 +5969,6 @@ body.iinpublic-debug .conversation-health-status {
 
   .talk-editor-promise {
     display: none;
-  }
-
-  .talk-editor-close {
-    width: 44px;
-    height: 44px;
   }
 
   .talk-editor-form {
@@ -6128,8 +6146,8 @@ body.iinpublic-debug .peer-transport-status { display: block; }
   border-bottom: 1px solid var(--border);
 }
 .graph-page-title { min-width: 0; flex: 1; }
-.graph-page-title .modal-title { margin: 0; font-size: 1.15em; }
-.graph-page-title p { margin: 0; color: var(--text-tertiary); font-size: 0.88em; }
+.graph-page-title .modal-title { margin: 0; font-size: var(--type-heading); }
+.graph-page-title p { margin: 0; color: var(--text-tertiary); font-size: var(--type-small); }
 .graph-page-body { min-height: 120px; }
 .showing-replies .talks-action-bar,
 .showing-replies #talks-list { display: none !important; }
@@ -6224,5 +6242,10 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
   .contacts-list,
   .chatroom-members-list,
   .nearby-browser-list,
-  .filter-bar { padding-left: max(12px, calc((100% - 860px) / 2)); padding-right: max(12px, calc((100% - 860px) / 2)); }
+  .filter-bar,
+  .conversation-detail-header,
+  .conversation-input-container,
+  .conversation-messages {
+    padding-inline: max(12px, calc((100% - var(--reading-width)) / 2));
+  }
 }

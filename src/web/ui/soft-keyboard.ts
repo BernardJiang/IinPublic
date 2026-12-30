@@ -1,20 +1,42 @@
 /**
- * Whether the phone's on-screen keyboard is open: the window lost a good part of its height while a
- * text field has the focus. The bottom tabs then make room (main.css `body.keyboard-open`).
+ * Prefer the Android IME signal, then the browser's visual viewport. Older WebViews
+ * resize the whole window, so keep its unobstructed height for each orientation.
  */
-let tallest = 0;
-let widthThen = 0;
+const heights = new Map<number, number>();
+let previousWidth = 0;
+let wasOpen = false;
+let watching = false;
 
-const writing = (): boolean =>
-  !!document.activeElement?.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="date"]), [contenteditable="true"]');
+const textInputTypes = new Set(['text', 'search', 'email', 'password', 'tel', 'url', 'number']);
 
-export function syncSoftKeyboard(width = window.innerWidth, height = window.innerHeight): void {
-  if (width !== widthThen) {
-    widthThen = width;
-    tallest = height;
+function writing(): boolean {
+  const field = document.activeElement;
+  if (field instanceof HTMLInputElement) return !field.readOnly && textInputTypes.has(field.type);
+  if (field instanceof HTMLTextAreaElement) return !field.readOnly;
+  return field instanceof HTMLElement && field.isContentEditable === true;
+}
+
+export function syncSoftKeyboard(
+  width = window.innerWidth,
+  height = window.innerHeight,
+  visualHeight = height,
+  nativeOpen?: boolean,
+): void {
+  const focused = writing();
+  const visualInset = Math.max(0, height - visualHeight);
+  const measuredHeight = heights.get(width);
+  // The first rotation may happen with the keyboard already open. Use the previous
+  // viewport width as a provisional landscape height until the full viewport is seen.
+  const rotatedHeight = focused && wasOpen && width !== previousWidth ? previousWidth : height;
+  const fullHeight = Math.max(height, measuredHeight ?? rotatedHeight);
+  const open = nativeOpen ?? (focused && (visualInset >= 100 || height < fullHeight * 0.75));
+  if (!open || measuredHeight === undefined || height > measuredHeight) {
+    heights.set(width, open && nativeOpen === undefined ? fullHeight : Math.max(height, measuredHeight ?? 0));
   }
-  tallest = Math.max(tallest, height);
-  document.body.classList.toggle('keyboard-open', writing() && height < tallest * 0.75);
+  previousWidth = width;
+  wasOpen = open;
+  document.body.classList.toggle('keyboard-open', open);
+  document.body.style.setProperty('--keyboard-inset', open && nativeOpen === undefined ? `${visualInset}px` : '0px');
 }
 
 /**
@@ -37,7 +59,19 @@ function keepPlaceUnderTheFinger(): void {
 }
 
 export function watchSoftKeyboard(): void {
-  syncSoftKeyboard();
-  window.addEventListener('resize', () => syncSoftKeyboard());
+  if (watching) return;
+  watching = true;
+  const native = window as Window & { __iinpublicImeVisible?: boolean };
+  const update = (): void => {
+    const viewport = window.visualViewport;
+    const visualHeight = viewport?.scale === 1 ? viewport.height : window.innerHeight;
+    syncSoftKeyboard(window.innerWidth, window.innerHeight, visualHeight, native.__iinpublicImeVisible);
+  };
+  update();
+  window.addEventListener('resize', update);
+  window.visualViewport?.addEventListener('resize', update);
+  window.addEventListener('iinpublic-ime-change', update);
+  document.addEventListener('focusin', update);
+  document.addEventListener('focusout', () => window.setTimeout(update, 0));
   keepPlaceUnderTheFinger();
 }
