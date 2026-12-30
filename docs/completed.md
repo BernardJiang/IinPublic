@@ -1,9 +1,17 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-29
+Last updated 2026-12-30
+
+<a id="release-1-0-515"></a>
+## 2026-12-30 — 1.0.515 released to iinpublic.com and the five test phones
+
+- **Live since 08:17** (commit `2728f282`, tag `v1.0.515`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.512: [a waiting message is taken out of the mailbox only by its two people](#mailbox-lock-2026-12-29).
+- **Release test:** first run, zero failures: web tests 17 minutes, 76 of 76 phone steps 34 minutes, both at the same time; then the check on two phones. 42 minutes from the start to the live site.
+- **Android download on the website:** our own-key file of 1.0.515.
+- **Not on Google Play** (owner, 2026-12-29).
 
 <a id="mailbox-lock-2026-12-29"></a>
-## 2026-12-29 — A waiting message is taken out of the mailbox only by its two people (1.0.514, not released)
+## 2026-12-29 — A waiting message is taken out of the mailbox only by its two people (1.0.514, released as 1.0.515)
 
 - **How:** only the sender and the receiver of a message can work out its shared secret. The sender puts a lock on the encrypted
   envelope, and who deletes it shows the proof that opens it (`src/shared/mailbox-ack.ts`). The server compares hashes: it needs no key and no account for this, and learns nothing new.
@@ -14,7 +22,7 @@ Last updated 2026-12-29
 - **Also:** the unit test "owns one bounded retry timer" failed when the computer paused for more than 33 ms. The test, not the app: it now uses delays like the real ones.
 
 <a id="shared-setup-2026-12-29"></a>
-## 2026-12-29 — The phone tests take 33 minutes, not 36 (1.0.513, not released)
+## 2026-12-29 — The phone tests take 33 minutes, not 36 (1.0.513)
 
 - **The owner:** shorter waits yes, a sixth phone no, "share one app set up with several tests."
 - **One set-up for several tests:** a test takes the phones, the people and the chat that the test before it left
