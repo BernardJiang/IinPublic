@@ -36,6 +36,16 @@ async function measureIdleComputations(page: Page) {
     };
     (window as any).__contactsIdleStats = stats;
   });
+  // The hub is no longer asked for the chat with TechSupport (UI-45), so nothing replays its
+  // summary by itself: an unchanged one is handed in here, as a second copy of a letter would.
+  const replayed = await page.evaluate(() => {
+    const { uiManager: ui, currentUser } = (window as any).__iinpublic_app.getApp();
+    const [id, chat] = Object.entries(ui.getMyConversations() as Record<string, any>).find(([key]) => key.startsWith('conv_support_')) ?? [];
+    if (!id || !chat?.lastMessage) return false;
+    ui.syncConversationMessageSummary(id, [{ id: 'replayed', senderId: chat.otherUserId, text: chat.lastMessage, timestamp: new Date(chat.lastMessageTime) }], currentUser.id);
+    return true;
+  });
+  expect(replayed, 'an unchanged TechSupport summary to replay').toBe(true);
   await delay(60_000);
   return page.evaluate(() => (window as any).__contactsIdleStats as {
     computations: number;
@@ -82,7 +92,7 @@ test('Contacts stays idle and responds to a match, presence, and a new message',
     const idle = await measureIdleComputations(alice);
     await testInfo.attach('idle Contacts computations', { body: JSON.stringify(idle, null, 2), contentType: 'application/json' });
     console.log('[contacts idle minute]', JSON.stringify(idle));
-    expect(idle.supportSummaries, 'TechSupport summaries replayed during the idle minute').toBeGreaterThan(0);
+    expect(idle.supportSummaries, 'TechSupport summaries in the idle minute: only the one replayed here').toBe(1);
     expect.soft(idle.computations, 'unchanged Contacts computations in one idle minute').toBe(0);
 
     const interaction = bobRow.locator('.contact-item-last-interaction');

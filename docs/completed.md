@@ -2,6 +2,24 @@
 
 Last updated 2026-12-29
 
+<a id="bug-46"></a>
+## 2026-12-29 — BUG-46: a chat stayed without a direct connection after a restart (1.0.511)
+
+Found by the release test on 1.0.510, where one erase journey failed once. In released versions too.
+
+- **What happened:** Bob restarted his app within 30 seconds of the last connection and opened the chat. His app found
+  Alice's old connection offer and answered it. Hers had used that offer already and ignored the answer, but its dead
+  connection still replied to network checks. So he waited 10 to 20 seconds, gave up, and nobody tried again until the
+  next message. Messages arrived all the same, through the mailbox. Forced, it failed every time.
+- **Now** a different answer to an offer already answered means that the other app has started anew: Alice's app
+  dials again, as soon as the old link is known to be gone. A link that works is left alone (it may be a second window).
+- **A second cause:** an attempt to connect noticed its success only at the next look, every 200 ms. A link lost
+  again before that counted as never made, and the app stopped listening for the other side. An attempt now ends the
+  moment it connects.
+- **Tests:** `stage2/106` (20 of 20, linked again in 0.9 to 1.9 s), four unit tests in `p2p-session-fresh-offer.test.ts`. The retry in
+  the erase journey cancelled itself before it dialled; repaired. `stage2/103` expected the app to keep asking the hub for the
+  TechSupport chat, which ended with 1.0.510; it now replays an unchanged summary itself.
+
 <a id="support-chat-2026-12-29"></a>
 ## 2026-12-29 — UI-45: the chat with TechSupport is an ordinary one (1.0.510, not released)
 

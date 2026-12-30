@@ -67,7 +67,8 @@ async function noOldChat(page: Page, otherId: string): Promise<void> {
     const [service, me] = [app.conversationService, app.currentUser.id];
     const state = service.getDirectP2PConnectionState(chat, me);
     // A first attempt can fail, and the next one waits for the next message: ask for it, as opening the chat does.
-    if (state !== 'connected') service.subscribeToMessages(chat, () => undefined, me, id)();
+    // Stopped only later: a subscription ended at once never gets to dial.
+    if (state !== 'connected') setTimeout(service.subscribeToMessages(chat, () => undefined, me, id), 5_000);
     return state;
   }, otherId), { timeout: 90_000, intervals: [1_000], message: 'a direct link between the two' }).toBe('connected');
   await page.waitForTimeout(4_000); // time in which it would have come

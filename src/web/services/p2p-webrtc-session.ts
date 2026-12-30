@@ -644,6 +644,9 @@ export class P2PConversationSession {
   /** When (their clock) the other side answered my current offer, and when I posted it. */
   private remoteAnswerAt = 0;
   private offerPostedAt = 0;
+  /** The answer my current connection took, and when a different one to the same offer came (`answeredAnew`). */
+  private takenAnswer: string | null = null;
+  private answeredAnewAt = 0;
   private connectedSince = 0;
   private applyingRemoteOffer = 0;
   private applyingRemoteAnswer = false;
@@ -806,6 +809,23 @@ export class P2PConversationSession {
     for (let i = 0; i < 100 && !this.pc && (this._state as P2PConnectionState) === 'connecting'; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+  }
+
+  /**
+   * A second, different answer to an offer already answered: the other app was started again and found
+   * that offer, still fresh enough to take. Mine cannot take the answer, but still replies to network
+   * checks, so they saw their attempt get somewhere, waited it out, and nobody dialled again until
+   * the next message (BUG-46, 2026-12-29). A link that works stays: it may be their second window.
+   */
+  private async answeredAnew(sentAt: number): Promise<void> {
+    if (!(sentAt > this.remoteAnswerAt) || Date.now() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+    this.answeredAnewAt = Date.now();
+    if (this._state === 'failed') await this.dialTheirNewStart();
+  }
+
+  private dialTheirNewStart(): Promise<void> {
+    console.info(`[p2p] ${this.config.conversationId.slice(-8)} dials again: the other side restarted and answered my old offer`);
+    return this.rebuildForRemote('restarted');
   }
 
   /**
@@ -1022,6 +1042,9 @@ export class P2PConversationSession {
     else if (state === 'connected') { if (changed) { this.connectedSince = Date.now(); this.signaling.connected?.(); } this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
+    if (state === 'failed' && was === 'connected' && Date.now() - this.answeredAnewAt < P2P_STANDBY_OFFER_MAX_AGE_MS) {
+      queueMicrotask(() => { if (this._state === 'failed' && !this.disposed) void this.dialTheirNewStart(); });
+    }
     // What the lost link had taken is not coming back over it: its senders use the mailbox now.
     if (state !== 'connected') for (const waiters of [...this.dmAckWaiters.values()]) for (const done of [...waiters]) done(false);
     for (const listener of [...this.stateListeners]) {
@@ -1150,10 +1173,16 @@ export class P2PConversationSession {
         settled = true;
         clearTimeout(timer);
         if (check) clearInterval(check);
+        this.stateListeners.delete(connected);
         if (this.cancelConnectAttempt === cancel) this.cancelConnectAttempt = null;
         if (error) reject(error);
         else resolve();
       };
+      // It ends the moment it connects. The look every 200 ms below (later still in a busy page) could
+      // come after such a link was lost again: it then counted as never made, and closing it ended
+      // the listening for the other side's next signals too (BUG-46).
+      const connected = (state: P2PConnectionState) => { if (state === 'connected') finish(); };
+      this.stateListeners.add(connected);
       const cancel = (error = new Error('WebRTC connection replaced')) => finish(error);
       let graceGiven = false;
       const onTimeout = () => {
@@ -1248,6 +1277,8 @@ export class P2PConversationSession {
     this.currentOfferId = null;
     this.remoteAnswerAt = 0;
     this.offerPostedAt = 0;
+    this.takenAnswer = null;
+    this.answeredAnewAt = 0;
     this.pendingRemoteIce = [];
   }
 
@@ -2103,10 +2134,13 @@ export class P2PConversationSession {
       // applying them would consume `remoteDescriptionSet` and the real answer
       // for the current offer would then be ignored.
       if (payload.offerId && payload.offerId !== this.currentOfferId) return;
+      const answer = payload.sdp.sdp ?? '';
+      if (this.takenAnswer !== null && this.takenAnswer !== answer) return this.answeredAnew(sentAt);
       if (Number.isFinite(sentAt)) this.remoteAnswerAt = sentAt;
       if (this.config.isInitiator && !this.remoteDescriptionSet && !this.applyingRemoteAnswer) {
         const pc = this.pc;
         this.applyingRemoteAnswer = true;
+        this.takenAnswer = answer;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
           if (this.pc !== pc) return;
