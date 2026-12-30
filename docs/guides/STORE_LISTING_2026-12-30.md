@@ -25,10 +25,10 @@ offline, peer-to-peer, nearby, no account, introvert*. They are in the text wher
 IinPublic: Your Digital You
 ```
 
-### Short description (≤ 80)
+### Short description (≤ 80; the owner's idea, 2026-12-30, shortened to fit)
 
 ```text short-en
-Build your digital you. A personal chatbot that answers for you, private & local
+A personal chatbot asks & answers for you: hundreds of people & topics at once
 ```
 
 ### Full description (≤ 4000)
@@ -80,7 +80,7 @@ IinPublic：数字化的你
 ### Short description (≤ 80)
 
 ```text short-zh-CN
-塑造数字化的你：专属聊天机器人替你回答。问一次，答一次，再也不用重复。数据留在手机上，无需账号。
+你的专属聊天机器人替你提问、替你回答：同时和数百人聊数百个话题。
 ```
 
 ### Full description (≤ 4000)
