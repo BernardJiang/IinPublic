@@ -10,16 +10,19 @@
 # to pass with no failure before anything is bumped or built. On a failure: fix it, commit, and
 # run the whole procedure again from the start.
 #
-# Phones for the Android sweep (step 2b): the connected phones of tests/matrix/devices.json, or
-# NATIVE_APP_ANDROID_SERIALS. Phones for step 6: RELEASE_ANDROID_SERIALS=<s1>,<s2> (env or
-# .env.local). Their IinPublic app data is cleared, and debug APKs of this code are installed.
+# Phones for the Android sweep (step 2): the connected phones of tests/matrix/devices.json, or
+# NATIVE_APP_ANDROID_SERIALS; ANDROID_SWEEP_EXTRA_PHONES=<serial> (env or .env.local) lets another
+# connected phone take part, which shortens the sweep. Phones for step 6:
+# RELEASE_ANDROID_SERIALS=<s1>,<s2> (env or .env.local). Their IinPublic app data is cleared, and
+# debug APKs of this code are installed.
 #
 # Steps:
 #   1. preflight   clean tree, HEAD contains origin/dev, signing secrets, SDK tools, VPS reachable
 #                  and on `dev` with no tracked edits
-#   2. test:all    type-check, lint, jest, both builds, every e2e phase — must exit 0
-#   2b. android    npm run test:android:full on the real phones (phone journeys + core parity on
-#                  each phone) — must exit 0; it restores the current debug build on the phones
+#   2. tests       npm run test:release — two halves at the same time, both must pass:
+#                  test:all (type-check, lint, jest, both builds, every e2e phase), and
+#                  test:android:full on the real phones (phone journeys + core parity on each phone),
+#                  from a copy of this commit; it restores the current debug build on the phones
 #   3. bump        npm version patch (syncs Android/desktop/iOS), commit "release: <v>"
 #   4. build       build:production, then signed Android .aab (Play) + .apk (checked, not published:
 #                  the website offers Play's own signed APK, `npm run release:website-apk`, OPEN-115)
@@ -78,11 +81,11 @@ APKSIGNER="$(ls -d "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -
 AAPT="$(ls -d "$SDK"/build-tools/*/aapt 2>/dev/null | sort -V | tail -1)"
 [ -x "$APKSIGNER" ] || die "apksigner not found under $SDK/build-tools"
 if [ "$ANDROID" = 1 ]; then
-  # Checked now, not after 45 minutes of test:all: two named phones, both on adb.
+  # Checked now, not after the tests: two named phones, both on adb.
   IFS=',' read -r -a PHONES <<<"${RELEASE_ANDROID_SERIALS:-}"
   [ "${#PHONES[@]}" -ge 2 ] || die "name two phones for the real-phone step: RELEASE_ANDROID_SERIALS=<s1>,<s2> (env or .env.local), or pass --no-android"
   # The full sweep's own preflight (at least two connected phones) runs as a plan now, so a
-  # missing phone stops the release before 20 minutes of test:all, not after.
+  # missing phone stops the release before the tests start.
   node scripts/run-android-full-sweep.mjs --plan >/dev/null || die "Android sweep plan failed (scripts/run-android-full-sweep.mjs --plan)"
   ADB_READY="$(adb devices 2>/dev/null | awk 'NR>1 && $2=="device" {print $1}')"
   for phone in "${PHONES[@]:0:2}"; do
@@ -101,17 +104,14 @@ fi
 echo "[release] branch $BRANCH @ $(git rev-parse --short HEAD), version $(node -p 'require("./package.json").version')"
 
 # ─── 2. all tests ──────────────────────────────────────────────────────────────────────────
-step "2/9 npm run test:all (must pass)"
-npm run test:all || die "test:all failed — nothing was bumped, built for release, pushed or deployed; fix it and rerun the whole release"
-
-# ─── 2b. full Android sweep ────────────────────────────────────────────────────────────────
 if [ "$ANDROID" = 1 ]; then
-  step "2b/9 npm run test:android:full on the real phones (must pass)"
-  npm run test:android:full \
-    || die "Android sweep failed — nothing was bumped, built for release, pushed or deployed; fix it and rerun the whole release"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the Android sweep left tracked changes: $(git status --porcelain --untracked-files=no | head -5)"
+  step "2/9 npm run test:release: web tests and real phones together (both must pass)"
+  npm run test:release \
+    || die "a test failed — nothing was bumped, built for release, pushed or deployed; fix it and rerun the whole release"
+  [ -z "$(git status --porcelain --untracked-files=no)" ] || die "the tests left tracked changes: $(git status --porcelain --untracked-files=no | head -5)"
 else
-  step "2b/9 Android sweep SKIPPED (--no-android) — this release was not checked on phones"
+  step "2/9 npm run test:all (must pass); real phones SKIPPED (--no-android) — this release was not checked on phones"
+  npm run test:all || die "test:all failed — nothing was bumped, built for release, pushed or deployed; fix it and rerun the whole release"
 fi
 
 # ─── 3. version bump ───────────────────────────────────────────────────────────────────────

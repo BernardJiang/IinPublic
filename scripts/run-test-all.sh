@@ -256,6 +256,8 @@ preflight_ports() {
   exit 1
 }
 preflight_ports
+# test:release asks this first, before it starts the phones, which would go on for half an hour.
+[ "${TEST_ALL_PREFLIGHT_ONLY:-0}" = "1" ] && exit 0
 
 mkdir -p "$ROOT/test-logs"
 LOG_DIR="$(mktemp -d "$ROOT/test-logs/$E2E_RUN_ID.XXXXXX")" || exit 1

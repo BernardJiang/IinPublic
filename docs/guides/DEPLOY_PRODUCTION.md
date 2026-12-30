@@ -13,12 +13,14 @@ npm run release -- --no-android # skip both real-phone steps (warns; owner's cal
 ```
 
 Name two phones first: `RELEASE_ANDROID_SERIALS=<s1>,<s2>` in the environment or `.env.local`
-(their IinPublic app data is cleared).
+(their IinPublic app data is cleared). `ANDROID_SWEEP_EXTRA_PHONES=<serial>` there lets a connected phone
+that is not in `tests/matrix/devices.json` take part in the sweep: five phones need 36 minutes, four about an hour.
 
 `scripts/release.sh` stops at the first failure: preflight (clean tree, HEAD contains
 `origin/dev`, signing secrets, both phones on adb, the Android sweep plan, VPS on `dev` with no tracked edits) →
-`npm run test:all` (must pass) → `npm run test:android:full` on the connected phones of
-`tests/matrix/devices.json` (must pass) → `npm version patch` + commit `release: <v>` → `build:production` → signed `.aab` and
+`npm run test:release` (must pass): `test:all` here and `test:android:full` on the connected phones of
+`tests/matrix/devices.json` at the same time, the phones from a copy of the commit in the temporary folder,
+about 38 minutes with five phones → `npm version patch` + commit `release: <v>` → `build:production` → signed `.aab` and
 `.apk` (verified `CN=IinPublic`, versionName = `<v>`) → real-phone release smoke on the two
 phones with the debug APK of `<v>` (`docs/testing/journey-coverage.md`, "Release smoke") → push `HEAD:dev`, branch and tag `v<v>` →
 VPS fast-forward, stop service, `npm ci`, `build:production`, start → `/api/downloads` reports
@@ -28,7 +30,7 @@ under [OPEN-115](../OWNER-TODO.md#open-115--website-apk).
 `--no-deploy` still creates a local release commit and runs phone smoke by default.
 
 **Both gates, no failures (owner 2026-12-16).** Nothing is bumped or built until test:all and the
-full Android sweep both pass. A failure, flaky or not, is fixed first (and committed); then the
+full Android sweep both pass (they run together, and both to their end, so one run shows every failure). A failure, flaky or not, is fixed first (and committed); then the
 whole procedure runs again from the start, both gates included.
 
 ## Local production check

@@ -11,7 +11,7 @@
  * Both halves always run to their end, so one failure does not hide another. Exit code 0 only when both passed.
  * The phones' step times are copied to test-logs/android-sweeps/ here, as after an ordinary run.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,6 +31,9 @@ if (changed) {
   process.exit(1);
 }
 const commit = git('rev-parse', 'HEAD');
+// A port in use stops the web half at once. The phones would run on for half an hour before anyone sees it.
+const ports = spawnSync('bash', ['scripts/run-test-all.sh'], { cwd: root, stdio: 'inherit', env: { ...process.env, TEST_ALL_PREFLIGHT_ONLY: '1' } });
+if (ports.status !== 0) process.exit(ports.status ?? 1);
 
 const started = Date.now();
 fs.rmSync(copy, { recursive: true, force: true });
