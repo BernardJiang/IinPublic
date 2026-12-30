@@ -162,6 +162,31 @@ it('the tabs make room only while a text is written with the on-screen keyboard 
   expect(document.body.classList.contains('keyboard-open')).toBe(false);
 });
 
+it('a press outside the field does not lose its place when the keyboard ends its open word (BUG-44)', () => {
+  jest.useFakeTimers();
+  try {
+    const field = document.getElementById('contacts-filter-topic')!;
+    const page = field.parentElement!;
+    const endWord = () => { page.scrollTop = 273; field.dispatchEvent(new Event('compositionend', { bubbles: true })); };
+    const press = (target: Element) => target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    field.focus();
+    page.scrollTop = 561;
+    press(document.querySelector('[data-view="me"]')!);
+    endWord();
+    expect(page.scrollTop).toBe(561);
+    // The word ends later, or by a press in the field itself: Chrome may show the field.
+    jest.runOnlyPendingTimers();
+    endWord();
+    expect(page.scrollTop).toBe(273);
+    page.scrollTop = 561;
+    press(field);
+    endWord();
+    expect(page.scrollTop).toBe(273);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('the chat says whether the other person is online now (BUG-12)', () => {
   const online = new Set<string>();
   const status = document.getElementById('conversation-status')!;

@@ -1,104 +1,148 @@
-// A job owns every named phone and any extra resources (e.g. the desktop app)
-// until its subprocess, including Playwright teardown, has finished.
-// pairsOneAtATime serializes multi-phone jobs, except a qualified isolated pair beside an
-// explicitly compatible pair. Single-phone jobs still fill free lanes.
-function canOverlapPairJobs(first, second) {
-  return !first.exclusive && !second.exclusive && !first.nearbyGroup && !second.nearbyGroup
-    && ((first.isolatedPair && second.overlapIsolatedPair) || (second.isolatedPair && first.overlapIsolatedPair))
-    && !(first.resources || []).some((resource) => (second.resources || []).includes(resource));
+// Which phone jobs run at the same time, and on which phones.
+//
+// A job:
+//   id, choices      the phone sets it can run on, in order of preference
+//   minutes          about how long it takes: long jobs first, and the phones other jobs need least
+//   quiet            its phones have their own hub and no LAN or Bluetooth discovery, so no phone of
+//                    another job can meet them: any number of quiet jobs may run at once
+//   beside           what may run beside it: 'quiet' (nobody it could hear) or 'quiet singles' (also no
+//                    second pair of phones). Without it: every quiet job, and single-phone jobs
+//   nearbyGroup/lan  a Nearby group and a job that talks over the LAN never run together
+//   resources        names only one job at a time may hold (the desktop app, the test Place's cell)
+//   after            ids that must have finished; `ready` a promise that must have settled
+//   holdFor          keeps its phones for that later job
+//   terminal         the phone's last job: starts when no job that could use the phone is waiting
+
+/** May these two assignments ({ job, phones }) run at the same time? */
+export function mayRunTogether(first, second, { pairsOneAtATime = false } = {}) {
+  if (first.phones.some((phone) => second.phones.includes(phone))) return false;
+  if ((first.job.resources || []).some((resource) => (second.job.resources || []).includes(resource))) return false;
+  const accepts = (one, other) => !one.job.beside
+    || (other.job.quiet && (one.job.beside !== 'quiet singles' || other.phones.length === 1));
+  if (!accepts(first, second) || !accepts(second, first)) return false;
+  if (first.job.quiet || second.job.quiet) return true;
+  if ((first.job.nearbyGroup && second.job.lan) || (second.job.nearbyGroup && first.job.lan)) return false;
+  return !pairsOneAtATime || first.phones.length < 2 || second.phones.length < 2;
 }
 
-function hasDisjointPairChoices(first, second, unavailable) {
-  return first.choices.some((a) => a.length === 2 && a.every((phone) => !unavailable.has(phone))
-    && second.choices.some((b) => b.length === 2 && b.every((phone) => !unavailable.has(phone) && !a.includes(phone))));
+const groupSize = (job) => job.choices[0].length;
+const minutesOf = (job) => job.minutes ?? 1;
+
+/**
+ * The order in which jobs are tried whenever a phone comes free: first the ones which must run one
+ * after another (they decide how long the sweep takes), then the ones with the most work.
+ */
+export function orderAndroidJobs(jobs) {
+  const inTurn = (job) => !job.quiet && !job.terminal && groupSize(job) > 1;
+  const work = (job) => (job.terminal ? 0 : minutesOf(job) * groupSize(job));
+  return [...jobs.filter(inTurn), ...jobs.filter((job) => !inTurn(job)).sort((a, b) => work(b) - work(a))];
 }
 
-export async function scheduleAndroidJobs(jobs, run, { slots = 5, pairsOneAtATime = false } = {}) {
+/**
+ * Run every job once. A job owns its phones and resources until its process, including Playwright's
+ * teardown, has finished. `held` maps a phone to the id of the only job that may use it first.
+ */
+export async function scheduleAndroidJobs(jobs, run, { slots = 5, pairsOneAtATime = false, held = new Map() } = {}) {
   const pending = [...jobs];
   const running = new Map();
   const completed = new Set();
-  const reserved = new Map();
-  const retired = new Set();
+  const reserved = new Map(held);
+  const groups = new Map(); // id of a group job → the phones that are, or will be, held for it
+  const unready = new Map(jobs.filter((job) => job.ready).map((job) => [job.id,
+    Promise.resolve(job.ready).catch(() => undefined).then(() => { unready.delete(job.id); return {}; })]));
+
+  const mayStart = (job, phones) => phones.every((phone) => !reserved.has(phone) || reserved.get(phone) === job.id)
+    // The job a group of phones is held for takes all of them: it puts their radios back.
+    && [...reserved].every(([phone, next]) => next !== job.id || phones.includes(phone))
+    && [...running.values()].every((entry) => mayRunTogether({ job, phones }, entry, { pairsOneAtATime }))
+    && leavesGroupComplete(job, phones);
+
+  /**
+   * Phones held for a larger group stand idle until it is complete: do not take the last free phone it needs.
+   * (Three phones waited 2½ minutes for a fourth.)
+   */
+  const leavesGroupComplete = (job, phones) => {
+    const active = [...running.values()];
+    return [...groups].every(([id, members]) => {
+      const group = pending.find((other) => other.id === id);
+      if (!group || group === job) return true;
+      const busy = new Set(active.flatMap((entry) => entry.phones));
+      const open = group.choices.filter((choice) => members.every((phone) => choice.includes(phone))
+        && choice.every((phone) => members.includes(phone) || !busy.has(phone)));
+      return !open.length || open.some((choice) => !choice.some((phone) => phones.includes(phone)));
+    });
+  };
+
+  /** The free phones that the waiting jobs need least; the order of `choices` decides between equals. */
+  const choose = (job) => {
+    const free = job.choices.filter((phones) => mayStart(job, phones));
+    if (free.length < 2) return free[0];
+    const need = new Map();
+    for (const other of pending) {
+      if (other === job || other.terminal) continue;
+      for (const phones of other.choices) {
+        for (const phone of phones) need.set(phone, (need.get(phone) || 0) + minutesOf(other) / other.choices.length);
+      }
+    }
+    const cost = (phones) => {
+      const needs = phones.map((phone) => need.get(phone) || 0);
+      return Math.max(...needs) + needs.reduce((sum, value) => sum + value, 0) / needs.length;
+    };
+    return free.map((phones) => ({ phones, cost: cost(phones) })).reduce((best, next) => (next.cost < best.cost - 1e-6 ? next : best)).phones;
+  };
+
   try {
     while (pending.length || running.size) {
       for (let slot = 0; slot < slots; slot++) {
         if (running.has(slot)) continue;
-        const active = [...running.values()];
-        const busy = new Set(active.flatMap(({ resources }) => resources));
-        const available = (job, phones) => {
-          const resources = [...phones, ...(job.resources || [])];
-          return (job.terminal || phones.every((phone) => !retired.has(phone)))
-            && resources.every((resource) => !busy.has(resource) && (!reserved.has(resource) || reserved.get(resource) === job.id))
-            && [...reserved].every(([phone, next]) => next !== job.id || phones.includes(phone));
-        };
-        const assignedDependencies = (job) => (job.afterScheduled || []).every((id) => !pending.some((other) => other.id === id));
-        const mayFinalizeEarly = (job, phones) => {
-          if (!pairsOneAtATime || !job.terminal || phones.length !== 1) return false;
-          const unavailable = new Set([...retired, ...phones]);
-          const futureReservations = new Map(reserved);
-          for (const entry of active) {
-            if (entry.job.holdFor) for (const phone of entry.phones) futureReservations.set(phone, entry.job.holdFor);
-          }
-          // A serial multi-phone lane needs only one feasible assignment for each remaining
-          // journey. Retire a spare phone when the remaining pool can still satisfy every job,
-          // including the exact radio-restoration group that a running job will reserve.
-          const remainingFeasible = pending.every((other) => other === job || other.terminal || other.choices.some((choice) =>
-            choice.every((phone) => !unavailable.has(phone))
-            && [...futureReservations].every(([phone, next]) => next !== other.id || choice.includes(phone))));
-          if (!remainingFeasible) return false;
-          // Keep a disjoint eligible assignment for each isolated pair that can still overlap.
-          // A running job already owns its concrete pair, rather than its alternative choices.
-          const remaining = [...pending.filter((other) => !other.terminal),
-            ...active.filter(({ job: other }) => !other.terminal).map(({ job: other, phones: assigned }) => ({ ...other, choices: [assigned] }))];
-          return remaining.filter((other) => other.isolatedPair).every((isolated) => {
-            const partners = remaining.filter((other) => other !== isolated && canOverlapPairJobs(isolated, other));
-            return !partners.some((other) => hasDisjointPairChoices(isolated, other, retired))
-              || partners.some((other) => hasDisjointPairChoices(isolated, other, unavailable));
-          });
-        };
-        const pairLaneAvailable = (job, phones) => !pairsOneAtATime || phones.length < 2
-          || active.every((entry) => entry.phones.length < 2
-            || (phones.length === 2 && entry.phones.length === 2 && canOverlapPairJobs(job, entry.job)));
-        const eligibleChoice = (job) => {
-          const choices = job.choices.filter((phones) => available(job, phones)
-            && pairLaneAvailable(job, phones) && (assignedDependencies(job) || mayFinalizeEarly(job, phones)));
-          if (!pairsOneAtATime || choices.length < 2 || !(job.isolatedPair || job.overlapIsolatedPair)) return choices[0];
-          // Prefer an assignment that leaves a concrete, currently runnable disjoint pair.
-          // The first eligible choice may consume a phone that only the companion can use.
-          return choices.find((phones) => pending.some((other) => other !== job && canOverlapPairJobs(job, other)
-            && (other.after || []).every((id) => completed.has(id))
-            && other.choices.some((otherPhones) => phones.length === 2 && otherPhones.length === 2
-              && otherPhones.every((phone) => !phones.includes(phone)) && available(other, otherPhones)
-              && pairLaneAvailable(other, otherPhones) && assignedDependencies(other)))) ?? choices[0];
-        };
-        const index = pending.findIndex((job) =>
-          (job.after || []).every((id) => completed.has(id)) &&
-          !active.some(({ job: other }) => (job.nearbyGroup && other.lan) || (job.lan && other.nearbyGroup)) &&
-          // An exclusive job runs with no other phone job: a current-version phone on the same
-          // Wi-Fi hands the mixed-release fixture its newer manifests before the gate checks them.
-          !(active.length && (job.exclusive || active.some(({ job: other }) => other.exclusive))) &&
-          eligibleChoice(job));
+        const index = pending.findIndex((job) => !unready.has(job.id)
+          && (job.after || []).every((id) => completed.has(id))
+          && (!job.terminal || !pending.some((other) => !other.terminal && other.choices.some((phones) => phones.some((phone) => job.choices[0].includes(phone)))))
+          && choose(job));
         if (index < 0) break;
-        const [job] = pending.splice(index, 1);
-        const phones = eligibleChoice(job);
-        if (job.terminal) for (const phone of phones) retired.add(phone);
-        const resources = [...phones, ...(job.resources || [])];
-        const promise = Promise.resolve().then(() => run(job, phones, slot)).then(() => ({ slot, id: job.id }));
-        running.set(slot, { job, phones, resources, promise });
+        const job = pending[index];
+        const phones = choose(job);
+        pending.splice(index, 1);
+        groups.delete(job.id);
+        if (job.holdFor) groups.set(job.holdFor, phones);
+        const promise = Promise.resolve().then(() => run(job, phones, slot)).then(() => ({ slot }));
+        running.set(slot, { job, phones, promise });
       }
-      if (!running.size) throw new Error(`Android job dependencies cannot be satisfied: ${pending.map((job) => job.id).join(', ')}`);
-      const { slot, id } = await Promise.race([...running.values()].map(({ promise }) => promise));
-      const finished = running.get(slot);
+      if (!running.size && !unready.size) throw new Error(`Android job dependencies cannot be satisfied: ${pending.map((job) => job.id).join(', ')}`);
+      const { slot } = await Promise.race([...[...running.values()].map(({ promise }) => promise), ...unready.values()]);
+      if (slot === undefined) continue; // a job became ready
+      const { job, phones } = running.get(slot);
       running.delete(slot);
-      completed.add(id);
-      // Keep phones with a Wi-Fi Direct group reserved for the online gate that restores
-      // their ordinary LAN. Spare phones are still available to independent work.
-      for (const [phone, next] of reserved) if (next === id) reserved.delete(phone);
-      if (finished.job.holdFor) {
-        for (const phone of finished.phones) reserved.set(phone, finished.job.holdFor);
-      }
+      completed.add(job.id);
+      for (const [phone, next] of reserved) if (next === job.id) reserved.delete(phone);
+      if (job.holdFor) for (const phone of phones) reserved.set(phone, job.holdFor);
     }
   } finally {
     await Promise.allSettled([...running.values()].map(({ promise }) => promise));
   }
+}
+
+/** What the same scheduler would do if every job took exactly its `minutes`; needs no phones and no time. */
+export async function planAndroidJobs(jobs, options = {}) {
+  const timeline = [];
+  const waiting = [];
+  let now = 0;
+  let settled = false;
+  const planned = jobs.map(({ ready: _ready, ...job }) => job);
+  const done = scheduleAndroidJobs(planned, (job, phones) => new Promise((resolve) => {
+    const entry = { id: job.id, phones, start: now, end: now + minutesOf(job) };
+    timeline.push(entry);
+    waiting.push({ entry, resolve });
+  }), options).finally(() => { settled = true; });
+  done.catch(() => undefined);
+  while (!settled) {
+    await new Promise((resolve) => { setImmediate(resolve); });
+    if (settled || !waiting.length) continue;
+    waiting.sort((a, b) => a.entry.end - b.entry.end);
+    const { entry, resolve } = waiting.shift();
+    now = entry.end;
+    resolve();
+  }
+  await done;
+  return { minutes: Math.max(0, ...timeline.map((entry) => entry.end)), timeline };
 }

@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.507",
+  "version": "1.0.508",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -186,6 +186,7 @@
     "test:android:core": "node scripts/run-android-core-sweep.mjs",
     "test:android:core:plan": "node scripts/run-android-core-sweep.mjs --plan",
     "test:android:full": "node scripts/run-android-full-sweep.mjs",
+    "test:release": "node scripts/test-release.mjs",
     "test:android:full:plan": "node scripts/run-android-full-sweep.mjs --plan",
     "android:install:matrix": "node scripts/install-android-matrix.mjs",
     "android:run": "npm run android:build && npm run android:install",

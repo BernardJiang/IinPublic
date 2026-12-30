@@ -2,6 +2,16 @@
 
 Last updated 2026-12-29
 
+<a id="bug-44-2026-12-29"></a>
+## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508, not released)
+
+- **What people saw:** with a Pinyin keyboard open, scroll down in a form and tap a box or a button: the page jumped back to the text field and nothing was pressed. The second tap worked. Released versions have it too.
+- **Why:** such a keyboard keeps a word open even when nothing is typed. A press elsewhere ends that word, and Chrome then scrolls to the field before the finger is lifted, 288 px in the Talk editor on the PH-1. The
+  other four phones have keyboards that end the word at once.
+- **Fix:** the page stays where the finger went down (`src/web/ui/soft-keyboard.ts`). It holds for every page with a text field.
+- **Found by** the deal journey (`native-app/61`), the first time it ran on the PH-1. It looked like a slip of the test. Checked: a finger tap on the PH-1 before and after; `stage1/100` makes the same open word in a desktop browser and
+  failed without the fix; unit test in `graph-pages.test.ts`.
+
 <a id="feat-14-2026-12-29"></a>
 ## 2026-12-29 — FEAT-14: erase my data but keep my ID (1.0.507, not released)
 
@@ -17,7 +27,7 @@ Last updated 2026-12-29
   match; it now names the person and appears only when a match is lost.
 - **Limit:** what somebody had not received of mine before the erase is lost to them, as it is erased here.
 - **Checked:** `stage2/105` (two browsers) and `phone-path/47` (data in a phone's node): a friend nobody told goes on writing and sending Talks, each arrives once, nothing old comes back, and a blocked
-  person stays blocked. Unit tests on a real disk stop the node at each step of the erase. Not yet tried on a real phone (`native-app/18` has the steps).
+  person stays blocked. Unit tests on a real disk stop the node at each step of the erase. On a real phone (C10, 2026-12-29, `native-app/18`): ID, name and key pair stay, the Talk is gone, also after a restart.
 
 <a id="release-1-0-506"></a>
 ## 2026-12-29 — 1.0.506 released to iinpublic.com and the five test phones

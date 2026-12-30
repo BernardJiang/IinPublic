@@ -9,7 +9,7 @@ import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } fro
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
 import { mixedReleasePair, androidPhoneCapabilities, clearStaleWifiDirectGroup, ensureAndroidWifiLan } from './lib/android-offline-wifi-direct.mjs';
-import { scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
+import { orderAndroidJobs, planAndroidJobs, scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
 import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
 import { androidSweepPortAvailable, freeAndroidLanePorts } from './lib/android-sweep-ports.mjs';
 
@@ -18,7 +18,11 @@ const configPath = path.join(root, 'tests', 'matrix', 'devices.json');
 const apkPath = path.join(root, 'android', 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 const playwright = path.join(root, 'node_modules', '.bin', 'playwright');
 const nativeConfig = 'tests/e2e/native-app/playwright.config.ts';
-const planOnly = process.argv.includes('--plan');
+// --plan: what would run, without looking at any phone. --timeline: the same for the connected phones, with
+// the expected times; it reads their Android version and language and changes nothing.
+const timelineOnly = process.argv.includes('--timeline');
+const planOnly = process.argv.includes('--plan') || timelineOnly;
+const lookAtPhones = !planOnly || timelineOnly;
 const withCore = process.argv.includes('--with-core');
 const includeDesktop = process.env.IINPUBLIC_ANDROID_SWEEP_DESKTOP === '1';
 const configured = JSON.parse(fs.readFileSync(configPath, 'utf8')).android || [];
@@ -62,11 +66,13 @@ function readyAdbSerials() {
 
 const explicit = [...new Set(String(process.env.NATIVE_APP_ANDROID_SERIALS || '')
   .split(',').map((value) => value.trim()).filter(Boolean))];
-const ready = planOnly ? new Set() : readyAdbSerials();
+const ready = lookAtPhones ? readyAdbSerials() : new Set();
+// Phones that are not in devices.json take part only when named: the journeys clear the app's data on them.
+const extraSerials = String(process.env.ANDROID_SWEEP_EXTRA_PHONES || '').split(',').map((value) => value.trim()).filter(Boolean);
 
 function selectedDevices() {
   const bySerial = new Map(configured.map((device) => [device.serial, device]));
-  if (planOnly) {
+  if (!lookAtPhones) {
     const planned = explicit.length
       ? explicit.map((serial, index) => bySerial.get(serial) || { name: `android-${index + 1}`, serial })
       : configured;
@@ -77,7 +83,8 @@ function selectedDevices() {
   }
   const selected = explicit.length
     ? explicit.map((serial, index) => bySerial.get(serial) || { name: `android-${index + 1}`, serial })
-    : configured.filter((device) => ready.has(device.serial));
+    : [...configured.filter((device) => ready.has(device.serial)), ...extraSerials.filter((serial) => ready.has(serial) && !bySerial.has(serial))
+      .map((serial, index) => ({ name: `android-extra-${index + 1}`, serial }))];
   if (selected.length < 2) {
     fail(`At least two connected phones are required; selected ${selected.length}. `
       + 'Set NATIVE_APP_ANDROID_SERIALS to reserve the phones for this destructive sweep.');
@@ -130,7 +137,7 @@ function simPhones(devices) {
   const found = [];
   for (const device of devices) {
     if (noSim.has(device.serial)) continue;
-    if (planOnly) {
+    if (!lookAtPhones) {
       if (device.sim) found.push(device.serial);
       continue;
     }
@@ -182,6 +189,8 @@ async function runConcurrentStep(step, tag) {
     console.error(`[android-sweep] ${label} failed (${detail})`);
     failures.push(label);
   }
+  // A test that skips itself (no Wi-Fi switch over adb, say) passes in silence: the summary names it.
+  if (result.skipped) omissions.push(`${result.skipped} test(s) skipped themselves: ${label}`);
   recordStep(step.phase || 'phones', label, result.ok, result.durationMs, detail, result.startedAt);
   return result.ok;
 }
@@ -254,7 +263,7 @@ const devices = selectedDevices();
 // The default full gate also covers every ready unconfigured phone's portable core. An explicit
 // reservation limits both phases to the named phones. Build support for the entire core matrix
 // up front so the final restore can reuse R2 without a third APK build.
-const coreDevices = withCore && !explicit.length && !planOnly
+const coreDevices = withCore && !explicit.length && lookAtPhones
   ? [...devices, ...[...ready].filter((serial) => !devices.some((device) => device.serial === serial))
       .map((serial) => ({ name: `core-only (${serial})`, serial }))]
   : devices;
@@ -270,19 +279,22 @@ if (!planOnly) {
 const serials = devices.map((device) => device.serial);
 const first = serials[0];
 const firstTwo = serials.slice(0, 2);
-const capabilities = planOnly ? [] : await androidPhoneCapabilities(devices);
-const modern = planOnly ? devices.filter((device) => device.model !== 'FRD_L04') : capabilities.filter((entry) => entry.wifiDirect).map((entry) => entry.device);
+const capabilities = lookAtPhones ? await androidPhoneCapabilities(devices) : [];
+const modern = !lookAtPhones ? devices.filter((device) => device.model !== 'FRD_L04') : capabilities.filter((entry) => entry.wifiDirect).map((entry) => entry.device);
 const modernSerials = modern.map((device) => device.serial);
 // The unattended-node tests swipe the app's window away from recents (closeAndroidWindow). Newer
 // phones go first, as most people have them.
-const closedActivitySerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null)
+const closedActivitySerials = !lookAtPhones ? serials : capabilities.filter(({ sdk }) => sdk !== null)
   .sort((a, b) => b.sdk - a.sdk).map(({ device }) => device.serial);
 // A phone whose own clean-up stops the app while its screen is off (`testWebView`) cannot show what
 // the app does then.
-const screenOffSerials = closedActivitySerials.filter((serial) => !capabilities.some(({ device, testWebView }) => device.serial === serial && testWebView));
+const testWebViewSerials = capabilities.filter(({ testWebView }) => testWebView).map(({ device }) => device.serial);
+const screenOffSerials = closedActivitySerials.filter((serial) => !testWebViewSerials.includes(serial));
 // Test locations over adb (`cmd location providers`) need Android 12.
-const mockLocationSerials = planOnly ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk >= 31).map(({ device }) => device.serial);
-const uiLanguages = new Map(planOnly ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
+const mockLocationSerials = !lookAtPhones ? serials : capabilities.filter(({ sdk }) => sdk !== null && sdk >= 31).map(({ device }) => device.serial);
+// Android 10 tells what each app is listening to, so only there a test can see that an app asks for no location.
+const listenerListSerials = !lookAtPhones ? serials : capabilities.filter(({ sdk }) => sdk === 29).map(({ device }) => device.serial);
+const uiLanguages = new Map(!lookAtPhones ? [] : serials.map((serial) => [serial, androidUiLanguage(serial)]));
 const upgradePair = mixedReleasePair(serials, modernSerials);
 const firstFour = serials.slice(0, 4);
 const requestedX3Offset = Number(process.env.E2E_PORT_OFFSET || '700');
@@ -323,9 +335,17 @@ const commonEnv = {
   NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '0',
   NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '0',
 };
+// Minutes per job as measured in the sweep of 2026-12-29. They only decide the order and the expected time.
+const JOB_MINUTES = {
+  'mixed-release': 2.3, 'match-chat': 1.8, 'closed-phones': 5.3, 'cellular-wifi': 1, 'offline-nearby': 1.9, 'online-nearby': 1.5,
+  'cellular-both': 1.5, 'unattended-answer': 5.3, 'auto-exchange': 2.6, 'follows-location': 3, 'leaves-place': 2.9,
+  'screen-off-location': 2.3, 'dm-recovery': 4.6, 'back-key': 3.2, 'interrupted-file': 2.9, 'room-leave': 2.2, 'place-refusals': 2.3,
+  'starter-tags': 2.2, mismatch: 1.5, 'backup-file': 2.7, 'profile-rows': 2.1, 'unattended-match-share': 1.5, 'match-alert': 1.4,
+  sleep: 1, resync: 1, place: 1, deal: 1.2, 'stay-out': 0.8, x3: 1.9, custody: 3.4, lifecycle: 1.7, directional: 1, 'boot-talk': 0.9,
+  'wifi-reconnect': 0.7, camera: 0.5, location: 1.4, shell: 0.3, finish: 0.8, core: 1.5,
+};
 const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
 const includesJob = (id) => !only.length || only.some((selection) => selection === id || (selection.endsWith('-') && id.startsWith(selection)));
-const isolatedPairOverlap = process.env.ANDROID_SWEEP_ISOLATED_PAIRS !== '0';
 
 console.log(`[android-sweep] selected ${devices.length} phone(s): ${devices.map((d) => `${d.name} (${d.serial})`).join(', ')}`);
 if (withCore) {
@@ -426,9 +446,9 @@ try {
       const reuseMismatchBlock = only.length === 0 || (only.includes('mismatch') && only.includes('blocking'));
       const reuseUnattendedAttachment = only.length === 0 || (only.includes('unattended-answer') && only.includes('unattended-attachment'));
       if (fixturePrepared) {
-        // Exclusive: the release-1 phone must still be at sequence 1 when the gate starts; a
-        // current-version phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
-        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, exclusive: true, step: (_phones, slot) => ({
+        // The release-1 phone must still be at sequence 1 when the gate starts; a current-version
+        // phone of a parallel job on the same Wi-Fi gave it sequence 4 (2026-12-18).
+        jobs.push({ id: 'mixed-release', choices: [upgradePair], restore: true, beside: 'quiet singles', step: (_phones, slot) => ({
           label: `mixed release: R1 trusts and upgrades through signed M2 from R2 on ${upgradePair.join(' and ')}`, command: process.execPath,
           args: ['scripts/run-android-protocol-manifest-e2e.mjs', '--use-prepared'],
           env: { ...fixtureEnv, NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), E2E_PROTOCOL_KEEP_MIXED_APKS: '1' },
@@ -457,9 +477,18 @@ try {
         ) });
       };
       const journey = { E2E_REAL_ANDROID_JOURNEYS: '1', E2E_ANDROID_REUSE_SIGNED_CHAIN: '0', E2E_ANDROID_REUSE_MISMATCH_BLOCK: '0', E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '0' };
-      const isolatedPairEnv = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_OWN_HUB: '1',
-        NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: isolatedPairOverlap ? '1' : '0' };
-      const placeOptions = { resources: ['place-cell'], isolatedPair: isolatedPairOverlap };
+      // A quiet job: its own hub, and no LAN or Bluetooth discovery (kept when Android starts the node
+      // again). No phone of another job can meet its phones, so quiet jobs run side by side.
+      const silent = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' };
+      const quiet = { quiet: true };
+      const quietJourney = { ...journey, ...silent };
+      // These start a hub of their own instead of the lane's.
+      const releaseHubEnv = { ...silent, NATIVE_APP_E2E_OWN_HUB: '1' };
+      // All of them create Places in the same test cell.
+      const placeOptions = { ...quiet, resources: ['place-cell'] };
+      const withPeer = (firsts, seconds = serials) => firsts.flatMap((one) => seconds.filter((other) => other !== one).map((other) => [one, other]));
+      // Who closes the app: with two phones on Android 12 or newer only those, most people have such a phone.
+      const closers = mockLocationSerials.length > 1 ? mockLocationSerials : closedActivitySerials;
       const wifiDirectReady = wifiDirectChoices.length > 0;
       if (wifiDirectReady) {
         nativeJob('offline-nearby', 'three-phone offline Wi-Fi Direct nearby exchange', ['30-android-four-phone-nearby'], wifiDirectChoices, {
@@ -484,92 +513,98 @@ try {
       // can fill the other lanes instead of leaving a fixed cellular/sleep tail at the end.
       const sims = simPhones(devices).filter((serial) => serials.includes(serial));
       const cellular = sims[0];
-      const wifiPeers = serials.filter((serial) => serial !== cellular && !sims.includes(serial));
+      const wifiPeers = serials.filter((serial) => serial !== cellular && !sims.includes(serial) && !testWebViewSerials.includes(serial));
       const cellularEnv = (phones) => ({ E2E_REAL_ANDROID_CELLULAR: '1', NATIVE_APP_E2E_OWN_HUB: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1] });
       if (sims.length >= 2) {
         nativeJob('cellular-both', 'two phones on mobile data exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
-          [sims.slice(0, 2)], (phones) => ({ ...cellularEnv(phones), E2E_CELLULAR_PEER_TOO: '1' }), { overlapIsolatedPair: isolatedPairOverlap });
+          [sims.slice(0, 2)], (phones) => ({ ...cellularEnv(phones), E2E_CELLULAR_PEER_TOO: '1' }));
       } else if (cellular) omissions.push('cellular gate 29 with both phones on mobile data (needs two phones with a ready SIM)');
       // The receiver stays on the designated sleeper, but any available compatible phone
       // can send the Talk. Prefer the original sender when it is free.
       const sleepPairs = [firstTwo, ...serials.filter((serial) => !firstTwo.includes(serial)).map((serial) => [serial, firstTwo[1]])];
       nativeJob('sleep', 'sleeping receiver notification', ['28-android-sleeping-receiver-notification'], sleepPairs, (phones) => ({
-        NATIVE_APP_ANDROID_SENDER: phones[0], NATIVE_APP_ANDROID_SLEEPER: phones[1], E2E_REAL_ANDROID_SLEEP_NOTIFY: '1',
-      }));
+        ...silent, NATIVE_APP_ANDROID_SENDER: phones[0], NATIVE_APP_ANDROID_SLEEPER: phones[1], E2E_REAL_ANDROID_SLEEP_NOTIFY: '1',
+      }), quiet);
       if (cellular) {
         const choices = sims.flatMap((sim) => (wifiPeers.length ? wifiPeers : serials.filter((serial) => serial !== sim)).map((peer) => [sim, peer]));
-        // Keep the mixed carrier/Wi-Fi gate serial: the overlapping pilot selected M10
-        // and timed out on cellular-to-Wi-Fi delivery. The two-cellular gate passed overlap.
+        // No second pair beside it: an overlapping pilot timed out on cellular-to-Wi-Fi delivery.
         nativeJob('cellular-wifi', 'cellular phone and Wi-Fi phone exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
-          choices, cellularEnv);
+          choices, cellularEnv, { beside: 'quiet singles' });
       } else omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
 
       if (devices.length >= 3) {
         nativeJob('resync', 'three-phone offline and resynchronization', ['13-android-three-phone-offline-resync'], trios(serials), {
-          E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1',
-        });
+          ...silent, E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1',
+        }, quiet);
       } else omissions.push('three-phone resync gate (needs 3 phones)');
 
       // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
       // its headcount assertions start without leftover presences.
       nativeJob('mismatch', reuseMismatchBlock ? 'two-person mismatch and blocking' : 'two-person mismatch', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100),
+        { ...journey, ...releaseHubEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 100),
           ...(reuseMismatchBlock ? { E2E_ANDROID_REUSE_MISMATCH_BLOCK: '1' } : {}) },
-        { isolatedPair: isolatedPairOverlap, flags: ['--grep', reuseMismatchBlock ? 'J-TALK-04|J-TALK-05' : 'J-TALK-04'] });
+        { ...quiet, flags: ['--grep', reuseMismatchBlock ? 'J-TALK-04|J-TALK-05' : 'J-TALK-04'] });
       nativeJob('room-leave', 'two-person room leave', ['38-android-mismatch-block-leave'], pairs,
-        { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { ...placeOptions, flags: ['--grep', 'J-ROOM-03'] });
+        { ...journey, ...releaseHubEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 200) }, { ...placeOptions, flags: ['--grep', 'J-ROOM-03'] });
       nativeJob('directional', 'Android browser-engine directional pairs', ['11-android-cross-engine-directional-pairs'], singleCompatible, {
         E2E_REAL_ANDROID_DIRECTIONAL_PAIRS: '1', IINPUBLIC_ANDROID_SWEEP_DESKTOP: desktopBuildReady ? '1' : '0',
       }, { resources: desktopBuildReady ? ['desktop'] : [] });
       // These lifecycle scenarios each reset app data and have their own teardown. Give the
       // Wi-Fi recovery case its own job so a slow reconnect cannot delay the other two cases.
       nativeJob('wifi-reconnect', 'one-phone Wi-Fi disconnect and reconnect', ['12-android-lifecycle-and-network-resilience'], singleCompatible, {
-        E2E_REAL_ANDROID_LIFECYCLE: '1',
-      }, { flags: ['--grep', 'Wi-Fi disconnect/reconnect'] });
+        ...silent, E2E_REAL_ANDROID_LIFECYCLE: '1',
+      }, { ...quiet, flags: ['--grep', 'Wi-Fi disconnect/reconnect'] });
       nativeJob('lifecycle', 'one-phone background and restart gates', ['12-android-lifecycle-and-network-resilience'], singleCompatible, {
-        E2E_REAL_ANDROID_LIFECYCLE: '1',
-      }, { flags: ['--grep-invert', 'Wi-Fi disconnect/reconnect'] });
-      // These device-local assertions don't exchange data with LAN peers. Isolate discovery
-      // during the sweep so they can use otherwise idle phones during the Nearby group gates.
-      const isolated = { NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1' };
-      nativeJob('custody', 'one-phone Keystore custody', ['18-android-keystore-custody'], singles, isolated);
+        ...silent, E2E_REAL_ANDROID_LIFECYCLE: '1',
+      }, { ...quiet, flags: ['--grep-invert', 'Wi-Fi disconnect/reconnect'] });
+      // These look at one phone alone: they fill the gaps between the others.
+      nativeJob('custody', 'one-phone Keystore custody', ['18-android-keystore-custody'], singles, silent, quiet);
       nativeJob('camera', 'one-phone camera and file permissions', ['26-android-camera-and-file-permissions'], singleCompatible, {
-        ...isolated, E2E_REAL_ANDROID_CAMERA: '1',
-      });
+        ...silent, E2E_REAL_ANDROID_CAMERA: '1',
+      }, quiet);
       nativeJob('location', 'one-phone location re-ask', ['35-android-location-reask'], singleCompatible, {
-        ...isolated, E2E_REAL_ANDROID_LOCATION: '1',
-      });
+        ...silent, E2E_REAL_ANDROID_LOCATION: '1',
+      }, quiet);
       nativeJob('boot-talk', 'one-phone app and Talk gates', ['05-android-device-boots', '07-android-authoritative-talk-commit'], singles, {
-        ...isolated, E2E_REAL_ANDROID_TALK_COMMIT: '1',
-      });
-      nativeJob('shell', 'one-phone shell responsiveness', ['41-android-shell-switch-responsiveness'], singleCompatible, isolated);
-      jobs.push({ id: 'x3', choices: singles, step: ([serial]) => ({
+        ...silent, E2E_REAL_ANDROID_TALK_COMMIT: '1',
+      }, quiet);
+      nativeJob('shell', 'one-phone shell responsiveness', ['41-android-shell-switch-responsiveness'], singleCompatible, silent, quiet);
+      jobs.push({ id: 'x3', ...quiet, choices: singles, step: ([serial]) => ({
         label: `website-to-phone identity-link gates (X3) on ${serial}`,
         command: playwright,
         args: ['test', 'tests/e2e/cross-platform/x3-identity-linking.spec.ts', '--project=chromium', '--workers=1', ...listReporterArgs()],
-        env: { ...commonEnv, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
+        env: { ...commonEnv, ...silent, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
           E2E_REAL_ANDROID_X3_LINKING: '1', E2E_GUN_MEMORY_ONLY: '1', E2E_STATIC_WEB: '1', E2E_PORT_OFFSET: String(x3Offset) },
       }) });
       if (!reuseMismatchBlock) {
         nativeJob('blocking', 'two-person blocking', ['38-android-mismatch-block-leave'], pairs,
-          { ...journey, ...isolatedPairEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { isolatedPair: isolatedPairOverlap, flags: ['--grep', 'J-TALK-05'] });
+          { ...journey, ...releaseHubEnv, E2E_JOURNEY_HUB_PORT: String(releaseBasePort + 300) }, { ...quiet, flags: ['--grep', 'J-TALK-05'] });
       }
-      // Run alone: parallel pairs prevented the answer graph event from converging in release checks.
+      // No other pair beside it: parallel pairs prevented the answer graph event from converging in release checks.
       nativeJob('match-chat', reuseSignedChain
         ? 'two-person Talk match, chat, stopped receiver recovery and signed exchange chain'
         : 'two-person Talk match, chat and stopped receiver recovery', ['37-android-talk-match-chat-journey'], journeyPairs,
-      reuseSignedChain ? { ...journey, E2E_ANDROID_REUSE_SIGNED_CHAIN: '1' } : journey, { lan: true, exclusive: true });
+      reuseSignedChain ? { ...journey, E2E_ANDROID_REUSE_SIGNED_CHAIN: '1' } : journey, { lan: true, beside: 'quiet singles' });
       if (!reuseSignedChain) {
         nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
       }
-      const mockLocationPairs = mockLocationSerials.flatMap((walker) => serials.filter((peer) => peer !== walker).map((peer) => [walker, peer]));
-      if (mockLocationPairs.length) {
-        nativeJob('follows-location', 'a closed app follows the phone to a quiet place and on', ['54-android-closed-app-follows-location'], mockLocationPairs, journey, { lan: true });
+      if (mockLocationSerials.length) {
+        // Three jobs, each on new installs: together they held one pair of phones for 11 minutes.
+        const follows = ['54-android-closed-app-follows-location'];
+        nativeJob('follows-location', 'a closed app follows the phone to a quiet place and on', follows,
+          withPeer(mockLocationSerials, listenerListSerials.length ? listenerListSerials : serials), quietJourney, { ...quiet, flags: ['--grep', 'hides at her quiet place'] });
+        nativeJob('leaves-place', 'a closed app leaves the Place its phone walks away from', follows,
+          withPeer(mockLocationSerials), quietJourney, { ...quiet, flags: ['--grep', 'J-PLACE-13'] });
       } else {
         omissions.push('closed app follows the phone, 54 (needs an Android 12 or newer phone)');
       }
-      const closedActivityPairs = closedActivitySerials.flatMap((author) =>
-        serials.filter((peer) => peer !== author).map((peer) => [author, peer]));
+      if (listenerListSerials.length) {
+        nativeJob('screen-off-location', 'no location is asked for while the screen is off', ['54-android-closed-app-follows-location'],
+          listenerListSerials.map((serial) => [serial]), quietJourney, { ...quiet, flags: ['--grep', 'BUG-24'] });
+      } else {
+        omissions.push('no location while the screen is off, 54 (needs a phone with Android 10)');
+      }
+      const closedActivityPairs = withPeer(closers);
       // J-AUTO-03 likes the exact same seeded interest tag on each device. English and Chinese
       // catalogs have distinct Talk IDs; prefer a pair with a shared catalog without changing
       // either phone's UI language. Keep the available pairs for an explicitly limited matrix.
@@ -577,51 +612,52 @@ try {
       const sharedCatalogPairs = autoPairs.filter(([first, second]) => uiLanguages.get(first) && uiLanguages.get(first) === uiLanguages.get(second));
       const autoChoices = sharedCatalogPairs.length ? sharedCatalogPairs : autoPairs;
       if (closedActivityPairs.length) {
-        nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+        nativeJob('auto-exchange', 'two-person automatic exchange and closed sender', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true });
         nativeJob('unattended-answer', reuseUnattendedAttachment ? 'two-person unattended attachment serving and chatbot answer' : 'two-person unattended chatbot answer',
           // Same language only: her chatbot rightly keeps a question asked in another one.
           ['48-android-unattended-answer'], autoChoices,
-          reuseUnattendedAttachment ? { ...journey, E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '1' } : journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+          reuseUnattendedAttachment ? { ...journey, E2E_ANDROID_REUSE_UNATTENDED_ATTACHMENT: '1' } : journey, { lan: true });
         if (!reuseUnattendedAttachment) {
-          nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
+          nativeJob('unattended-attachment', 'two-person unattended attachment serving', ['49-android-unattended-attachment'], closedActivityPairs, journey, { lan: true });
         }
-        const bothClosedPairs = closedActivityPairs.filter((pair) => pair.every((serial) => screenOffSerials.includes(serial)));
+        const bothClosedPairs = withPeer(screenOffSerials, screenOffSerials);
         if (bothClosedPairs.length) {
-          nativeJob('closed-phones', 'two closed phones find each other after quiet hours', ['53-android-closed-phones-find-each-other'], bothClosedPairs, journey, { lan: true, exclusive: true });
+          nativeJob('closed-phones', 'two closed phones find each other after quiet hours', ['53-android-closed-phones-find-each-other'], bothClosedPairs, journey, { lan: true, beside: 'quiet' });
         } else {
           omissions.push('closed phones find each other, 53 (needs two phones whose Android version is known, without a test version of WebView)');
         }
-        nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, journey, { lan: true, overlapIsolatedPair: isolatedPairOverlap });
-        nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'], closedActivityPairs, journey, { lan: true, exclusive: true });
-        nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, journey, { lan: true });
+        nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, quietJourney, quiet);
+        // Here the second person closes the app.
+        nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'],
+          closedActivityPairs.map(([closer, peer]) => [peer, closer]), quietJourney, quiet);
+        nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, quietJourney, quiet);
       } else {
         nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, flags: ['--grep', 'publish → received'] });
         omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50/55/56 (needs a phone whose Android version is known)');
       }
-      // On its own hub and without LAN or Bluetooth discovery: it wipes one of its phones halfway.
-      nativeJob('backup-file', 'moving to a new install with a backup file', ['59-android-backup-file'], journeyPairs,
-        { ...journey, NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' });
-      // The same for the next ones: they stay on their own hub and meet no other pair.
-      const alone = { ...journey, NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1', NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' };
-      nativeJob('back-key', 'notices, keyboard, Back key, late message, withdrawn file and map', ['60-android-back-key-keyboard-and-notices'], journeyPairs, alone);
+      nativeJob('backup-file', 'moving to a new install with a backup file', ['59-android-backup-file'], journeyPairs, quietJourney, quiet);
+      // The second phone loses its Wi-Fi and must not get the message over mobile data instead.
+      const wifiOnly = modernSerials.filter((serial) => !sims.includes(serial));
+      nativeJob('back-key', 'notices, keyboard, Back key, late message, withdrawn file and map', ['60-android-back-key-keyboard-and-notices'],
+        wifiOnly.length ? withPeer(serials, wifiOnly) : journeyPairs, quietJourney, quiet);
       // Same language only, like the other chatbot jobs.
-      nativeJob('deal', 'a deal between two chatbots', ['61-android-deal-match'], sharedCatalogPairs.length ? sharedCatalogPairs : journeyPairs, alone);
-      nativeJob('profile-rows', 'signed greeting, rename, deleted answer and row gestures', ['44-android-profile-rows-delete-answer'], journeyPairs, alone);
-      nativeJob('dm-recovery', 'messages and Talks across stopped apps and lost Wi-Fi', ['45-android-dm-recovery'], journeyPairs, alone);
+      nativeJob('deal', 'a deal between two chatbots', ['61-android-deal-match'], sharedCatalogPairs.length ? sharedCatalogPairs : journeyPairs, quietJourney, quiet);
+      nativeJob('profile-rows', 'signed greeting, rename, deleted answer and row gestures', ['44-android-profile-rows-delete-answer'], journeyPairs, quietJourney, quiet);
+      // The first phone's Wi-Fi is switched off and on, which the FRD allows nobody.
+      nativeJob('dm-recovery', 'messages and Talks across stopped apps and lost Wi-Fi', ['45-android-dm-recovery'],
+        modernSerials.length ? withPeer(modernSerials) : journeyPairs, quietJourney, quiet);
       // The starter tags are another list in each language (a plan does not ask the phones for it).
-      const sameLanguage = (phones) => planOnly || phones.every((serial) => uiLanguages.get(serial) && uiLanguages.get(serial) === uiLanguages.get(phones[0]));
+      const sameLanguage = (phones) => !lookAtPhones || phones.every((serial) => uiLanguages.get(serial) && uiLanguages.get(serial) === uiLanguages.get(phones[0]));
       const starterChoices = [trios(serials).filter(sameLanguage), pairs.filter(sameLanguage)].find((choices) => choices.length);
       if (starterChoices) {
-        nativeJob('starter-tags', 'starter tags find the most similar person', ['43-android-starter-tags-phones'], starterChoices, { ...alone, E2E_REAL_ANDROID_STARTER_TAGS: '1' });
+        nativeJob('starter-tags', 'starter tags find the most similar person', ['43-android-starter-tags-phones'], starterChoices, { ...quietJourney, E2E_REAL_ANDROID_STARTER_TAGS: '1' }, quiet);
       } else omissions.push('starter-tag gate 43 (needs two phones in the same language)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
       // "already exists" while another pair ran on the same Wi-Fi (2026-12-18; passes 4/4 with it off).
-      // Disable BLE presence as well when permitting overlap with cellular and automatic/unattended
-      // exchange. Both create Places in the same test cell, as does room-leave.
-      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_SMOKE: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, placeOptions);
-      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_PLACE_REFUSALS: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, placeOptions);
+      nativeJob('place', 'two-phone Place lifecycle', ['33-android-place-smoke'], journeyPairs, { ...releaseHubEnv, E2E_REAL_ANDROID_PLACE_SMOKE: '1', E2E_PLACE_SMOKE_HUB_PORT: String(releaseBasePort) }, placeOptions);
+      nativeJob('place-refusals', 'two-phone Place refusals', ['46-android-place-refusals'], journeyPairs, { ...releaseHubEnv, E2E_REAL_ANDROID_PLACE_REFUSALS: '1', E2E_PLACE_REFUSALS_HUB_PORT: String(releaseBasePort + 1) }, placeOptions);
       // The cellular gates run on the public hub: this proves their phones are met by nobody there.
-      nativeJob('stay-out', 'a test phone that stays out of Nearby', ['57-android-stays-out-of-nearby'], journeyPairs, { ...isolatedPairEnv, E2E_REAL_ANDROID_STAY_OUT: '1', E2E_STAY_OUT_HUB_PORT: String(releaseBasePort + 2) }, placeOptions);
+      nativeJob('stay-out', 'a test phone that stays out of Nearby', ['57-android-stays-out-of-nearby'], journeyPairs, { ...releaseHubEnv, E2E_REAL_ANDROID_STAY_OUT: '1', E2E_STAY_OUT_HUB_PORT: String(releaseBasePort + 2) }, placeOptions);
       if (desktopBuildReady) {
         nativeJob('device-sync', 'Android and macOS device sync', ['10-android-macmini-device-sync-conversation-merge'], singles,
           { E2E_REAL_ANDROID_DESKTOP_DEVICE_SYNC: '1' }, { resources: ['desktop'], lan: true });
@@ -638,29 +674,30 @@ try {
         nativeJob('recovery', 'TechSupport recovery anchor catch-up', ['27-android-techsupport-recovery-anchor-catch-up'], singles, {}, { lan: true });
       } else omissions.push('TechSupport recovery-anchor gate 27 (no TECHSUPPORT_RECOVERY_KEY_FILE / _SEA_PAIR_JSON)');
 
-      // Keep group and radio-constrained jobs first, then prefer jobs which need more phones.
-      // A single-phone job can fill a free lane even while a pair or trio is running; assigning
-      // that single first can keep a larger job waiting and create an avoidable serial tail.
-      const constrainedJobs = new Set(['mixed-release', 'offline-nearby', 'online-nearby', 'cellular-both', 'sleep', 'cellular-wifi']);
-      // Complete exclusive gates while there is no active work. Otherwise a flexible lane can
-      // continually refill before the exclusive gate can acquire the whole test environment.
-      const priority = (job) => job.exclusive ? devices.length + 2 : constrainedJobs.has(job.id) ? devices.length + 1 : job.choices[0].length;
-      jobs.sort((a, b) => priority(b) - priority(a));
+      for (const job of jobs) job.minutes = JOB_MINUTES[job.id] ?? 1.5;
+      // Jobs that must run one after another decide how long the sweep takes. First of them the ones that
+      // want no second pair beside them, before other pairs are under way; then the closed phones and the groups.
+      const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
+      const turn = (job) => (inTurn.includes(job.id) ? inTurn.indexOf(job.id) : inTurn.length);
+      jobs.sort((one, other) => turn(one) - turn(other));
 
-      // Permission tests intentionally run last on each phone. Once no remaining journey
-      // can use that phone, finish its permission check and portable parity independently of
-      // other lanes. Each parity job verifies the current APK before it runs.
-      const journeyJobs = [...jobs];
+      // The permission test takes the app's permissions away: it is each phone's last job.
       for (const serial of serials) {
         nativeJob(`finish-${serial}`, 'runtime permissions asked once at first launch', ['36-android-permission-batch'], [[serial]], {
           E2E_REAL_ANDROID_PERMISSIONS: '1',
-        }, {
-          lan: true,
-          terminal: true,
-          afterScheduled: journeyJobs.filter((job) => job.choices.some((choice) => choice.includes(serial))).map((job) => job.id),
-          finalCore: withCore,
-        });
+        }, { lan: true, terminal: true, minutes: JOB_MINUTES.finish });
       }
+      // The portable core needs a phone for itself and nothing else, so it fills a gap once the same
+      // checks have passed on this computer. It verifies the current APK first.
+      if (withCore) {
+        for (const { serial } of coreDevices) {
+          jobs.push({ id: `core-${serial}`, choices: [[serial]], ...quiet, minutes: JOB_MINUTES.core, ready: coreHostResult, core: true, step: () => ({
+            label: `verify latest APK for portable core on ${serial}`, command: process.execPath, args: ['scripts/install-android-matrix.mjs'],
+            env: { ...commonEnv, ANDROID_INSTALL_FORCE: '0', NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial },
+          }) });
+        }
+      }
+      jobs.splice(0, jobs.length, ...orderAndroidJobs(jobs));
 
       // ANDROID_SWEEP_ONLY=id[,id…]: run only these jobs (ids as the plan prints them; a prefix such as
       // `finish-` matches every phone's). Dependencies on jobs left out are dropped. For reproducing a
@@ -670,7 +707,6 @@ try {
         const kept = new Set(keep.map((job) => job.id));
         for (const job of keep) {
           if (job.after) job.after = job.after.filter((id) => kept.has(id));
-          if (job.afterScheduled) job.afterScheduled = job.afterScheduled.filter((id) => kept.has(id));
           if (job.holdFor && !kept.has(job.holdFor)) {
             delete job.holdFor;
             // When reproducing the offline group alone, it owns its own LAN restoration.
@@ -685,6 +721,12 @@ try {
         console.log(`[android-sweep] ANDROID_SWEEP_ONLY: ${keep.map((job) => job.id).join(', ') || '(none matched)'}`);
       }
 
+      const schedulerOptions = {
+        slots: Math.min(coreDevices.length, lanePorts.length, 5),
+        pairsOneAtATime: process.env.ANDROID_SWEEP_PARALLEL_PAIRS !== '1',
+        // These two still wait for the current APK, which the mixed-release job puts back.
+        held: new Map(jobs.some((job) => job.id === 'mixed-release') ? upgradePair.map((serial) => [serial, 'mixed-release']) : []),
+      };
       if (planOnly) {
         // Print all possible assignments: a real sweep chooses among free phones at runtime.
         for (const job of jobs) {
@@ -693,20 +735,27 @@ try {
           console.log(`[android-sweep] ${step.label}: ${commandLine(step.command, step.args)}`);
           if (job.restore) console.log('[android-sweep]   restore the mixed-release pair before releasing either phone');
           if (job.holdFor) console.log(`[android-sweep]   hold these phones for ${job.holdFor} radio restoration`);
-          if (job.isolatedPair) console.log('[android-sweep]   isolated pair: own hub, LAN and BLE discovery disabled');
-          if (job.overlapIsolatedPair) console.log('[android-sweep]   may run beside an isolated pair');
-          if (job.finalCore) console.log('[android-sweep]   verify the current APK and run portable core after this phone’s last journey');
+          if (job.quiet) console.log('[android-sweep]   quiet: own hub, no LAN or Bluetooth discovery; runs beside any other job');
+          if (job.beside) console.log(`[android-sweep]   beside it only ${job.beside === 'quiet' ? 'quiet jobs' : 'quiet jobs on one phone'}`);
+          if (job.core) console.log('[android-sweep]   then run the portable core checks there');
+        }
+        const plan = await planAndroidJobs(jobs, schedulerOptions);
+        const nameOf = new Map(coreDevices.map((device) => [device.serial, device.name]));
+        console.log(`\n[android-sweep] expected: ${plan.minutes.toFixed(0)} min for the phone jobs${timelineOnly ? '' : ' (--timeline plans for the connected phones)'}`);
+        for (const { id, phones, start, end } of plan.timeline) {
+          console.log(`[android-sweep] ${start.toFixed(1).padStart(5)} - ${end.toFixed(1).padStart(4)}  ${phones.map((serial) => nameOf.get(serial)).join(' + ')}: ${id.replace(/-(?=[^-]*$)(.+)$/, (all, serial) => (nameOf.has(serial) ? '' : all))}`);
         }
       } else {
         const nearbyGroupsRemaining = new Set(jobs.filter((job) => job.nearbyGroup).map((job) => job.id));
         await scheduleAndroidJobs(jobs, async (job, phones, slot) => {
+          if (job.core && !await coreHostResult) return;
           const step = job.step(phones, slot);
           // Independent jobs may advertise through BLE even with separate hubs and LAN off.
           // Keep their beacons out of the group election until both group gates finish.
           if (nearbyGroupsRemaining.size && !job.lan && !job.nearbyGroup) {
             step.env = { ...step.env, NATIVE_APP_E2E_DISABLE_BLE_PRESENCE: '1' };
           }
-          await runConcurrentStep(step, job.id);
+          const passed = await runConcurrentStep(step, job.id);
           nearbyGroupsRemaining.delete(job.id);
           if (job.restore) {
             const restored = await runConcurrentStep({
@@ -718,22 +767,13 @@ try {
             if (!restored) throw new Error('Mixed-release phone restoration failed.');
             if (!await clearStaleGroups(phones)) throw new Error('Mixed-release Wi-Fi Direct cleanup failed.');
           }
-          if (job.finalCore && await coreHostResult) {
+          if (job.core && passed) {
             const [serial] = phones;
-            const phoneEnv = { ...commonEnv, NATIVE_APP_ANDROID_SERIAL: serial, NATIVE_APP_ANDROID_SERIALS: serial,
-              NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]), NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY: '1' };
-            const restored = await runConcurrentStep({
-              label: `verify latest APK for portable core on ${serial}`,
-              command: process.execPath, args: ['scripts/install-android-matrix.mjs'],
-              env: { ...phoneEnv, ANDROID_INSTALL_FORCE: '0' },
-            }, `core-install-${slot}`);
-            if (restored) {
-              await runConcurrentStep({ label: `latest-version portable core parity on ${serial}`, phase: 'core',
-                command: process.execPath, args: ['scripts/run-android-core-sweep.mjs', '--devices-only'], env: phoneEnv }, `core-${slot}`);
-              coreAttempted.add(serial);
-            }
+            await runConcurrentStep({ label: `latest-version portable core parity on ${serial}`, phase: 'core',
+              command: process.execPath, args: ['scripts/run-android-core-sweep.mjs', '--devices-only'], env: { ...step.env, ...silent, NATIVE_APP_E2E_GUN_PORT: String(lanePorts[slot]) } }, `core-${slot}`);
+            coreAttempted.add(serial);
           }
-        }, { slots: Math.min(serials.length, lanePorts.length, 5), pairsOneAtATime: process.env.ANDROID_SWEEP_PARALLEL_PAIRS !== '1' });
+        }, schedulerOptions);
       }
 
 

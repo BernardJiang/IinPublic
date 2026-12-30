@@ -16,8 +16,10 @@
  * list. She walks away: with her app still closed she is back on his list, where she is now. Before, she
  * stayed in the Place until she opened the app. Only the five minutes of walking are shortened (to 15 s).
  *
- * Name a phone with Android 12 or newer first (test locations over adb), any phone second. Clears
- * both phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off.
+ * Name a phone with Android 12 or newer first (test locations over adb), any phone second; with Android 10 there, Bob's
+ * phone also tells whether his closed app asks for a location. The test of BUG-24 needs one phone, the last one named,
+ * with Android 10. Clears the phones' app data. LOCATION_JOURNEY_TRACK=0 switches the daily track off.
+ * The sweep runs the three tests as three jobs (`--grep`); run together, the third goes on where the first ended.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<alice>,<bob> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/54-android-closed-app-follows-location.spec.ts
@@ -65,7 +67,7 @@ const providers = (serial: string, ...args: string[]) => adb(serial, 'cmd', 'loc
 test.describe('A closed app follows the phone', () => {
   test.describe.configure({ mode: 'serial' });
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
-  test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
+  test.skip(!SERIALS.length, 'NATIVE_APP_ANDROID_SERIALS needs two phones, or one for BUG-24.');
   const users: AndroidUser[] = [];
   let mocked = '';
   let at: Point = START;
@@ -90,7 +92,8 @@ test.describe('A closed app follows the phone', () => {
     await adb(serial, 'input', 'tap', String(Math.round((x1 + x2) / 2)), String(Math.round((y1 + y2) / 2)));
   }
   /** Two new installs, and Alice's phone says it is at `from`. */
-  async function startWalk(alice: string, bob: string, from: Point): Promise<void> {
+  async function startWalk(alice: string, bob: string | undefined, from: Point): Promise<void> {
+    if (!bob) throw new Error('NATIVE_APP_ANDROID_SERIALS needs two phones.');
     for (const serial of [alice, bob]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
     test.skip(Number(await adb(alice, 'getprop', 'ro.build.version.sdk')) < 31, `${alice}: test locations over adb need Android 12`);
     await Promise.all([resetAndroidAppData(alice, { grantLocation: false }), resetAndroidAppData(bob)]);
@@ -179,8 +182,8 @@ test.describe('A closed app follows the phone', () => {
     await aliceUser.window.waitForTimeout(6_000); // the node has the window's last settings (pushed every 5 s)
     await adb(alice, 'input', 'keyevent', 'KEYCODE_HOME');
     await expect.poll(async () => (await androidFocusedWindow(alice)).includes(ANDROID_PACKAGE), { timeout: 15_000 }).toBe(false);
-    // The C10's system stops every closed app a minute after its screen goes dark.
-    if (!/C10/i.test(await adb(alice, 'getprop', 'ro.product.model'))) await sleepAndroidScreen(alice);
+    // The C10's system stops every closed app a minute after its screen goes dark, the M10's some minutes after.
+    if (!/^[CM]10$/i.test(await adb(alice, 'getprop', 'ro.product.model'))) await sleepAndroidScreen(alice);
     await bobUser.window.waitForTimeout(5_000);
     expect(await near(START), 'closing the app changes nothing by itself').toBe(true);
 
@@ -216,7 +219,7 @@ test.describe('A closed app follows the phone', () => {
 
   test('asks for no location while the screen is off with the app still in front (BUG-24)', async ({ browserName: _browserName }) => {
     test.setTimeout(420_000);
-    const bob = SERIALS[1]!;
+    const bob = SERIALS.at(-1)!;
     test.skip(!(await isAndroidDeviceReady(bob)), `${bob} unavailable`);
     test.skip(Number(await adb(bob, 'getprop', 'ro.build.version.sdk')) > 29, `${bob}: only Android 10 and older list what an app is listening to`);
     await resetAndroidAppData(bob);

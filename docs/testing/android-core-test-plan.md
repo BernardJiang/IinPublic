@@ -238,29 +238,38 @@ hub. The final restore still checks every selected phone. The destructive sweep 
 of an older debug checkout when a newer debug version is already installed; the ordinary installer
 retains its version check unless `ANDROID_INSTALL_ALLOW_DOWNGRADE=1` is set.
 
-The phone scheduler (`scripts/lib/android-job-scheduler.mjs`) assigns eligible idle devices and an
-independent native hub port to each job. Multi-phone jobs reserve all their devices until teardown,
-macOS jobs share a desktop reservation, and the two Nearby group jobs exclude other LAN discovery
-jobs. Isolated, device-local checks can use spare phones during group runs. The Wi-Fi Direct gate
-uses the capability-selected trio, preferring the first three eligible phones and leaving a spare
-pair for the mixed-release upgrade. Before jobs begin, the sweep force-stops existing debug app
-processes on the reserved matrix. Independent jobs that can overlap Nearby use the debug BLE
-presence override to keep their advertisements out of the group's host election. Both Nearby gates
-retain their normal BLE discovery. The offline gate uses its deliberately unreachable hub without
-starting unused host servers. The scheduler keeps that trio reserved for the following online
-gate, which restores its ordinary LAN. Legacy phones remain eligible for ordinary two-person
-journeys so a four-phone matrix can run two independent pairs. Lifecycle reconnect and
-background/restart cases are independently scheduled. Mismatch, blocking and room leave likewise
-use separate jobs with distinct disposable hubs. Playwright's serial Place refusal cases remain together.
-The cellular and sleeping-receiver jobs with constrained phone roles receive priority after the group
-gates. The sleeping receiver stays on the designated phone, while an idle peer may act as its sender.
-Other multi-phone jobs receive priority over single-phone jobs, which can fill unused lanes.
+Before jobs begin, the sweep force-stops existing debug app processes on the reserved phones. The
+offline Nearby gate uses a deliberately unreachable hub and starts no host servers; its three phones
+stay reserved for the online gate, which puts their ordinary LAN back. Both gates keep their normal
+Bluetooth discovery.
+
+**Which jobs run side by side (2026-12-29).** The rules are in `scripts/lib/android-job-scheduler.mjs`:
+
+- A **quiet** job has its own hub and starts the app without LAN or Bluetooth discovery (Android keeps
+  these switches when it starts the node again after a crash). No phone of another job can meet its
+  phones, so any number of quiet jobs run at once, on one phone or on several. Most jobs are quiet.
+- The others look for people by radio, or use the public hub: match and chat, the closed phones, the two
+  Nearby groups, the cellular jobs, the automatic exchange and the unattended answer. Of these, one job
+  with several phones runs at a time, beside quiet ones.
+- `beside: 'quiet singles'` (mixed release, match and chat, cellular with Wi-Fi) also keeps other pairs
+  away; `beside: 'quiet'` (closed phones) keeps everybody away who could be heard.
+- A job takes the phones that the waiting jobs need least, and nobody takes the last free phone that a
+  waiting group needs. The permission test is each phone's last job.
+
+A new two-phone test should be quiet unless it is about finding people by radio: pass
+`quietJourney, quiet` to `nativeJob`, and give its measured minutes in `JOB_MINUTES`. Its list of phone
+sets must leave out phones on which a part would skip itself: the FRD lets nobody switch its Wi-Fi, a
+phone with a SIM gets a message over mobile data. The summary names every test that skipped itself.
+
+`npm run test:android:full:plan -- --timeline` looks at the connected phones (it changes nothing) and
+prints which job would run when, and the expected time. A phone that is not in `devices.json` gets only
+the portable core, because journeys clear the app's data; `ANDROID_SWEEP_EXTRA_PHONES=<serial>` lets it
+take part in everything.
 
 The host portable contract/unit tests and mobile embedded smoke run against the current APK's
-already staged build while physical jobs are running. A selected phone can complete its first-launch
-permission check and physical portable parity as soon as all potentially shared journeys have been
-assigned and the phone is idle. The runner
-verifies the current APK before parity and checks every phone again in the final restoration. On
+already staged build while physical jobs are running. Once they have passed, each phone runs its portable
+core in a gap between other jobs. The runner
+verifies the current APK before that and checks every phone again in the final restoration. On
 Android 10 and later, the isolated WebView and embedded-Node portable unit suites execute concurrently.
 The standalone core command still builds its own artifacts. In the default full sweep, all ready
 connected phones receive the current APK and core parity, including unconfigured core-only phones.

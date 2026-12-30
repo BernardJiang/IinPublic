@@ -36,3 +36,14 @@ test('Android sweep reports the individual duration of each parallel step', { ti
   assert.equal(fastRow.durationMs, Math.round(fast.durationMs));
   assert.equal(fastRow.seconds, Math.round(fast.durationMs / 1000));
 });
+
+test('the runner counts tests that skipped themselves, also in a coloured summary', async () => {
+  const { runParallel } = await import('../lib/parallel-steps.mjs');
+  const print = (text) => ['-e', `process.stdout.write(${JSON.stringify(text)})`];
+  const [some, coloured, none] = await runParallel([
+    { tag: 'some', command: process.execPath, args: print('  2 skipped\n  3 passed (1.0m)\n') },
+    { tag: 'coloured', command: process.execPath, args: print('\u001b[33m  1 skipped\u001b[39m\n') },
+    { tag: 'none', command: process.execPath, args: print('the page skipped 4 skipped\n  5 passed (1.0m)\n') },
+  ]);
+  assert.deepEqual([some.skipped, coloured.skipped, none.skipped], [2, 1, 0]);
+});
