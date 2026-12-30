@@ -14,6 +14,7 @@ Last updated 2026-12-29
 - **The instant replies** ("a human will get back to you", a known answer) are written by the user's own app with the signed text it has, and stay there.
 - **The list of open questions** stays on the devices that answer; it was copied to the hub. When a helper answers, the question leaves TechSupport's list as well, also when they reworded it before publishing.
   Known limit: for another helper a reworded one stays open.
+- **The greeting stays at the head of the chat** (found by the new test, in released versions too): it was timed anew at every start, so it stood under the last answer and hid it in the list of chats.
 - **Older apps** (1.0.506 to 1.0.509) still ask the server for this chat. They get an empty list, their questions arrive encrypted as before, and they see a written answer once they are updated.
 - **Known limits:** if TechSupport's key is used on two devices, a letter reaches the one that fetches it first. On a phone a waiting message to TechSupport goes out only while the app's window is open.
 - **Checked:** the journey `support-chat-journey.ts` in a browser (`stage1/06b`) and with the data in a phone's node (`phone-path/48`): nothing the hub hands out contains the question or the reply, a forged letter

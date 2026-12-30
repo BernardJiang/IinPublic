@@ -1248,7 +1248,7 @@ export class IinPublicApp {
       },
       addConversation: (record) => this.uiManager.addNewConversation(record),
       upsertGreeting: (conversationId, message) => this.conversationService.keepSupportMessage(conversationId, message),
-      conversationPreview: (conversationId) => (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage,
+      conversation: (conversationId) => this.uiManager.getMyConversations()[conversationId],
       updatePreview: (conversationId, text, timestamp) => this.uiManager.updateConversationMessage(conversationId, text, timestamp),
       notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
       notify: (message) => this.uiManager.showNotification(message, 'info'),

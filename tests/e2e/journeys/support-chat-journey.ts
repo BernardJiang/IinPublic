@@ -75,6 +75,9 @@ export async function supportChatJourney(page: Page, request: APIRequestContext,
   await openSupportChat(page);
   await expect(messages(page).getByText(question, { exact: true })).toHaveCount(1, { timeout: 30_000 });
   await expect(messages(page)).not.toContainText('backup file');
+  // The greeting opens the chat and stays there; it does not come again under what was written.
+  await expect(messages(page).locator('.message').first()).toContainText('IinPublic');
+  await expect(messages(page).locator('.message').last()).not.toContainText('Welcome to IinPublic');
 
   await eraseKeepingId(page);
   await hooks.started?.(page);
