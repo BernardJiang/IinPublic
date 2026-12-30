@@ -7,8 +7,7 @@ Google together with the next release on Google Play (owner, 2026-12-30), see "S
 **The owner's direction (2026-12-30):** the text is about building your digital you. The data is local, and connections are local
 first. "Social network" is not wrong, it is the same thing seen from another side; the text only puts the weight elsewhere.
 
-**What Play Console shows** (30 November to 27 December 2026): 29 visitors, 13 of them tapped Install (45 %). The page
-convinces those who see it, and hardly anybody finds it. So the search words count most: *chatbot, personal, private, local,
+**Search words count most**, because people have to find the page first: *chatbot, personal, private, local,
 offline, peer-to-peer, nearby, no account, introvert*. They are in the text where they say something true, never as a list.
 
 **Rules for changes**
