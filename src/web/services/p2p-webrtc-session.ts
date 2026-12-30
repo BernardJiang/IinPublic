@@ -1471,6 +1471,7 @@ export class P2PConversationSession {
       peerId,
       userId: this.config.localUserId,
       publicKey: this.config.localPub,
+      ...(this.config.localPair.epub ? { epub: this.config.localPair.epub } : {}),
       secureSession: this.secureOffer.offer,
       appVersion: readNativeHostInfo().version,
       ...(localBuildTrustCredential ? { buildTrustCredential: localBuildTrustCredential } : {}),

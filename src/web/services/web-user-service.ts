@@ -12,6 +12,7 @@ import { publicLocationRegion, type PublicLocation } from '../../shared/public-l
 import { LocationPrivacy } from '../../shared/location';
 import { deriveBackendApiBaseFromLocation, WebGunService } from './web-gun-service';
 import { v4 as uuidv4 } from 'uuid';
+import { userIdForKeys } from '../../shared/user-key-id';
 import { generateRandomStageName, normalizeQuestionKey } from '../../shared/user-utils';
 import { getSEA } from '../sea-gun';
 import type { GunPair } from './gun-bridge';
@@ -593,7 +594,9 @@ export class WebUserService {
   }
 
   async createUser(userData: Partial<User>): Promise<User> {
-    const userId = userData.id || uuidv4();
+    // Made from its keys, so that everybody can check whose it is (src/shared/user-key-id.ts).
+    const userId = userData.id
+      || (userData.pub && userData.epub ? userIdForKeys({ pub: userData.pub, epub: userData.epub }) : uuidv4());
     const now = new Date();
     const stageName = userData.stageName || generateRandomStageName();
     assertStageNameAllowed(stageName, {
@@ -697,8 +700,8 @@ export class WebUserService {
   async getUser(userId: string): Promise<User> {
     // The local graph can hold a partial users/<id> node (e.g. offline, before the full record ever
     // synced); never let its Gun metadata or a missing id leak out — callers merge, not replace.
-    const raw = ((await this.gunService.get(`users/${userId}`)) ?? {}) as User & { _?: unknown };
-    const { _: _gunMeta, ...rest } = raw;
+    const found = ((await this.gunService.get(`users/${userId}`)) ?? {}) as User & { _?: unknown };
+    const { _: _gunMeta, ...rest } = this.gunService.peerKeys?.checked<User & { _?: unknown }>(userId, found) ?? found;
     // Contacts are private-only: the public record's `knownPeople: []` comes back from Gun as a
     // node reference object, which must never stand in for the list when there is no private data.
     const user = { ...rest, id: userId, knownPeople: Array.isArray(rest.knownPeople) ? rest.knownPeople : [] } as User;

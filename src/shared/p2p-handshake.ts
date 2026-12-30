@@ -8,6 +8,7 @@
  * REQ-P2P-14 / REQ-P2P-15
  */
 
+import { userIdProvesKeys } from './user-key-id';
 import { APP_VERSION, isAcceptedPeerVersion, isComparableVersion } from './app-version';
 import { compareVersions } from './semver-compare';
 import { isWellFormedCredential, type BuildTrustLabel, type OfficialBuildCredential } from './official-build-credential';
@@ -42,6 +43,8 @@ export type P2PHandshakePayload = {
   userId: string;
   /** SEA public key (no private material). */
   publicKey: string;
+  /** SEA encryption key: with `publicKey` it proves an ID made from its keys (user-key-id.ts). Not in apps before 1.0.516. */
+  epub?: string;
   /** Fresh ECDH offer; its signed transcript derives the per-connection AES key. */
   secureSession: SecureSessionOffer;
   timestamp: string;
@@ -94,6 +97,7 @@ export function buildHandshakePayload(params: {
   peerId: string;
   userId: string;
   publicKey: string;
+  epub?: string;
   secureSession: SecureSessionOffer;
   appVersion?: string;
   features?: HandshakeFeature[];
@@ -120,6 +124,7 @@ export function buildHandshakePayload(params: {
     peerId: params.peerId,
     userId: params.userId,
     publicKey: params.publicKey,
+    ...(params.epub ? { epub: params.epub } : {}),
     secureSession: params.secureSession,
     timestamp: (params.now ?? new Date()).toISOString(),
     ...(params.buildTrustCredential ? { buildTrustCredential: params.buildTrustCredential } : {}),
@@ -189,6 +194,9 @@ export function validateHandshakePayload(
   }
   if (typeof p.publicKey !== 'string' || !p.publicKey) {
     return { ok: false, reason: 'missing publicKey' };
+  }
+  if (userIdProvesKeys(p.userId, { pub: p.publicKey, epub: typeof p.epub === 'string' ? p.epub : '' }) === false) {
+    return { ok: false, reason: 'the user ID does not belong to these keys' };
   }
   if (!p.secureSession || typeof p.secureSession !== 'object') {
     return { ok: false, reason: 'missing secureSession offer' };

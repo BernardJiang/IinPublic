@@ -4,6 +4,7 @@
  * channel (`src/peer-host/protocol.ts`): it starts it with my identity and settings, sends mesh
  * and Nearby commands, and long-polls `peer.events` for what happened, with its own cursor.
  */
+import { PeerKeyBook } from '../core/peer-key-book';
 import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
 import SEA from 'gun/sea';
@@ -201,7 +202,14 @@ export class PeerHostService {
   /** The newest event a window has been given (it runs the match step for answers it got). */
   private deliveredSeq = 0;
   private readonly waiters = new Set<() => void>();
-  private readonly epubs = new Map<string, string>();
+  private readonly peerKeys = new PeerKeyBook({
+    max: 5_000,
+    pinned: (userId) => {
+      const [pub, epub] = [this.settings?.pinnedIdentities?.[userId], this.settings?.pinnedEpubs?.[userId]];
+      return pub || epub ? { ...(pub ? { pub } : {}), ...(epub ? { epub } : {}) } : undefined;
+    },
+    onRefused: (userId, source) => this.log(`[keys] a ${source} names other keys for ${userId.slice(0, 8)}: not used`),
+  });
   private readonly publicUsers = new Map<string, { pub?: unknown; epub?: unknown }>();
   private readonly matchBlockAnswers = new Map<string, { at: number; answer: Promise<boolean> }>();
   private readonly unattended: UnattendedTalks;
@@ -297,7 +305,7 @@ export class PeerHostService {
         encrypt: (data, secret) => (SEA as any).encrypt(data, secret),
         decrypt: (data, secret) => (SEA as any).decrypt(data, secret),
       },
-      peerEpub: async (userId, hint) => hint || this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
+      peerEpub: (userId, hint) => this.peerEpub(userId, hint),
       blocked: (authorId) => this.blocked(authorId),
       emit: (event) => { this.push(event); if (event.outcome === 'match') this.keepMatch(event.talkId, event.authorId); },
       log: this.options.log ?? ((message) => console.warn(message)),
@@ -508,7 +516,7 @@ export class PeerHostService {
           .catch((error) => this.log(`[unattended] could not keep the shared-file list: ${String(error)}`));
       },
       buildPayload: async (share) => {
-        const epub = this.epubs.get(share.recipientId) || String((await this.publicUser(share.recipientId))?.epub || '');
+        const epub = await this.peerEpub(share.recipientId);
         const keyCiphertext = await encryptPairResponse(sea as never, this.identity?.pair as never, share.recipientId, epub,
           attachmentShareKeyPayload(share.talkId, share.authorId, share.attachment));
         return attachmentSharePayload(share, keyCiphertext, share.sharedAt);
@@ -1001,9 +1009,9 @@ export class PeerHostService {
       if (this.readResume()?.pub !== identity.pair.pub) { this.clearWaiting(); this.keepLeftPlace(null); } // another person's
       this.matches.reset();
       this.shares = null;
-      // A contact's pinned key, as the window keeps it, checked on every link's handshake.
+      // The key a person is known by (a contact's as the window keeps it), checked on every link's handshake.
       setP2PContactIdentityResolver((localUserId, otherUserId) =>
-        localUserId === this.identity?.userId ? this.settings?.pinnedIdentities?.[otherUserId] : undefined);
+        localUserId === this.identity?.userId ? this.peerKeys.surePub(otherUserId) : undefined);
       this.dm = this.createDm();
     }
     await this.host!.startGraphLinks();
@@ -1082,7 +1090,7 @@ export class PeerHostService {
       identity: () => this.identity,
       core: (request) => this.options.core(request) as Promise<any>,
       publicUser: (userId) => this.publicUser(userId),
-      peerEpub: async (userId) => this.epubs.get(userId) || String((await this.publicUser(userId))?.epub || ''),
+      peerEpub: (userId) => this.peerEpub(userId),
       emit: (event) => this.push(event),
       nearbyConfig: () => this.settings!.nearbyConfig,
       authoritativeDirectTalkDelivery: this.settings?.authoritativeDirectTalkDelivery ?? true,
@@ -1100,18 +1108,22 @@ export class PeerHostService {
     return user;
   }
 
+  /** The key to encrypt with for this person; `hint` is one that came along with a Talk. */
+  private async peerEpub(userId: string, hint?: string): Promise<string> {
+    if (hint) this.peerKeys.learn(userId, { epub: hint }, 'hint');
+    return await this.peerKeys.confirmed(userId, (id) => this.publicUser(id)) || String((await this.publicUser(userId))?.epub || '');
+  }
+
   private async lookUpPublicUser(userId: string): Promise<{ pub?: unknown; epub?: unknown } | null> {
     if (this.options.publicUser) {
       const user = await this.options.publicUser(userId);
-      if (typeof user?.epub === 'string') this.epubs.set(userId, user.epub);
-      return user;
+      return user && this.peerKeys.checked(userId, user);
     }
     try {
       const response = await fetch(`${this.options.apiBase}/api/users/${encodeURIComponent(userId)}`, { cache: 'no-store' });
       if (!response.ok) return null;
-      const user = await response.json() as { pub?: unknown; epub?: unknown };
-      if (typeof user?.epub === 'string') this.epubs.set(userId, user.epub);
-      return user;
+      const user = await response.json() as { pub?: unknown; epub?: unknown } | null;
+      return user && this.peerKeys.checked(userId, user);
     } catch {
       return null;
     }
@@ -1266,13 +1278,13 @@ export class PeerHostService {
     for (const userId of mesh?.roomMemberIds() ?? []) {
       const pub = mesh?.neighborPub(userId);
       if (!pub) continue;
-      const epub = mesh?.neighborEpub(userId) || this.epubs.get(userId);
+      const epub = mesh?.neighborEpub(userId) || this.peerKeys.epub(userId);
       neighbors[userId] = epub ? { pub, epub } : { pub };
     }
     for (const userId of mesh?.liveNeighborIds() ?? []) {
       const pub = mesh?.neighborPub(userId);
       if (!pub || neighbors[userId]) continue;
-      const epub = mesh?.neighborEpub(userId) || this.epubs.get(userId);
+      const epub = mesh?.neighborEpub(userId) || this.peerKeys.epub(userId);
       neighbors[userId] = epub ? { pub, epub } : { pub };
     }
     const live = mesh?.liveNeighborIds() ?? [];

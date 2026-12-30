@@ -1,3 +1,4 @@
+import { PeerKeyBook, type PeerKeyEntry } from '../../core/peer-key-book';
 import Gun from 'gun';
 import { installSharingPolicy } from '../../core/sharing-policy';
 import { EventEmitter } from 'events';
@@ -247,27 +248,32 @@ export const PEER_EPUB_CACHE_STORAGE = 'iinpublic_peer_epub_cache_v1';
 const KEY_CUSTODY_ITERATIONS = 150_000;
 const MAX_PEER_EPUB_CACHE_ENTRIES = 256;
 
-function readPeerEpubCache(): Map<string, string> {
-  if (typeof localStorage === 'undefined') return new Map();
+function readPeerKeys(): Array<[string, PeerKeyEntry]> {
+  if (typeof localStorage === 'undefined') return [];
   try {
-    const parsed = JSON.parse(localStorage.getItem(PEER_EPUB_CACHE_STORAGE) || '{}') as Record<string, unknown>;
-    const entries = Object.entries(parsed).filter(([userId, epub]) =>
-      userId.length > 0 && userId.length <= 256
-      && typeof epub === 'string' && epub.length > 0 && epub.length <= 512,
-    ) as Array<[string, string]>;
-    return new Map(entries.slice(-MAX_PEER_EPUB_CACHE_ENTRIES));
+    return PeerKeyBook.parse(JSON.parse(localStorage.getItem(PEER_EPUB_CACHE_STORAGE) || '{}')).slice(-MAX_PEER_EPUB_CACHE_ENTRIES);
   } catch {
-    return new Map();
+    return [];
   }
 }
 
-function writePeerEpubCache(cache: Map<string, string>): void {
+function writePeerKeys(entries: ReadonlyMap<string, PeerKeyEntry>): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    localStorage.setItem(PEER_EPUB_CACHE_STORAGE, JSON.stringify(Object.fromEntries(cache)));
+    localStorage.setItem(PEER_EPUB_CACHE_STORAGE, JSON.stringify(Object.fromEntries(entries)));
   } catch {
     // A public-key cache is an optimization. Storage denial/full must not break messaging.
   }
+}
+
+export function storedPeerKeyBook(pinned?: (userId: string) => { pub?: string; epub?: string } | undefined): PeerKeyBook {
+  return new PeerKeyBook({
+    initial: readPeerKeys(),
+    max: MAX_PEER_EPUB_CACHE_ENTRIES,
+    ...(pinned ? { pinned } : {}),
+    save: writePeerKeys,
+    onRefused: (userId, source) => console.warn(`[keys] a ${source} names other keys for ${userId.slice(0, 8)}: not used`),
+  });
 }
 
 export class IdentityPasswordRequiredError extends Error {
@@ -951,39 +957,29 @@ export class WebGunService extends EventEmitter {
     return null;
   }
 
+  /** A contact's keys as pinned when they became one; the app sets this once it knows its user. */
+  contactKeys: (userId: string) => { pub?: string; epub?: string } | undefined = () => undefined;
+
   /**
-   * Chatroom-roster epub cache. The membership heartbeat writes each member's epub inline
-   * into `chatrooms/<id>/users/<uid>` (web-chatroom-service), which syncs reliably even when
-   * the `users/<id>` public record / presence lookup is racing on simultaneous boot. The app
-   * harvests those epubs here so getPublicUser can fill a missing epub from the roster instead
-   * of leaving received DMs stuck as raw SEA ciphertext.
+   * Everybody's keys as this app knows them. The membership heartbeat writes each member's epub into
+   * `chatrooms/<id>/users/<uid>`, which syncs reliably even when the public record is racing on a simultaneous
+   * boot: such keys are hints here, so that a received DM does not stay unreadable for want of one.
    */
-  private readonly rosterEpubByUserId = readPeerEpubCache();
+  readonly peerKeys = storedPeerKeyBook((userId) => this.contactKeys(userId));
 
   rememberRosterEpub(userId: string, epub: string): void {
-    const id = String(userId || '').trim();
-    const key = String(epub || '').trim();
-    if (!id || id.length > 256 || !key || key.length > 512) return;
-    // Refresh insertion order so the bounded cache retains recently observed peers.
-    this.rosterEpubByUserId.delete(id);
-    this.rosterEpubByUserId.set(id, key);
-    while (this.rosterEpubByUserId.size > MAX_PEER_EPUB_CACHE_ENTRIES) {
-      const oldest = this.rosterEpubByUserId.keys().next().value as string | undefined;
-      if (!oldest) break;
-      this.rosterEpubByUserId.delete(oldest);
-    }
-    writePeerEpubCache(this.rosterEpubByUserId);
+    this.peerKeys.learn(userId, { epub }, 'hint');
   }
 
   /** Fast path for an in-room peer's encryption key; never waits for the public-user API. */
   getCachedRosterEpub(userId: string): string | undefined {
     const id = String(userId || '').trim();
-    const cached = this.rosterEpubByUserId.get(id);
-    if (cached) return cached;
+    const known = this.peerKeys.epub(id);
+    if (known) return known;
     // Another tab may have learned the key since this service was constructed.
-    const persisted = readPeerEpubCache().get(id);
-    if (persisted) this.rosterEpubByUserId.set(id, persisted);
-    return persisted;
+    const persisted = readPeerKeys().find(([entryId]) => entryId === id)?.[1];
+    if (persisted) this.peerKeys.learn(id, persisted, persisted.rank > 1 ? 'record' : 'hint');
+    return this.peerKeys.epub(id);
   }
 
   /** Read the public user graph record stored at `users/<id>`. */
@@ -1022,24 +1018,27 @@ export class WebGunService extends EventEmitter {
   }
 
   private async readPublicUser(userId: string): Promise<Partial<User>> {
-    const rosterEpub = this.rosterEpubByUserId.get(userId);
-    const withRosterEpub = (record: Partial<User>): Partial<User> =>
-      !record.epub && rosterEpub ? { ...record, epub: rosterEpub } : record;
+    const withKnownEpub = (record: Partial<User>): Partial<User> => {
+      const epub = record.epub ? undefined : this.peerKeys.epub(userId);
+      return epub ? { ...record, epub } : record;
+    };
 
-    const fromApi = await this.getPublicUserFromApi(userId);
+    const fromApi = await this.getPublicUserFromApi(userId).then((record) => record && this.peerKeys.checked<Partial<User>>(userId, record));
     if (fromApi?.pub && fromApi?.epub) return fromApi;
 
     let fromGun: Partial<User> | null = null;
     try {
       fromGun = await this.get(`users/${userId}`) as Partial<User>;
+      fromGun = fromGun && this.peerKeys.checked<Partial<User>>(userId, fromGun);
       if (fromGun?.pub && fromGun?.epub) return { ...(fromApi || {}), ...fromGun };
     } catch {
       fromGun = null;
     }
 
-    if (fromApi) return withRosterEpub({ ...(fromGun || {}), ...fromApi });
-    if (fromGun) return withRosterEpub(fromGun);
-    if (rosterEpub) return { id: userId, epub: rosterEpub };
+    if (fromApi) return withKnownEpub({ ...(fromGun || {}), ...fromApi });
+    if (fromGun) return withKnownEpub(fromGun);
+    const epub = this.peerKeys.epub(userId);
+    if (epub) return { id: userId, epub };
     throw new Error(`No data found for key: users/${userId}`);
   }
 

@@ -119,7 +119,7 @@ export function peerHostIdentity(
 export function createPeerHostClient(
   nodeCore: ((request: CoreRequest) => Promise<any>) | null,
   ports: PeerHostPorts,
-  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended' | 'pinnedIdentities' | 'background' | 'windowHidden' | 'networks' | 'broadcastBlockedUserIds'>,
+  nearby: () => Pick<PeerHostSettings, 'countIdentity' | 'position' | 'pinnedAttestorKeys' | 'unattended' | 'pinnedIdentities' | 'pinnedEpubs' | 'background' | 'windowHidden' | 'networks' | 'broadcastBlockedUserIds'>,
 ): PeerHostClient {
   if (!nodeCore) return new PeerHost(ports);
   return new RemotePeerHost({
@@ -148,11 +148,15 @@ export function windowHidden(): boolean {
   return document.visibilityState === 'hidden' || (window as { __iinpublicNativePaused?: boolean }).__iinpublicNativePaused === true;
 }
 
-/** My contacts' pinned signing keys (user id → pub), which the node checks on each link's handshake. */
-export function pinnedIdentitiesOf(user: { knownPeople?: KnownPerson[] } | null | undefined): Record<string, string> {
-  const pinned: Record<string, string> = {};
-  for (const person of user?.knownPeople ?? []) if (person.userId && person.identityPub) pinned[person.userId] = person.identityPub;
-  return pinned;
+/** My contacts' pinned keys by user id: the node checks them on each link's handshake and before it encrypts. */
+export function pinnedKeysOf(user: { knownPeople?: KnownPerson[] } | null | undefined): Required<Pick<PeerHostSettings, 'pinnedIdentities' | 'pinnedEpubs'>> {
+  const pinnedIdentities: Record<string, string> = {};
+  const pinnedEpubs: Record<string, string> = {};
+  for (const person of user?.knownPeople ?? []) {
+    if (person.userId && person.identityPub) pinnedIdentities[person.userId] = person.identityPub;
+    if (person.userId && person.identityEpub) pinnedEpubs[person.userId] = person.identityEpub;
+  }
+  return { pinnedIdentities, pinnedEpubs };
 }
 
 /** What the node may do with Talks while no window is open: the window's own intake and chatbot settings. */

@@ -48,6 +48,7 @@ const SECONDS = {
   '34-talk-sent-before-the-link': 40,
   '35-link-goes-along': 28,
   '44-close-by-without-internet': 22,
+  '49-someone-elses-keys': 42,
 };
 
 export function phonePathShards(files, n) {

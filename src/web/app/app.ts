@@ -1,3 +1,4 @@
+import { userIdProvesKeys } from '../../shared/user-key-id';
 import { User, GPSCoordinate, Talk, type IpfsAttachment, InteractionKind } from '../../shared/types';
 import { noteIntakeRejection, noteIntakeStep } from './intake-diagnostics';
 import type { BlockSignalPayload } from '../../shared/block-signal';
@@ -214,7 +215,7 @@ import { getTalkIntakeFilters, setTalkIntakeFilters, setTalkIntakeFiltersOwner }
 import { P2PPresenceClient } from '../services/p2p-presence-client';
 import { P2PLocalNodeBridgeClient } from '../services/p2p-local-node-bridge-client';
 import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort, RemotePeerHost } from '../../peer-host/client';
-import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, presentNodeBroadcast, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
+import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHostEventHandler, peerHostIdentity, pinnedKeysOf, presentNodeBroadcast, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
 import { eraseKeepingId, takeUpAfterErase } from '../services/erase-keeping-id';
@@ -482,7 +483,6 @@ export class IinPublicApp {
   }
   private conversationPreviewUnsubscribers = new Map<string, () => void>();
   /** Coalesce tab-projection refreshes caused by bursts of events/roster/message imports. */
-  private peerEpubByUserId = new Map<string, string>();
   private talkLedgerSuppressionDisabledForE2e = false;
   private talkSendQuotaUnlimitedForE2e = false;
   private mailboxFallbackDisabledForE2e = false;
@@ -1650,9 +1650,16 @@ export class IinPublicApp {
         : this.uiManager.formatP2PVersionMismatchNewer(event.localVersion, event.remoteVersion);
       this.uiManager.showNotification(message, 'warning', { peerId: event.otherUserId });
     });
+    this.gunService.contactKeys = (userId) => {
+      // My own keys are the ones I hold, whatever a record says about me.
+      const mine = userId === (this.currentUser?.id ?? localStorage.getItem('iinpublic_user_id')) && this.gunService.getStoredPair();
+      if (mine) return { pub: mine.pub, epub: mine.epub };
+      const contact = this.currentUser?.knownPeople?.find((person) => person.userId === userId);
+      return contact && { ...(contact.identityPub ? { pub: contact.identityPub } : {}), ...(contact.identityEpub ? { epub: contact.identityEpub } : {}) };
+    };
     setP2PContactIdentityResolver(async (localUserId, otherUserId) => {
       if (this.currentUser?.id !== localUserId) return undefined;
-      return this.userService.getPinnedIdentityPub(otherUserId);
+      return await this.userService.getPinnedIdentityPub(otherUserId) ?? this.gunService.peerKeys.surePub(otherUserId);
     });
   }
 
@@ -2759,6 +2766,12 @@ export class IinPublicApp {
     }
     let isNewUser = false;
     let fromSavedCopy = false;
+    const myPair = this.gunService.getStoredPair();
+    if (existingUserId && myPair && userIdProvesKeys(existingUserId, myPair) === false) {
+      // The keys this ID was made from are gone from this device, and nobody else can be that person.
+      console.warn('[keys] the saved user ID does not belong to the keys on this device: starting as a new person');
+      existingUserId = null;
+    }
 
     if (existingUserId) {
       const cached = await this.startupSession.readNewestCachedUser(existingUserId);
@@ -2768,7 +2781,7 @@ export class IinPublicApp {
         // centralized one just because the network is slow; the network's job is to keep this
         // local copy fresh, not to gate the door. Refresh happens in the background below and
         // arrives like email — asynchronously, whenever it lands — never blocking this boot.
-        this.currentUser = cached;
+        this.currentUser = myPair ? { ...cached, pub: myPair.pub, epub: myPair.epub } : cached;
         console.log('👤 Existing user loaded from local cache (instant):', this.currentUser.stageName);
         fromSavedCopy = true;
       } else {
@@ -3291,7 +3304,7 @@ export class IinPublicApp {
         // running the ordinary client in TechSupport mode, same as any other peer.
         this.uiManager.setTechSupportOnlineStatus(peers.some((peer) => peer.userId === TECHSUPPORT_ROOT_USER_ID));
         for (const peer of peers) {
-          if (peer.epub) this.peerEpubByUserId.set(peer.userId, peer.epub);
+          if (peer.epub) this.gunService.peerKeys.learn(peer.userId, peer, 'hint');
           try {
             await presenceClient.acknowledgePeer({
               fromUserId: userId,
@@ -3694,7 +3707,7 @@ export class IinPublicApp {
       ...(this.p2pRuntimeFlags.p2pNodeEnabled ? { createSession: libp2pMeshSessions({
         apiBase: () => this.getBackendApiBase(), gunService: this.gunService, ensureLibp2pNode: () => this.ensureContentLibp2pInitialized(),
       }) } : {}),
-    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), pinnedIdentities: pinnedIdentitiesOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: windowHidden(), networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
+    }, () => ({ countIdentity: this.nearbyCountIdentity, position: this.nearbyPosition(), unattended: unattendedPolicy(this.uiManager.getChatbotEnabled(), this.currentUser, this.roomTravelerIds), ...pinnedKeysOf(this.currentUser), background: loadConnectivitySettings().backgroundNode, windowHidden: windowHidden(), networks: { cellular: getNearbyProviderEnabled('cellular'), wifi: getNearbyProviderEnabled('lan') },
       ...this.searchSettings(),
       ...(this.nodeOwnsBroadcastOn ? { broadcastBlockedUserIds: this.currentUser?.blockedUserIds ?? [] } : {}),
       pinnedAttestorKeys: nearbyV3AttestorKeysFromManifest(BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)?.body.extensions ? { extensions: BUNDLED_PROTOCOL_MANIFEST_HISTORY.at(-1)!.body.extensions! } : null) }));
@@ -4177,7 +4190,7 @@ export class IinPublicApp {
         },
       },
       rememberSenderKey: (senderId, senderEpub) => {
-        this.peerEpubByUserId.set(senderId, senderEpub);
+        // Who wrote it is only what the letter says: a hint.
         this.gunService.rememberRosterEpub(senderId, senderEpub);
       },
       onEvent: (event) => {
@@ -4622,7 +4635,7 @@ export class IinPublicApp {
     const pairKey = talkRevisionPairKey(payload.talkId, payload.authorId, payload.talkData);
     const bodyDedupeKey = `mesh-talk-body::${pairKey}`;
     if (this.processedTalkResponseKeys.has(bodyDedupeKey)) return true;
-    if (payload.authorEpub) this.peerEpubByUserId.set(payload.authorId, payload.authorEpub);
+    if (payload.authorEpub) this.gunService.rememberRosterEpub(payload.authorId, payload.authorEpub);
     const talkData = {
       ...payload.talkData,
       id: payload.talkId,
@@ -6147,7 +6160,6 @@ export class IinPublicApp {
       const id = String(member?.userId || '').trim();
       const epub = typeof member?.epub === 'string' ? member.epub.trim() : '';
       if (id && epub) {
-        if (!this.peerEpubByUserId.has(id)) this.peerEpubByUserId.set(id, epub);
         // Also seed the Gun service's roster-epub cache so message decryption (which reads
         // getPublicUser) can resolve a peer's epub from the reliable heartbeat roster instead
         // of leaving received DMs as raw SEA ciphertext when the public-user lookup races.
@@ -6415,13 +6427,10 @@ export class IinPublicApp {
 
   private async resolvePeerEpub(peerUserId: string, hint?: string): Promise<string> {
     const hinted = firstKeyHint(hint);
-    if (hinted) {
-      this.peerEpubByUserId.set(peerUserId, hinted);
-      this.gunService.rememberRosterEpub(peerUserId, hinted);
-      return hinted;
-    }
+    if (hinted) this.gunService.rememberRosterEpub(peerUserId, hinted);
     // A direct neighbor's key from its signed mesh summary works offline (no hub to ask).
-    const cached = this.peerEpubByUserId.get(peerUserId) || this.peerMeshService?.neighborEpub(peerUserId);
+    const cached = await this.gunService.peerKeys.confirmed(peerUserId, (userId) => this.gunService.getPublicUser(userId))
+      || this.peerMeshService?.neighborEpub(peerUserId);
     if (cached) return cached;
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
@@ -6440,11 +6449,9 @@ export class IinPublicApp {
           )),
         ]);
         const peer = peers.find((candidate) => candidate.userId === peerUserId);
-        const epub = typeof peer?.epub === 'string' ? peer.epub.trim() : '';
-        if (epub) {
-          this.peerEpubByUserId.set(peerUserId, epub);
-          return epub;
-        }
+        if (peer?.epub) this.gunService.peerKeys.learn(peerUserId, peer, 'hint');
+        const epub = this.gunService.peerKeys.epub(peerUserId);
+        if (epub) return epub;
       } catch {
         /* bounded Gun fallback below */
       }
@@ -6463,10 +6470,7 @@ export class IinPublicApp {
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 5_000)),
         ]);
         const epub = typeof peer?.epub === 'string' ? peer.epub.trim() : '';
-        if (epub) {
-          this.peerEpubByUserId.set(peerUserId, epub);
-          return epub;
-        }
+        if (epub) return epub;
       } catch {
         /* retry */
       }
@@ -6505,7 +6509,7 @@ export class IinPublicApp {
       this.gunService.getStoredPair() as SeaSigningPair | null,
       responseData,
       (peerId, hint) => this.resolvePeerEpub(peerId, hint),
-      (peerId, epub) => this.peerEpubByUserId.set(peerId, epub),
+      (peerId, epub) => this.gunService.rememberRosterEpub(peerId, epub),
     );
   }
 

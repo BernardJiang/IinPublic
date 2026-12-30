@@ -83,3 +83,4 @@ android/keystore.properties
 *.jks
 *.keystore
 nearby-attestor*/
+user-keys-*/

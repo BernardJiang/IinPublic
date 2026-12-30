@@ -1,3 +1,4 @@
+import { userIdForKeys } from '../../shared/user-key-id';
 import { APP_VERSION, MIN_PEER_APP_VERSION } from '../../shared/app-version';
 import {
   APP_NAME,
@@ -154,6 +155,17 @@ describe('validateHandshakePayload', () => {
     const result = validateHandshakePayload({ ...base(), peerId: '' });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toMatch(/peerId/);
+  });
+
+  it('an ID made from its keys is accepted only with those; an older ID says nothing about them', () => {
+    const keys = { pub: 'bob.pub', epub: 'bob.epub' };
+    const bob = { ...base(), userId: userIdForKeys(keys), publicKey: keys.pub, epub: keys.epub };
+    expect(validateHandshakePayload(bob).ok).toBe(true);
+    for (const other of [{ publicKey: 'other.pub' }, { epub: 'other.epub' }, { epub: undefined }]) {
+      const result = validateHandshakePayload({ ...bob, ...other });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toMatch(/does not belong/);
+    }
   });
 
   it('rejects a plaintext-v1 downgrade offer', () => {

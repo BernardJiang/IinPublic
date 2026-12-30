@@ -102,6 +102,8 @@ export type PeerHostSettings = {
   windowHidden?: boolean;
   /** My contacts' pinned signing keys (user id → pub), checked on each link's handshake. */
   pinnedIdentities?: Record<string, string>;
+  /** The same for the keys messages are encrypted with (user id → epub). */
+  pinnedEpubs?: Record<string, string>;
 };
 
 /** The mirror the GUI reads synchronously; sent with every `peer.events` answer. */

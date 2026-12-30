@@ -21,6 +21,7 @@ import { registerSocketHandlers } from './socket/register-socket-handlers';
 import { MailboxStore } from './services/mailbox-store';
 import { registerMailboxRoutes } from './routes/mailbox-routes';
 import { TechSupportDurableStore } from './services/techsupport-durable-store';
+import { UserKeyRegistry } from './services/user-key-registry';
 import { PresenceDurableStore } from './services/presence-durable-store';
 import { registerTurnRoutes } from './routes/turn-routes';
 import { registerAttestationRoutes } from './routes/attestation-routes';
@@ -105,6 +106,7 @@ class IinPublicServer {
   private mailboxSweepTimer: ReturnType<typeof setInterval> | undefined;
   private techSupportStore = new TechSupportDurableStore();
   private presenceStore = new PresenceDurableStore();
+  private userKeys!: UserKeyRegistry;
 
   private broadcastTagPopularityStore = new BroadcastTagPopularityStore();
 
@@ -121,7 +123,8 @@ class IinPublicServer {
   }
 
   private setupGun(): void {
-    this.gun = attachGun(this.server);
+    this.userKeys = new UserKeyRegistry({ remember: !resolveEmbeddedNodeConfig(process.env).enabled });
+    this.gun = attachGun(this.server, this.userKeys);
   }
 
   private setupMiddleware(): void {
@@ -134,7 +137,7 @@ class IinPublicServer {
 
   private initializeServices(): void {
     this.gunService = new GunService(this.gun); // Pass the Gun instance
-    this.userService = new UserService(this.gunService);
+    this.userService = new UserService(this.gunService, this.userKeys);
     this.reputationService = new ReputationService(this.gunService);
     this.chatroomManager = new ChatroomManager(this.gunService, this.presenceStore);
     this.talkService = new TalkService(this.gunService, this.reputationService);

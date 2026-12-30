@@ -1,6 +1,6 @@
 import type express from 'express';
 import type { QuestionAnswer, Tag } from '../../shared/types';
-import { UserService } from '../services/user-service';
+import { ForeignUserKeysError, UserService } from '../services/user-service';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
 import { blockKey, type HubOutbox } from '../../node-app/hub-outbox';
 
@@ -46,14 +46,16 @@ export function registerUserRoutes(
         // A 503 makes the browser's background publisher retry instead of silently losing it.
         try {
           await hubRelayClient.upsertPublicUser(user);
-        } catch {
+        } catch (error) {
+          // The hub knows other keys for this ID: asking again changes nothing.
+          if ((error as { status?: unknown }).status === 409) throw new ForeignUserKeysError();
           res.status(503).json({ error: 'Could not publish public user to hub' });
           return;
         }
       }
       res.json(publicResponse(user));
     } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
+      res.status(error instanceof ForeignUserKeysError ? 409 : 400).json({ error: (error as Error).message });
     }
   });
 

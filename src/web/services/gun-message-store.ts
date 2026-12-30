@@ -280,7 +280,10 @@ export class GunMessageStore {
     if (cached) return cached;
     const rosterEpub = this.gunService.getCachedRosterEpub?.(userId);
     if (rosterEpub) {
-      this.epubByUserId.set(userId, rosterEpub);
+      // Used at once: sending waits for no server. One that is only a hint is compared with the record meanwhile.
+      const keys = this.gunService.peerKeys;
+      if (!keys || keys.isSure(userId)) this.epubByUserId.set(userId, rosterEpub);
+      else void keys.confirmed(userId, (id) => this.gunService.getPublicUser(id));
       return rosterEpub;
     }
     // WebGunService.getPublicUser()/get() rejects when the *first* `.once()` callback fires

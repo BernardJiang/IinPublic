@@ -248,7 +248,7 @@ the user switches to them.
 
 ### 3.1 User Management & Profiles
 
-- **FR-UM-1**: The system SHALL assign a unique user ID at first use, with no login required. The ID is a Gun SEA public key pair generated on-device.
+- **FR-UM-1**: The system SHALL assign a unique user ID at first use, with no login required. A Gun SEA key pair is generated on-device, and the ID is computed from its two public keys (§19.13.2, "A user ID belongs to its keys").
 - **FR-UM-2**: The system SHALL allow each user to define or change a **StageName** at any time. StageName is not unique.
 - **FR-UM-3 (Profile scope, revised 2026-08-11)**: The **profile** SHALL hold only non-string/media identity attributes — currently **StageName** (FR-UM-2) and **headshot** (FR-UM-4). Every other user-declared attribute, including typed/categorical criteria used for matching (e.g. seeking-preferences, age range, price range — §30), SHALL be represented as an ordinary `AnswerRecord` in the Q&A system (§3.4) and surfaced through the "Me" tab (§13.7), never added as a bespoke profile field or a new Talk-level struct field. This keeps a single place — the Q&A answer store — as the home for everything a user has "said" about themselves, with profile reserved for the small set of attributes that are not answers to any question.
 - **FR-UM-4**: The system SHALL allow users to choose a **headshot icon** as avatar.
@@ -3524,7 +3524,15 @@ PublicKey: 03AF4C8B...
 PeerID:    A8D4E6F9...
 ```
 
-**Today (migration note):** Gun `userId` is a UUID assigned at first launch and is the primary key in APIs (`users/<id>`). `pub` is stored alongside it. Phase **P2P-P** aligns wire identity with `PeerID` while preserving existing `userId` paths during transition.
+**Today (migration note):** Gun `userId` is assigned at first launch and is the primary key in APIs (`users/<id>`); since 1.0.516 it is computed from the user's public keys (below). `pub` is stored alongside it. Phase **P2P-P** aligns wire identity with `PeerID` while preserving existing `userId` paths during transition.
+
+**A user ID belongs to its keys (since 1.0.516).** An ID keeps its keys for good; new keys are a new person.
+
+- A new user's ID is a UUID-shaped value (version 8) from the SHA-256 of both public keys, `pub` and `epub` (`src/shared/user-key-id.ts`). Anybody can check a record, a handshake or a neighbor's summary against it without asking anyone.
+- IDs from before are random. For those the first pair of keys the hub sees stays (`src/server/services/user-key-registry.ts`, a file next to the hub's other data). TechSupport's record needs one of its known keys.
+- The hub refuses a record with other keys: `POST /api/users` answers 409, and a record that comes in over the shared graph is taken without them (`user-key-guard.ts`).
+- Each app has one memory for other people's keys (`src/core/peer-key-book.ts`). From strong to weak: the ID itself and a contact's keys as first pinned; the hub's record, the first one seen; a key that came along with a Talk, a letter or a room list. A weaker source never replaces a stronger one, and a key that is only a hint is compared with the hub's record once before something is encrypted with it.
+- A device that has such an ID but no longer its keys starts as a new person.
 
 **Identity verification (REQ-P2P-09, REQ-P2P-10):**
 
@@ -5470,7 +5478,7 @@ Decentralized reality: there is **no server login/logout**. Visiting iinpublic.c
 - **"Erase my data, keep my ID"** removes Talks, answers, chats, contacts, groups, track, attachments and the public answers and tags on the profile. It keeps the SEA key, user ID, stage name, picture, languages, settings, quiet places, Talk filters and blocked people (blocked people keep a Contacts row, or they could not be unblocked). Links to other own devices are revoked in both cases: a linked device would send everything back.
   - The names that stay are a list (`src/web/services/kept-after-erase.ts`); a unit test asks for a decision about each new stored name.
   - **Where each signed log with another person stood** is kept too, without saying whose it is (`src/core/device-graph/sync/kept-logs.ts`). Without it the same ID would start its log again at number 0, which the others refuse for good, and they would send all that was erased. What a person had not read of mine before the erase is skipped for them.
-  - The user ID is a random number and exists nowhere else, so it is written to the disk before anything is deleted. An erase the app was stopped in is finished at the next start, once.
+  - A user ID from before 1.0.516 is a random number and exists nowhere else, so it is written to the disk before anything is deleted. An erase the app was stopped in is finished at the next start, once.
 - Honest limits, stated in the dialog: records already published to the shared graph (public user record, broadcast talks, delivered messages on peers' devices) are not recalled — erasing destroys the key, making the old identity permanently unusable, and marks it retired.
 
 ##### 11.2 Save & synchronize first (when a linked personal device is online)

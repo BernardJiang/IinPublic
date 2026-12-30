@@ -1,3 +1,5 @@
+import { PeerKeyBook } from '../../core/peer-key-book';
+import { isKeyedUserId, userIdForKeys } from '../../shared/user-key-id';
 import { WebUserService } from '../../web/services/web-user-service';
 import type { GunPair } from '../../web/services/gun-bridge';
 import type { User } from '../../shared/types';
@@ -72,6 +74,26 @@ describe('WebUserService', () => {
     expect(publicLocation).toEqual({ region: expect.stringMatching(/^cell_32\.\d+_-117\.\d+_1000$/), chatrooms: [] });
     expect(JSON.stringify(publicLocation)).not.toContain('latitude');
     expect(JSON.stringify(publicLocation)).not.toContain('longitude');
+  });
+
+  it('a new user\'s ID is made from their keys; without keys, or with an ID, it is not', async () => {
+    const gunService = { put: jest.fn().mockResolvedValue(undefined), putPrivate: jest.fn().mockResolvedValue(undefined), getStoredPair: jest.fn(() => pair) };
+    const service = new WebUserService(gunService as any);
+    expect((await service.createUser({ pub: pair.pub, epub: pair.epub })).id).toBe(userIdForKeys(pair));
+    expect((await service.createUser({ id: 'kept', pub: pair.pub, epub: pair.epub })).id).toBe('kept');
+    expect(isKeyedUserId((await service.createUser({})).id)).toBe(false);
+  });
+
+  it('a record with other keys than the known ones is read without them, so my own contacts are still found', async () => {
+    const gunService = {
+      get: jest.fn(async (path: string) => (path === 'users/me' ? { stageName: 'Ann', pub: 'other.pub', epub: 'other.epub' } : null)),
+      getStoredPair: () => pair,
+      getPrivate: jest.fn().mockResolvedValue({ knownPeople: [{ userId: 'friend-1', labels: ['friend'] }] }),
+      peerKeys: new PeerKeyBook({ pinned: (id) => (id === 'me' ? pair : undefined) }),
+    };
+    const me = await new WebUserService(gunService as any).getUser('me');
+    expect([me.stageName, me.pub, me.epub]).toEqual(['Ann', pair.pub, pair.epub]);
+    expect(me.knownPeople?.map((person) => person.userId)).toEqual(['friend-1']);
   });
 
   it('creates a public user record and stores owner-only fields privately', async () => {

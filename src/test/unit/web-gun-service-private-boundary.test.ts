@@ -1,4 +1,5 @@
 import {
+  storedPeerKeyBook,
   PEER_EPUB_CACHE_STORAGE,
   WebGunService,
 } from '../../web/services/web-gun-service';
@@ -22,7 +23,7 @@ type PrivateServiceHarness = {
     core: jest.Mock<Promise<unknown>, [unknown]>;
   } | null;
   getGun: jest.Mock;
-  rosterEpubByUserId: Map<string, string>;
+  peerKeys: WebGunService['peerKeys'];
   rememberRosterEpub: WebGunService['rememberRosterEpub'];
   getCachedRosterEpub: WebGunService['getCachedRosterEpub'];
 };
@@ -41,7 +42,7 @@ function harness(): PrivateServiceHarness {
   service.nativeNode = null;
   // The peered control Gun must never be touched by owner-private reads or writes.
   service.getGun = jest.fn(() => { throw new Error('peered Gun used for private data'); });
-  service.rosterEpubByUserId = new Map();
+  service.peerKeys = storedPeerKeyBook();
   return service;
 }
 
@@ -127,7 +128,7 @@ describe('WebGunService private/control Gun boundary', () => {
     firstPage.rememberRosterEpub('peer-1', 'epub-peer-1');
 
     expect(JSON.parse(localStorage.getItem(PEER_EPUB_CACHE_STORAGE) || '{}')).toEqual({
-      'peer-1': 'epub-peer-1',
+      'peer-1': { epub: 'epub-peer-1', rank: 1 },
     });
 
     const reloadedPage = harness();

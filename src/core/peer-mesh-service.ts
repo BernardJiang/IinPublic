@@ -1,3 +1,4 @@
+import { userIdProvesKeys } from '../shared/user-key-id';
 import {
   createSignedP2PEnvelopeProof,
   verifySignedP2PEnvelopeProof,
@@ -1662,6 +1663,11 @@ export class PeerMeshService {
     const controller = this.protocolManifestController;
     if (!controller) return;
     // One hop and signed by this neighbor's proven key (checked in handleRemoteFrame).
+    if (userIdProvesKeys(fromUserId, { pub: this.neighborPub(fromUserId) ?? '', epub: remote.epub ?? '' }) === false) {
+      console.warn(`[peer-mesh] ${fromUserId.slice(0, 8)}: the user ID does not belong to these keys`);
+      this.dropNeighbor(fromUserId);
+      return;
+    }
     if (remote.epub) this.neighborEpubs.set(fromUserId, remote.epub);
     if (remote.keepsLink) this.linkKeepers.add(fromUserId); else this.linkKeepers.delete(fromUserId);
     const local = controller.summary();

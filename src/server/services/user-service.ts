@@ -1,5 +1,6 @@
 import { User, Reputation, GPSCoordinate, TalkIntakeFilters, QuestionAnswer, Tag } from '../../shared/types';
 import { GunService } from './gun-service';
+import { UserKeyRegistry } from './user-key-registry';
 import { generateRandomStageName } from '../../shared/user-utils';
 import { getDefaultTalkIntakeFilters, normalizeCustomBlockedTerms } from '../../shared/talk-intake-filters';
 import { CONFIG } from '../../shared/config';
@@ -30,6 +31,13 @@ const AGE_VERIF_KEY = 'user-age-verification';
 /** The public read's limit on the age-verification record. */
 export const AGE_VERIFICATION_PUBLIC_READ_MS = 500;
 
+/** A record that gives a user ID keys which are not its own (user-key-registry.ts). */
+export class ForeignUserKeysError extends Error {
+  constructor() {
+    super('These keys do not belong to this user ID');
+  }
+}
+
 export class UserService {
   private readonly recentBlockMutations = new Map<string, boolean>();
   private readonly recentPublicProfileFoundations = new Map<string, {
@@ -49,7 +57,10 @@ export class UserService {
   /** Block changes per target, one at a time (see serializeBlockChange). */
   private readonly blockChangeQueue = new Map<string, Promise<unknown>>();
 
-  constructor(private gunService: GunService) {}
+  constructor(
+    private gunService: GunService,
+    private readonly userKeys = new UserKeyRegistry({ dir: null }),
+  ) {}
 
   /** E2E / test-only: in-memory block overrides survive Gun graph clears. */
   resetBlockMutationsForTesting(): void {
@@ -60,6 +71,7 @@ export class UserService {
     this.recentAgeVerificationWrites.clear();
     this.recentFriendMarkStates.clear();
     this.recentPersonMarks.clear();
+    this.userKeys.resetForTesting();
   }
 
   private parseJsonArray<T>(value: unknown, fallback: T[]): T[] {
@@ -337,6 +349,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     assertStageNameAllowed(stageName, {
       allowTechSupportRoot: id === TECHSUPPORT_ROOT_USER_ID,
     });
+    if (!this.userKeys.accepts(id, userData)) throw new ForeignUserKeysError();
     const user: User = {
       id,
       stageName,
@@ -365,6 +378,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
       knownPeople: userData.knownPeople ?? [],
       ...(userData.pub ? { pub: userData.pub } : {}),
       ...(userData.epub ? { epub: userData.epub } : {}),
+      ...this.userKeys.of(id),
       ...(userData.networkRole ? { networkRole: userData.networkRole } : {}),
       ...(userData.supportMuted ? { supportMuted: userData.supportMuted } : {}),
     };
@@ -433,6 +447,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     if (!user) {
       throw new Error(`No data found for key: users/${userId}`);
     }
+    user = { ...user, ...this.userKeys.of(userId) };
     const publicProfile = cachedPublicProfile ?? publicProfileFromGun;
     let profile = publicProfile
       ? this.parseJsonArray(publicProfile.fullProfileJson ?? publicProfile.profileJson, user.profile || [])

@@ -2,6 +2,16 @@
 
 Last updated 2026-12-30
 
+<a id="user-id-keys-2026-12-30"></a>
+## 2026-12-30 — A user ID belongs to its keys (1.0.516, not released)
+
+- **New users:** the ID is computed from the person's two public keys (`src/shared/user-key-id.ts`), so everybody can check whose it is, without asking anyone.
+- **Everybody who has an ID already keeps it.** The hub keeps the first keys it sees for such an ID (`user-key-registry.ts`) and takes no others, over the API or the shared graph.
+- **One memory for other people's keys in the app** (`src/core/peer-key-book.ts`) instead of five maps in which the latest word won. What is known for sure is never replaced by what somebody merely says.
+- **My own keys** are the ones my device holds, whatever a record about me says.
+- **Tests:** `user-key-id`, `user-key-registry` (with a real Gun graph), `peer-key-book`, a neighbor with foreign keys in `peer-mesh-service`, and phone path 49.
+- Rule: spec §19.13.2.
+
 <a id="release-1-0-515"></a>
 ## 2026-12-30 — 1.0.515 released to iinpublic.com and the five test phones
 

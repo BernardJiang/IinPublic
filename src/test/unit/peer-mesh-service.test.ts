@@ -1,3 +1,4 @@
+import { userIdForKeys } from '../../shared/user-key-id';
 import SEA from 'gun/sea';
 import { PeerMeshService } from '../../web/services/peer-mesh-service';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
@@ -642,6 +643,30 @@ describe('PeerMeshService', () => {
     await waitUntil(() => bobPings.includes('alice'), 10_000, () => `ping: bob got [${bobPings.join(',')}]; ${syncState()}`);
     alice.leaveRoom();
     bob.leaveRoom();
+  });
+
+  it('a neighbor whose keys do not belong to its user ID is disconnected and never named by its key', async () => {
+    const [alicePair, bobPair, strangerPair, k2, recovery] = await Promise.all(Array.from({ length: 5 }, () => SEA.pair())) as SeaSigningPair[];
+    const bobId = userIdForKeys(bobPair as unknown as { pub: string; epub: string });
+    for (const [pair, belongs] of [[bobPair, true], [strangerPair, false]] as const) {
+      const users = { alice: { pub: alicePair.pub }, [bobId]: { pub: pair.pub } };
+      const network = createFakeNetwork();
+      const open = async (own: SeaSigningPair, localUserId: string) => new PeerMeshService(mockGunService(own, users), {
+        apiBase: 'http://127.0.0.1:8080', localUserId, localStageName: localUserId, createSession: network.createSession,
+        protocolManifestController: await ProtocolManifestController.create({ anchor: meshManifestAnchor(k2, recovery), runtimePolicy: meshManifestRuntimePolicy }),
+      });
+      const alice = await open(alicePair, 'alice');
+      const other = await open(pair, bobId);
+      const members = [{ userId: 'alice', stageName: 'Alice' }, { userId: bobId, stageName: 'Bob' }];
+      const warned = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      await alice.joinRoom('global', members);
+      await other.joinRoom('global', members);
+      await waitUntil(() => (belongs ? alice.neighborEpub(bobId) !== undefined : warned.mock.calls.some(([text]) => String(text).includes('does not belong'))), 10_000);
+      expect(alice.neighborEpub(bobId)).toBe(belongs ? (pair as unknown as { epub: string }).epub : undefined);
+      warned.mockRestore();
+      alice.leaveRoom();
+      other.leaveRoom();
+    }
   });
 
   it('the same chain arriving twice while the first is being verified keeps the sender ready', async () => {
