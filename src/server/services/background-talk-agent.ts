@@ -51,7 +51,18 @@ export class BackgroundTalkAgent {
       recipientId: string,
       envelope: { id: string; ciphertext: string },
     ) => Promise<void>,
+    /** The app's secret for its own node, which lets this look into the mailbox there. */
+    private readonly nodeToken = '',
   ) {}
+
+  private nodeHeaders(): Record<string, string> {
+    return this.nodeToken ? { authorization: `Bearer ${this.nodeToken}` } : {};
+  }
+
+  /** The provisioned person's keys: with no window since the last start, the only ones on this node. */
+  keysOf(userId: string): SeaPair | null {
+    return this.config?.enabled && this.config.userId === userId ? this.pair : null;
+  }
 
   async provision(config: BackgroundTalkAgentConfig, pair: SeaPair): Promise<void> {
     if (config.version !== 1 || !config.userId || config.userId.length > 256) {
@@ -171,7 +182,8 @@ export class BackgroundTalkAgent {
     const config = this.config;
     const pair = this.pair;
     if (!config?.enabled || !pair || !config.activeRoomId) return { events: [], discardedIds: [] };
-    const response = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(config.userId)}?proves=1`, { cache: 'no-store' });
+    const response = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(config.userId)}?proves=1`,
+      { cache: 'no-store', headers: this.nodeHeaders() });
     if (!response.ok) throw new Error(`mailbox fetch failed: HTTP ${response.status}`);
     const body = await response.json() as { envelopes?: RemoteEnvelope[] };
     this.requireSession(config, pair);
@@ -333,7 +345,7 @@ export class BackgroundTalkAgent {
   private async deleteEnvelope(userId: string, envelopeId: string, proof: string): Promise<void> {
     const deleted = await fetch(
       `${this.apiBase}/api/mailbox/${encodeURIComponent(userId)}/${encodeURIComponent(envelopeId)}`,
-      { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) },
+      { method: 'DELETE', headers: { ...this.nodeHeaders(), 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) },
     );
     if (!deleted.ok) throw new Error(`mailbox delete failed: HTTP ${deleted.status}`);
   }

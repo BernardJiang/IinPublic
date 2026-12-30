@@ -2,6 +2,17 @@
 
 Last updated 2026-12-30
 
+<a id="mailbox-look-2026-12-30"></a>
+## 2026-12-30 — Only its owner looks into a mailbox (1.0.517, not released)
+
+- **A look is signed** with the user's key (`src/shared/mailbox-look.ts`), and the server checks that the key belongs to the ID. A phone's own service signs for the app on that phone and for nobody else.
+- **Apps that are not updated go on:** for an ID from before 1.0.516 a signature is needed from the day that person's app has signed for the first time. Checked with the 1.0.515 app in a browser against the new server (offline messages, a crash, an expired message).
+- **A wrong clock** does not keep anybody from their mail: the server tells its time and the app signs again.
+- **Room for everybody:** one network address can leave 100 waiting messages in a mailbox that holds 200, and 2,000 on the server.
+- **The server learns an older ID's keys only from the app itself**, no longer from the shared graph.
+- **Tests:** `mailbox-look.test.ts` (the app's client, a phone's service and real keys against the real routes), `sender-address`, `user-key-registry`, phone path 29 and 49. Tests see what waits through `tests/e2e/helpers/hub-mailbox.ts`.
+- Rule: spec §19.13.2.
+
 <a id="user-id-keys-2026-12-30"></a>
 ## 2026-12-30 — A user ID belongs to its keys (1.0.516, not released)
 

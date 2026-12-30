@@ -6,6 +6,7 @@
  * Written once for a page: stage1/06b runs it in a browser, phone-path/48 with her data in a phone's node.
  * TechSupport's answer needs the real key: stage1/07 and 09, stage2/00l–00n.
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { createSupportMail } from '../../../src/shared/support-mail';
 import { TECHSUPPORT_ROOT_USER_ID as ROOT } from '../../../src/shared/techsupport';
@@ -24,9 +25,9 @@ export async function openSupportChat(page: Page): Promise<void> {
   await expect(messages(page)).toContainText('IinPublic', { timeout: 30_000 }); // the greeting, in any language
 }
 
-/** Everything the hub hands to anyone who asks: its graph, the old route of this chat, TechSupport's mailbox. */
+/** Everything a test can get out of the hub: its graph, the old route of this chat, TechSupport's mailbox. */
 export async function readableOnTheHub(request: APIRequestContext, hub: string, asker: string): Promise<string> {
-  const pages = ['/api/test/export-snapshot', `/api/support/messages/conv_support_${ROOT}_${asker}`, `/api/mailbox/${ROOT}`];
+  const pages = ['/api/test/export-snapshot', `/api/support/messages/conv_support_${ROOT}_${asker}`, `/api/mailbox-diagnostics/${ROOT}`];
   const answers = await Promise.all(pages.map(async (path) => {
     const response = await request.get(hub + path);
     expect(response.ok(), path).toBe(true);
@@ -46,8 +47,7 @@ export async function supportChatJourney(page: Page, request: APIRequestContext,
   await expect(messages(page).locator('.message-bot-badge').last()).toBeVisible({ timeout: 30_000 });
 
   // Two letters wait for TechSupport: the message, and the question for the list of open ones.
-  const waiting = async (recipient: string): Promise<Array<{ id: string }>> =>
-    (await (await request.get(`${hub}/api/mailbox/${recipient}`)).json()).envelopes;
+  const waiting = (recipient: string) => hubMailbox(hub, recipient);
   await expect.poll(async () => (await waiting(ROOT)).length, { timeout: 30_000, message: 'letters for TechSupport' }).toBe(2);
   for (const { id } of await waiting(ROOT)) expect(id).toMatch(/^mbx_support_[0-9a-f]{40}$/);
   const readable = await readableOnTheHub(request, hub, me);

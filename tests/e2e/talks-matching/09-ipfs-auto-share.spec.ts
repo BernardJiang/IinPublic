@@ -8,6 +8,7 @@
  * idempotent materialization of the same message.
  */
 
+import { hubMailbox } from '../helpers/hub-mailbox';
 import { chromium, type BrowserContext, type Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { gotoWebApp } from '../helpers/clear-database';
@@ -358,13 +359,7 @@ test.describe('L5 matched-talk IPFS auto-share', () => {
     const shareMessageId = liveSnapshot.ids[0];
     expect(shareMessageId).toBeTruthy();
     await expect.poll(
-      async () => {
-        const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(jerryId)}`);
-        const body = response.ok ? await response.json() as { envelopes?: any[] } : {};
-        const envelopes = Array.isArray(body.envelopes) ? body.envelopes : [];
-        return Array.isArray(envelopes)
-          && envelopes.some((envelope: any) => envelope?.id === `mbx_share_${shareMessageId}`);
-      },
+      async () => (await hubMailbox(gunBaseURL(), jerryId)).some((envelope) => envelope.id === `mbx_share_${shareMessageId}`),
       { timeout: MESH_E2E_TIMEOUT_MS, message: 'Jerry: durable share envelope was not queued' },
     ).toBe(true);
 
@@ -397,12 +392,7 @@ test.describe('L5 matched-talk IPFS auto-share', () => {
       { timeout: MESH_E2E_TIMEOUT_MS, message: 'Jerry: mailbox redrain should remain one immutable event' },
     ).toBe(1);
     await expect.poll(
-      async () => {
-        const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(jerryId)}`);
-        if (!response.ok) return -1;
-        const body = await response.json() as { envelopes?: any[] };
-        return Array.isArray(body.envelopes) ? body.envelopes.length : -1;
-      },
+      async () => (await hubMailbox(gunBaseURL(), jerryId)).length,
       { timeout: MESH_E2E_TIMEOUT_MS, message: 'Jerry: mailbox did not drain' },
     ).toBe(0);
   });

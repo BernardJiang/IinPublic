@@ -3529,10 +3529,18 @@ PeerID:    A8D4E6F9...
 **A user ID belongs to its keys (since 1.0.516).** An ID keeps its keys for good; new keys are a new person.
 
 - A new user's ID is a UUID-shaped value (version 8) from the SHA-256 of both public keys, `pub` and `epub` (`src/shared/user-key-id.ts`). Anybody can check a record, a handshake or a neighbor's summary against it without asking anyone.
-- IDs from before are random. For those the first pair of keys the hub sees stays (`src/server/services/user-key-registry.ts`, a file next to the hub's other data). TechSupport's record needs one of its known keys.
+- IDs from before are random. For those the first pair of keys that an app sends to the hub's API stays (`src/server/services/user-key-registry.ts`, a file next to the hub's other data). TechSupport's record needs one of its known keys.
 - The hub refuses a record with other keys: `POST /api/users` answers 409, and a record that comes in over the shared graph is taken without them (`user-key-guard.ts`).
 - Each app has one memory for other people's keys (`src/core/peer-key-book.ts`). From strong to weak: the ID itself and a contact's keys as first pinned; the hub's record, the first one seen; a key that came along with a Talk, a letter or a room list. A weaker source never replaces a stronger one, and a key that is only a hint is compared with the hub's record once before something is encrypted with it.
 - A device that has such an ID but no longer its keys starts as a new person.
+
+**Only its owner looks into a mailbox (since 1.0.517).** The names of waiting messages tell who writes to whom.
+
+- Each look (`GET /api/mailbox/:id`, `/wait`) carries the header `X-IinPublic-Mailbox-Look`: "I look into the mailbox of this ID", signed with the user's key (`src/shared/mailbox-look.ts`). An app uses one signature for four minutes. The hub checks that the keys are that ID's and answers 401 otherwise, with its own time, so that a device with a wrong clock can sign again.
+- An ID computed from its keys always needs the signature. For an older ID it is needed from the first signed look on, for good, so an app that is not updated yet goes on.
+- A message is taken out by who proves to be its sender or receiver (`src/shared/mailbox-ack.ts`), or by the mailbox's owner.
+- On a phone the app's own node signs, with the keys it holds, and only for a caller with the app's token (`src/server/services/mailbox-look-gate.ts`).
+- One network address can leave at most 100 waiting messages in one mailbox, which holds 200, and 2,000 on the hub (`mailbox-sender-limits.ts`). The address is kept in memory while the message waits and is never stored with it.
 
 **Identity verification (REQ-P2P-09, REQ-P2P-10):**
 

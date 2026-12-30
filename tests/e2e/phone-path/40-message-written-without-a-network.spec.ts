@@ -5,6 +5,7 @@
  * Alice (phone node behind a forwarder) and Bob (browser) match and chat; Bob closes his app; Alice loses her
  * network and writes; her network comes back; the message is at the hub, and in Bob's chat once.
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import * as fs from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
@@ -38,7 +39,7 @@ test.describe('A message written without a network', () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
-  test('it goes out once the network is back, and the other person has it once', async ({ browser, request }) => {
+  test('it goes out once the network is back, and the other person has it once', async ({ browser }) => {
     test.setTimeout(300_000);
     network = await signalForwarder(PHONE_PATH_PORTS.hub);
     phone = await startPhoneNode(PHONE_PATH_SPEC_PORTS.tunnelPhone, network.port, dataDir);
@@ -46,11 +47,8 @@ test.describe('A message written without a network', () => {
     bob = await openUser(browser, 'Bob', 'hub');
     await talkMatchChatJourney(actor(alice), actor(bob));
     const [aliceId, bobId] = [await userId(alice.page), await userId(bob.page)];
-    const waiting = async (): Promise<number> => {
-      const response = await request.get(`${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(bobId)}`);
-      expect(response.ok()).toBe(true);
-      return ((await response.json()).envelopes ?? []).filter((envelope: { id: string }) => envelope.id.startsWith('mbx_dm_')).length;
-    };
+    const waiting = async (): Promise<number> =>
+      (await hubMailbox(phonePathURL('hub'), bobId)).filter((envelope) => envelope.id.startsWith('mbx_dm_')).length;
 
     await reopenConversationFromContacts(alice.page, bobId);
     const context = bob.context;

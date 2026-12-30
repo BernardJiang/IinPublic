@@ -4,6 +4,7 @@
  * channel (`src/peer-host/protocol.ts`): it starts it with my identity and settings, sends mesh
  * and Nearby commands, and long-polls `peer.events` for what happened, with its own cursor.
  */
+import type { MailboxLook } from '../shared/mailbox-look';
 import { PeerKeyBook } from '../core/peer-key-book';
 import { activeNetworkOf, type ActiveNetwork } from './active-network';
 import fs from 'fs';
@@ -161,6 +162,8 @@ export type PeerHostServiceOptions = {
   /** This node's own loopback API (it relays to the hub). */
   apiBase: string;
   dataDir: string;
+  /** What lets this node's own parts look into the mailbox over that API (the app's secret). */
+  mailboxLook?: MailboxLook;
   /** A person's public record; the default asks this node's `/api/users/:id`. */
   publicUser?: (userId: string) => Promise<{ pub?: unknown; epub?: unknown } | null>;
   /** This node's IPFS content (files shared over DMs are served from it and kept in it). */
@@ -415,6 +418,7 @@ export class PeerHostService {
       identity: () => this.identity,
       gun: () => this.options.gun,
       apiBase: this.options.apiBase,
+      ...(this.options.mailboxLook ? { mailboxLook: this.options.mailboxLook } : {}),
       core: (request) => this.options.core(request) as Promise<any>,
       publicUser: (userId) => this.publicUser(userId),
       emit: (event) => this.push(event),
@@ -1106,6 +1110,11 @@ export class PeerHostService {
     const user = await this.lookUpPublicUser(userId);
     if (user && typeof user.pub === 'string' && typeof user.epub === 'string') this.publicUsers.set(userId, user);
     return user;
+  }
+
+  /** This person's keys, if the node has them: it signs their looks into the mailbox on the hub. */
+  keysOf(userId: string): PeerHostIdentity['pair'] | null {
+    return this.identity?.userId === userId ? this.identity.pair : null;
   }
 
   /** The key to encrypt with for this person; `hint` is one that came along with a Talk. */

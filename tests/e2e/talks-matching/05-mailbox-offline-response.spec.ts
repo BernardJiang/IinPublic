@@ -22,6 +22,7 @@
  * See companion 05-mailbox-offline-response.md for a plain-English description.
  */
 
+import { hubMailbox } from '../helpers/hub-mailbox';
 import { chromium, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { clearGunForStage3Spec } from '../helpers/e2e-stage-pipeline';
@@ -271,11 +272,7 @@ test.describe('Offline answer — two browsers, graph log catch-up', () => {
       const owed = ((window as any).__iinpublic_graph_events ?? []).filter((e: any) => e.type === 'owed').pop();
       return Array.isArray(owed?.peers) && owed.peers.includes(tId);
     }, tomId), { timeout: MESH_E2E_TIMEOUT_MS, message: 'Jerry: graph log does not owe Tom the answer' }).toBe(true);
-    const apiBase = gunBaseURL();
-    const mailboxCount = async () => pageJerry.evaluate(async ({ base, tId }: { base: string; tId: string }) => {
-      const res = await fetch(`${base}/api/mailbox/${encodeURIComponent(tId)}`, { cache: 'no-store' });
-      return res.ok ? (await res.json() as { count: number }).count : -1;
-    }, { base: apiBase, tId: tomId });
+    const mailboxCount = async () => (await hubMailbox(gunBaseURL(), tomId)).length;
 
     // ── 9. Nothing went to the hub's mailbox ─────────────────────────────────
     expect(await mailboxCount(), 'no mailbox envelope for Tom').toBe(0);

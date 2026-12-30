@@ -245,7 +245,7 @@ describe('mailbox routes', () => {
         const deleteMailboxEnvelope = jest.fn().mockResolvedValue(undefined);
         registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), hubRelayClient: { deleteMailboxEnvelope } as never, nodeEnv: 'test' });
         await request(app).delete('/api/mailbox/bob/e1').send({ proof }).expect(200);
-        expect(deleteMailboxEnvelope).toHaveBeenCalledWith('bob', 'e1', proof);
+        expect(deleteMailboxEnvelope).toHaveBeenCalledWith('bob', 'e1', proof, undefined);
       });
     });
 
@@ -285,7 +285,7 @@ describe('mailbox routes', () => {
 
       await request(app).delete('/api/mailbox/r6/hub-copy').expect(200);
 
-      expect(hubRelayClient.deleteMailboxEnvelope).toHaveBeenCalledWith('r6', 'hub-copy');
+      expect(hubRelayClient.deleteMailboxEnvelope).toHaveBeenCalledWith('r6', 'hub-copy', undefined, undefined);
     });
   });
 
@@ -450,7 +450,7 @@ describe('mailbox routes', () => {
       registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), hubRelayClient: hubRelayClient as never, nodeEnv: 'test' });
       const res = await request(app).get('/api/mailbox/sleeper/wait').query({ since: '2026-10-10T00:00:00.000Z', timeoutMs: 5_000 });
       expect(res.body).toEqual({ changed: true, ids: ['hub_env'], latest: '2026-10-11T00:00:00.000Z' });
-      expect(hubRelayClient.waitMailbox).toHaveBeenCalledWith('sleeper', '2026-10-10T00:00:00.000Z', 5_000, expect.anything());
+      expect(hubRelayClient.waitMailbox).toHaveBeenCalledWith('sleeper', '2026-10-10T00:00:00.000Z', 5_000, expect.anything(), undefined);
     });
 
     // A phone that changed networks was deaf to its mailbox for up to four minutes (2026-12-24).

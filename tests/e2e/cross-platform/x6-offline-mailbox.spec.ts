@@ -19,6 +19,7 @@
  * (src/web/app/app.ts) rather than 36's manual envelope construction, since X6
  * isn't testing TTL edge cases — just that both directions actually deliver.
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../helpers/fixtures';
 import { clearGunForStage2Spec } from '../helpers/e2e-stage-pipeline';
@@ -161,16 +162,7 @@ test.describe('X6: offline mailbox across platforms', () => {
     for (const recipientId of [userIdA, userIdB]) {
       await expect
         .poll(
-          async () => {
-            const res = await livePageA!.evaluate(
-              async ({ base, id }) => {
-                const r = await fetch(`${base}/api/mailbox/${encodeURIComponent(id)}`, { cache: 'no-store' });
-                return r.ok ? (await r.json() as { count: number }).count : -1;
-              },
-              { base: apiBase, id: recipientId },
-            );
-            return res;
-          },
+          async () => (await hubMailbox(apiBase, recipientId)).length,
           { timeout: 15_000, intervals: [500, 1000], message: `mailbox for ${recipientId} should be empty after drain` },
         )
         .toBe(0);

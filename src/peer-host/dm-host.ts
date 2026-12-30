@@ -11,6 +11,7 @@
  * already handle. A DM the link cannot deliver goes to the recipient's mailbox from here, journaled
  * in the device core first (`DurableMailboxTransport`), so it survives a node restart.
  */
+import type { MailboxLook } from '../shared/mailbox-look';
 import type { CoreRequest } from '../core/protocol';
 import { parseAttachmentShareMessageText, retractedAttachmentCid } from '../core/attachment-share';
 import type { OfficialBuildCredential } from '../shared/official-build-credential';
@@ -106,6 +107,8 @@ export type DmHostPorts = {
   mailboxRetryMs?: number;
   /** Where my own mailbox is read and acknowledged (default: this node's mailbox over HTTP). */
   mailboxInbox?: MailboxDrainTransport<KeyPair>;
+  /** What lets me look into my mailbox at `apiBase`. */
+  mailboxLook?: MailboxLook;
   /** Waits between tries to fetch a file shared with me (tests shorten them). */
   fetchDelaysMs?: number[];
 };
@@ -363,7 +366,7 @@ export class DmHost {
     const me = this.ports.identity();
     if (this.stopped || this.settings.mailboxDisabled || !me?.userId || !me.pair?.epriv) return null;
     if (this.receiving) return this.receiving;
-    const inbox = this.ports.mailboxInbox ?? (new WebMailboxClient(this.ports.apiBase) as unknown as MailboxDrainTransport<KeyPair>);
+    const inbox = this.ports.mailboxInbox ?? (new WebMailboxClient(this.ports.apiBase, this.ports.mailboxLook) as unknown as MailboxDrainTransport<KeyPair>);
     const leave = (what: string) => { throw new Error(`${what}: left for the window`); };
     this.receiving = (async () => {
       const rows = await this.ports.core({ name: 'collection.snapshot', collection: 'myConversations' } as CoreRequest)

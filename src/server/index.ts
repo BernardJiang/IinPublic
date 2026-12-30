@@ -1,3 +1,5 @@
+import { hubMailboxLookGate, nodeMailboxLookGate } from './services/mailbox-look-gate';
+import { MailboxLookSigner, type LookingPair } from '../shared/mailbox-look';
 import express from 'express';
 import { createServer } from 'http';
 import { createServer as createHttpsServer } from 'https';
@@ -123,7 +125,10 @@ class IinPublicServer {
   }
 
   private setupGun(): void {
-    this.userKeys = new UserKeyRegistry({ remember: !resolveEmbeddedNodeConfig(process.env).enabled });
+    this.userKeys = new UserKeyRegistry({
+      remember: !resolveEmbeddedNodeConfig(process.env).enabled,
+      onRefused: (userId) => logger.warn(`[user-keys] other keys refused for ${userId.slice(0, 8)}`),
+    });
     this.gun = attachGun(this.server, this.userKeys);
   }
 
@@ -219,7 +224,7 @@ class IinPublicServer {
   }
 
   /** The device core on an embedded node (OPEN-91 P5); absent on the hub. */
-  private deviceCore: { wipe: () => Promise<void>; receiveMailbox: () => Promise<{ taken: number; left: number } | null> } | null = null;
+  private deviceCore: { wipe: () => Promise<void>; receiveMailbox: () => Promise<{ taken: number; left: number } | null>; keysOf: (userId: string) => LookingPair | null; } | null = null;
 
   private clearForTesting(): void {
     this.broadcastTagPopularityStore.resetForTesting();
@@ -297,14 +302,15 @@ class IinPublicServer {
       getBroadcastTagTrends: (days: number) => this.broadcastTagPopularityStore.getTrends(days),
     });
 
+    const coreToken = localNodeToken(process.env);
     registerMailboxRoutes(this.app, {
+      mayLook: resolveEmbeddedNodeConfig(process.env).enabled ? nodeMailboxLookGate(coreToken) : hubMailboxLookGate(this.userKeys),
       mailboxStore: this.mailboxStore,
       techSupportStore: this.techSupportStore,
       nodeEnv: process.env.NODE_ENV,
       ...(this.hubRelayClient ? { hubRelayClient: this.hubRelayClient } : {}),
     });
 
-    const coreToken = localNodeToken(process.env);
     if (isLoopbackEmbeddedNode(process.env) && coreToken) {
       const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
         // Created below; read at wipe time.
@@ -335,10 +341,17 @@ class IinPublicServer {
         this.hubRelayClient
           ? (recipientId, envelope) => this.hubRelayClient!.postMailboxEnvelope(recipientId, envelope)
           : undefined,
+        coreToken,
       );
       registerBackgroundAgentRoutes(this.app, this.backgroundTalkAgent, backgroundAgentToken, {
         receiveMailbox: () => this.deviceCore?.receiveMailbox() ?? Promise.resolve(null),
       });
+    }
+
+    // The node looks into its person's mailbox on the hub with the keys that a window or the service gave it.
+    if (this.hubRelayClient) {
+      this.hubRelayClient.mailboxLook = new MailboxLookSigner((userId) =>
+        this.deviceCore?.keysOf(userId) ?? this.backgroundTalkAgent?.keysOf(userId));
     }
 
     registerTurnRoutes(this.app, {

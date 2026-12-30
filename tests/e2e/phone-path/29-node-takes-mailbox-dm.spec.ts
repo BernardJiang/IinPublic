@@ -9,6 +9,7 @@
  * Before that her phone changes networks, which breaks the request that waits for mail at the hub
  * (BUG-2, 2026-12-24): Bob's next DM must still be announced to Android's watcher within seconds.
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import * as fs from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
@@ -64,12 +65,8 @@ test.describe('The phone node takes a waiting DM with no window', () => {
     await alice.page.close();
     await phone.stop();
 
-    const mailboxUrl = `${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(aliceId)}`;
-    const dmEnvelopes = async (): Promise<string[]> => {
-      const response = await request.get(mailboxUrl);
-      expect(response.ok()).toBe(true);
-      return ((await response.json()).envelopes ?? []).map((envelope: { id: string }) => envelope.id).filter((id: string) => id.startsWith('mbx_dm_'));
-    };
+    const dmEnvelopes = async (): Promise<string[]> =>
+      (await hubMailbox(phonePathURL('hub'), aliceId)).map((envelope) => envelope.id).filter((id) => id.startsWith('mbx_dm_'));
     const before = new Set(await dmEnvelopes());
     const text = `waiting in the mailbox ${Date.now()}`;
     await reopenConversationFromContacts(bob.page, aliceId);
@@ -102,7 +99,8 @@ test.describe('The phone node takes a waiting DM with no window', () => {
     // Android's watcher waits for mail; the phone changes networks, and Bob writes again.
     const waitUrl = `${phone.url}/api/mailbox/${encodeURIComponent(aliceId)}/wait`;
     const since = new Date().toISOString();
-    const waiting = request.get(waitUrl, { params: { since, timeoutMs: 60_000 }, timeout: 90_000 });
+    expect((await request.get(waitUrl, { params: { since, timeoutMs: 50 } })).status(), 'another app on the phone waits for her mail').toBe(401);
+    const waiting = request.get(waitUrl, { headers: auth, params: { since, timeoutMs: 60_000 }, timeout: 90_000 });
     await bob.page.waitForTimeout(1_000); // the request has reached the hub
     network.cut();
     const cutAt = Date.now();

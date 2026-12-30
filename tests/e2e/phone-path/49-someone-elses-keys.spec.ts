@@ -4,6 +4,8 @@
  * meets him, they match and chat, and she writes to him while his phone is off. The hub must still name Bob's keys, the
  * waiting message must not open with the stranger's, and Bob must read it.
  */
+import { MAILBOX_LOOK_HEADER, signMailboxLook } from '../../../src/shared/mailbox-look';
+import { hubMailbox, strangerLooks } from '../helpers/hub-mailbox';
 import SEA from 'gun/sea';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { userIdForKeys } from '../../../src/shared/user-key-id';
@@ -107,8 +109,7 @@ test.describe('Somebody else\'s keys', () => {
     await bob.page.close();
     await phone.stop();
     await strangerWrites(bobId, { pub: stranger.pub, epub: stranger.epub });
-    const mailbox = async (): Promise<Array<{ id: string; ciphertext: string }>> =>
-      (await (await request.get(`${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(bobId)}?proves=1`)).json()).envelopes ?? [];
+    const mailbox = () => hubMailbox(phonePathURL('hub'), bobId);
     const before = new Set((await mailbox()).map((envelope) => envelope.id));
     const text = `only for Bob ${Date.now()}`;
     await reopenConversationFromContacts(alice.page, bobId);
@@ -119,6 +120,10 @@ test.describe('Somebody else\'s keys', () => {
       waiting = (await mailbox()).find((envelope) => !before.has(envelope.id) && envelope.id.startsWith('mbx_dm_'));
       return Boolean(waiting);
     }, { timeout: 90_000, message: 'the message never waited for Bob' }).toBe(true);
+    // Nobody but Bob learns that something waits, let alone what: not without a signature, nor with the stranger's.
+    expect(await strangerLooks(phonePathURL('hub'), bobId)).toBe(401);
+    const signed = { [MAILBOX_LOOK_HEADER]: await signMailboxLook(bobId, stranger) };
+    expect((await request.get(`${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(bobId)}`, { headers: signed })).status()).toBe(401);
     const { senderEpub, ct } = JSON.parse(waiting!.ciphertext) as { senderEpub: string; ct: string };
     expect(senderEpub).toBe(aliceKeys.epub);
     const opened = await (SEA as any).decrypt(ct, await (SEA as any).secret(senderEpub, stranger));

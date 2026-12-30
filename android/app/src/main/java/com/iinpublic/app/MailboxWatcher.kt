@@ -311,6 +311,7 @@ internal class MailboxWatcher(
         val path = URLEncoder.encode(recipient, "UTF-8").replace("+", "%20")
         val query = "since=" + URLEncoder.encode(since, "UTF-8") + "&timeoutMs=$WAIT_TIMEOUT_MS"
         val conn = URL("http://127.0.0.1:$port/api/mailbox/$path/wait?$query").openConnection() as HttpURLConnection
+        conn.setRequestProperty("Authorization", "Bearer $nodeToken")
         conn.connectTimeout = 5_000
         conn.readTimeout = (WAIT_TIMEOUT_MS + 30_000L).toInt()
         try {
@@ -326,6 +327,7 @@ internal class MailboxWatcher(
     private fun fetchEnvelopeIds(recipient: String): List<String>? = try {
         val path = URLEncoder.encode(recipient, "UTF-8").replace("+", "%20")
         val conn = URL("http://127.0.0.1:$port/api/mailbox/$path").openConnection() as HttpURLConnection
+        conn.setRequestProperty("Authorization", "Bearer $nodeToken")
         conn.connectTimeout = 5_000
         conn.readTimeout = 10_000
         try {

@@ -13,6 +13,9 @@
  * using SEA ECDH against the recipient's epub key. The server only knows {recipientId,
  * envelopeId, expiresAt}; it does not know the sender or the content type.
  *
+ * GET and wait are for the mailbox's owner: `X-IinPublic-Mailbox-Look` carries a signature by the user's key
+ * (mailbox-look-gate.ts). A refused look gets 401 with the hub's time.
+ *
  * `?proves=1` on GET and wait: the app can prove what it deletes. It also gets the envelopes that somebody
  * deleted without a proof; every other caller finds those gone.
  *
@@ -34,6 +37,10 @@ import {
 import type { TechSupportDurableStore } from '../services/techsupport-durable-store';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { mailboxAckLockOf, opensMailboxAck } from '../../shared/mailbox-ack';
+import { MAILBOX_LOOK_HEADER } from '../../shared/mailbox-look';
+import type { MailboxLookGate } from '../services/mailbox-look-gate';
+import { MailboxSenderLimits } from '../services/mailbox-sender-limits';
+import { senderAddress } from '../services/sender-address';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
 
 export type RegisterMailboxRoutesDeps = {
@@ -52,6 +59,11 @@ export type RegisterMailboxRoutesDeps = {
    */
   hubRelayClient?: EmbeddedHubRelayClientLike;
   nodeEnv?: string | undefined;
+  /** Who may look into a mailbox. Left out: everybody (tests of the store behind it). */
+  mayLook?: MailboxLookGate;
+  /** What one network address may leave here. */
+  senderLimits?: MailboxSenderLimits;
+  senderAddressOf?: (req: express.Request) => string | null;
 };
 
 /**
@@ -98,7 +110,10 @@ export function mailboxWaitSnapshot(envelopes: readonly MailboxEnvelope[], since
 
 export function registerMailboxRoutes(
   app: express.Application,
-  { mailboxStore, techSupportStore, hubRelayClient, nodeEnv }: RegisterMailboxRoutesDeps,
+  {
+    mailboxStore, techSupportStore, hubRelayClient, nodeEnv,
+    mayLook = async () => 'unsigned', senderLimits = new MailboxSenderLimits(), senderAddressOf = senderAddress,
+  }: RegisterMailboxRoutesDeps,
 ): void {
   const storeFor = (recipientId: string): MailboxLike =>
     recipientId === TECHSUPPORT_ROOT_USER_ID && techSupportStore ? techSupportStore : mailboxStore;
@@ -109,6 +124,13 @@ export function registerMailboxRoutes(
     if (!set) return;
     waiters.delete(recipientId);
     for (const wake of set) wake();
+  };
+
+  /** Answers the request itself and returns false if this one may not look. */
+  const lookAllowed = async (req: express.Request, res: express.Response, recipientId: string): Promise<boolean> => {
+    if (await mayLook(req, recipientId) !== 'refused') return true;
+    res.status(401).json({ error: 'only the owner of this mailbox can look into it', hubTime: Date.now() });
+    return false;
   };
 
   // ── POST /api/mailbox/:recipientId ────────────────────────────────────────
@@ -151,6 +173,11 @@ export function registerMailboxRoutes(
         }
         ttlMs = raw;
       }
+      const address = senderAddressOf(req);
+      if (!senderLimits.allows(address, recipientId, envelopeId)) {
+        res.status(429).json({ error: 'too many messages from this address are waiting' });
+        return;
+      }
       const storeParams: Parameters<MailboxLike['store']>[0] = { id: envelopeId, recipientId, ciphertext };
       if (ttlMs != null) storeParams.ttlMs = ttlMs;
       const result = await storeFor(recipientId).store(storeParams);
@@ -158,6 +185,7 @@ export function registerMailboxRoutes(
         res.status(429).json({ error: result.reason });
         return;
       }
+      senderLimits.add(address, recipientId, envelopeId, Date.parse(result.envelope.expiresAt));
       wakeWaiters(recipientId);
       // docs/TODO.md K7 follow-on: an embedded node's local store (generic or TechSupport's own
       // durable one) is invisible to every other device/process without this — found via a real
@@ -193,10 +221,11 @@ export function registerMailboxRoutes(
         res.status(400).json({ error: 'recipientId is required' });
         return;
       }
+      if (!await lookAllowed(req, res, recipientId)) return;
       let envelopes = await storeFor(recipientId).list(recipientId, undefined, req.query.proves === '1');
       if (hubRelayClient) {
         try {
-          const remote = await hubRelayClient.listMailboxEnvelopes(recipientId);
+          const remote = await hubRelayClient.listMailboxEnvelopes(recipientId, req.get(MAILBOX_LOOK_HEADER));
           const byId = new Map<string, MailboxEnvelope>();
           for (const envelope of [...envelopes, ...remote]) {
             if (envelope?.id) byId.set(envelope.id, envelope);
@@ -232,6 +261,7 @@ export function registerMailboxRoutes(
         res.status(400).json({ error: 'recipientId is required' });
         return;
       }
+      if (!await lookAllowed(req, res, recipientId)) return;
       const since = typeof req.query.since === 'string' ? req.query.since.slice(0, 40) : '';
       const requested = Number(req.query.timeoutMs);
       const timeoutMs = Number.isFinite(requested) && requested > 0
@@ -279,7 +309,7 @@ export function registerMailboxRoutes(
         while (!finished) {
           const askedAt = Date.now();
           try {
-            const answer = await hubRelayClient!.waitMailbox!(recipientId, since, Math.max(1, until - askedAt), hubAbort.signal);
+            const answer = await hubRelayClient!.waitMailbox!(recipientId, since, Math.max(1, until - askedAt), hubAbort.signal, req.get(MAILBOX_LOOK_HEADER));
             if (failures) console.info(`[mailbox] the hub answered the wait at try ${failures + 1}, asked ${askedAt - failingSince} ms after it first failed`);
             await finish(answer);
             return;
@@ -315,8 +345,9 @@ export function registerMailboxRoutes(
   });
 
   // ── DELETE /api/mailbox/:recipientId/:envelopeId ──────────────────────────
-  // Acknowledge and delete a drained envelope. Anybody can ask for this, so a locked one goes only
-  // with the proof of its sender or receiver.
+  // Acknowledge and delete a drained envelope: with the proof of its sender or receiver, or by the
+  // mailbox's owner. While that owner's app does not sign yet, a delete without either only hides a
+  // locked envelope, and takes one without a lock out.
   app.delete('/api/mailbox/:recipientId/:envelopeId', async (req, res) => {
     try {
       const recipientId = String(req.params.recipientId || '').trim();
@@ -328,14 +359,18 @@ export function registerMailboxRoutes(
       const proof = typeof req.body?.proof === 'string' ? req.body.proof : undefined;
       const store = storeFor(recipientId);
       const lock = mailboxAckLockOf((await store.list(recipientId, undefined, true)).find((e) => e.id === envelopeId)?.ciphertext ?? '');
-      if (lock && !opensMailboxAck(lock, proof) && !store.hide?.(recipientId, envelopeId)) {
+      const proven = Boolean(lock) && opensMailboxAck(lock!, proof);
+      const asker = proven ? 'owner' : await mayLook(req, recipientId);
+      const onlyHide = Boolean(lock) && asker !== 'owner';
+      if (asker === 'refused' || (onlyHide && !store.hide?.(recipientId, envelopeId))) {
         res.status(403).json({ error: 'only who can open this envelope can delete it' });
         return;
       }
-      const deleted = lock && !opensMailboxAck(lock, proof) ? false : await store.delete(recipientId, envelopeId);
+      const deleted = onlyHide ? false : await store.delete(recipientId, envelopeId);
+      if (deleted) senderLimits.remove(recipientId, envelopeId);
       if (hubRelayClient?.deleteMailboxEnvelope) {
         try {
-          await hubRelayClient.deleteMailboxEnvelope(recipientId, envelopeId, ...(proof ? [proof] : []));
+          await hubRelayClient.deleteMailboxEnvelope(recipientId, envelopeId, proof, req.get(MAILBOX_LOOK_HEADER));
         } catch {
           // Do not lie about a completed drain: keep the local ack successful, while the remote
           // copy remains available for an idempotent retry after connectivity returns.
@@ -358,6 +393,13 @@ export function registerMailboxRoutes(
         maxTtlMs: MAILBOX_MAX_TTL_MS,
       });
     });
+    // What waits for somebody, for tests that look at the hub from outside. Only on a hub that keeps nothing.
+    if (process.env.E2E_GUN_MEMORY_ONLY === '1') {
+      app.get('/api/mailbox-diagnostics/:recipientId', async (req, res) => {
+        const recipientId = String(req.params.recipientId);
+        res.json({ envelopes: await storeFor(recipientId).list(recipientId, undefined, true) });
+      });
+    }
   }
 }
 

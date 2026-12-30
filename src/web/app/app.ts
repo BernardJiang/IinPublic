@@ -3953,7 +3953,7 @@ export class IinPublicApp {
 
   private ensureMailboxClient(): WebMailboxClient {
     if (!this.mailboxClient) {
-      this.mailboxClient = new WebMailboxClient(this.getBackendApiBase());
+      this.mailboxClient = new WebMailboxClient(this.getBackendApiBase(), this.gunService.mailboxLook());
     }
     return this.mailboxClient;
   }
@@ -6218,6 +6218,8 @@ export class IinPublicApp {
     if (!this.graphEventListeners.size) this.graphEventListeners.add((event) => this.handleGraphEvent(event));
     try {
       if (!(await host.startGraphLinks())) return;
+      // Only now has the phone's node the keys that sign for my mailbox: a look before this one found nothing.
+      if (this.peerHostInNode) void Promise.resolve(this.mailboxDrainPromise).then(() => this.drainMailbox()).catch(() => {});
       this.pushGraphOwedToMesh();
       await this.refreshGraphTabSnapshot();
       if (typeof window !== 'undefined') {

@@ -239,4 +239,5 @@ Tests live in `tests/e2e/`. Each spec has a companion `.md` with a plain-English
   graph (`graph.talkBody`), never stored again.
 - **Private user data is SEA-encrypted** — `WebUserService.putPrivateUserData` writes `blockedUserIds`, `knownPeople`, `talkFilters` under the Gun user keypair. The server cannot read these; server-side user ops use Gun public paths only.
 - **Other people's keys have one memory**, `src/core/peer-key-book.ts` (page: `gunService.peerKeys`; phone node: `peerKeys`). Never keep a peer's `pub`/`epub` in a map of your own, and never let a key that came along with a message replace a known one (spec §19.13.2).
+- **A look into a mailbox is signed** (`src/shared/mailbox-look.ts`); tests see what waits on the hub through `tests/e2e/helpers/hub-mailbox.ts`, never with a plain `GET /api/mailbox/:id`.
 - **`ContactsViewDeps`** must include every function deps object passed to contacts-view rendering; there are three call sites in `ui-manager.ts` (~lines 873, 890, 908).

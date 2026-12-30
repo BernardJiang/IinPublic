@@ -5,7 +5,7 @@
  * Senders may attach a per-envelope `ttlMs` (WebMailboxClient.postEnvelope → POST
  * /api/mailbox/:recipientId body `ttlMs`), clamped to [1, MAILBOX_MAX_TTL_MS]. The store
  * prunes expired envelopes lazily on every access: `MailboxStore.list()` (backing
- * GET /api/mailbox/:recipientId, which the client's drain loop calls) runs
+ * GET /api/mailbox/:recipientId, which the client's drain loop calls, signed) runs
  * `pruneExpired()` first and therefore never returns — and physically drops — any
  * envelope whose `expiresAt` is in the past.
  *
@@ -28,6 +28,7 @@
  *
  * See companion 36-offline-beyond-mailbox-ttl.md.
  */
+import { hubMailbox } from '../../helpers/hub-mailbox';
 import { chromium, Browser, BrowserContext, Page } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
@@ -139,19 +140,10 @@ test.describe('Mailbox: an envelope announced while the recipient is offline pas
     // ── 3. Let the 1ms TTL lapse, then assert the server pruned the expired one ─
     await pageA.waitForTimeout(50);
 
-    const listAfterExpiry = await pageA.evaluate(
-      async ({ base, recipientId }) => {
-        const r = await fetch(`${base}/api/mailbox/${encodeURIComponent(recipientId)}`, { cache: 'no-store' });
-        return r.ok ? await r.json() : null;
-      },
-      { base: apiBase, recipientId: userIdB },
-    );
-
-    expect(listAfterExpiry, 'mailbox list response').not.toBeNull();
-    const listedIds: string[] = (listAfterExpiry.envelopes ?? []).map((e: any) => e.id);
+    const listedIds = (await hubMailbox(apiBase, userIdB)).map((e) => e.id);
     expect(listedIds, 'expired envelope is pruned (not listed / not redelivered)').not.toContain(postResult.expiredId);
     expect(listedIds, 'fresh control envelope is still present').toContain(postResult.freshId);
-    expect(listAfterExpiry.count, 'exactly one (fresh) envelope remains').toBe(1);
+    expect(listedIds, 'exactly one (fresh) envelope remains').toHaveLength(1);
 
     // ── 4. B reconnects with the SAME identity ────────────────────────────────
     contextBReconnect = contextB;
@@ -215,14 +207,7 @@ test.describe('Mailbox: an envelope announced while the recipient is offline pas
     // ── 6. Mailbox is empty after drain (fresh drained, expired pruned) ────────
     await expect
       .poll(
-        async () =>
-          pageBReconnect!.evaluate(
-            async ({ base, recipientId }) => {
-              const r = await fetch(`${base}/api/mailbox/${encodeURIComponent(recipientId)}`, { cache: 'no-store' });
-              return r.ok ? (await r.json() as { count: number }).count : -1;
-            },
-            { base: apiBase, recipientId: userIdB },
-          ),
+        async () => (await hubMailbox(apiBase, userIdB)).length,
         { timeout: 20_000, intervals: [500, 1000], message: 'mailbox should be empty after drain + prune' },
       )
       .toBe(0);

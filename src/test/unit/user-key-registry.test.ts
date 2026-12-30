@@ -31,6 +31,29 @@ describe('the hub holds on to the keys of a user ID', () => {
     }
   });
 
+  it('remembers whose app signs its looks into the mailbox, and tells once of refused keys', () => {
+    const onRefused = jest.fn();
+    const registry = new UserKeyRegistry({ dir, onRefused });
+    registry.nowSigns(BOB); // no keys known: nothing to hold on to
+    expect(registry.mustSign(BOB)).toBe(false);
+    registry.accepts(BOB, bob);
+    registry.nowSigns(BOB);
+    registry.nowSigns(BOB);
+    expect(new UserKeyRegistry({ dir }).mustSign(BOB)).toBe(true);
+    expect(registry.mustSign(userIdForKeys(bob))).toBe(true);
+    registry.accepts(BOB, other);
+    registry.accepts(BOB, other, 'graph');
+    expect(onRefused.mock.calls).toEqual([[BOB]]);
+  });
+
+  it('TechSupport\'s mailbox too, though its keys are not in the list', () => {
+    const registry = new UserKeyRegistry({ dir, checkTechSupport: true });
+    expect(registry.accepts(TECHSUPPORT_ROOT_USER_ID, { pub: TECHSUPPORT_PUB, epub: 'e' })).toBe(true);
+    expect(registry.mustSign(TECHSUPPORT_ROOT_USER_ID)).toBe(false);
+    registry.nowSigns(TECHSUPPORT_ROOT_USER_ID);
+    expect(new UserKeyRegistry({ dir, checkTechSupport: true }).mustSign(TECHSUPPORT_ROOT_USER_ID)).toBe(true);
+  });
+
   it('a list cut short by a power loss still loads, and goes on', () => {
     new UserKeyRegistry({ dir }).accepts(BOB, bob);
     fs.appendFileSync(path.join(dir, 'user-keys.jsonl'), '\n{"id":"half","pub":"x');
@@ -117,6 +140,10 @@ describe('records that arrive through the shared graph', () => {
     }, { id: 'peer', wire: { send: () => undefined } });
     const read = () => new Promise<any>((resolve) => gun.get(soul).once((value: unknown) => resolve(value), { wait: 50 }));
     const now = Date.now();
+    // Nobody becomes the first over the graph, where anybody can write.
+    hear({ stageName: 'Bob', ...other }, now - 30, 'm0');
+    expect(await read()).toEqual(expect.not.objectContaining({ pub: expect.anything() }));
+    registry.accepts(BOB, bob);
     hear({ stageName: 'Bob', ...bob }, now - 20, 'm1');
     expect(await read()).toMatchObject({ stageName: 'Bob', ...bob });
     hear({ stageName: 'Bobby', ...other }, now - 10, 'm2');

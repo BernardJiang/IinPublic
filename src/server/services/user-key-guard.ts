@@ -16,8 +16,7 @@ export function withoutForeignKeys(msg: any, registry: Pick<UserKeyRegistry, 'ac
   for (const [soul, node] of Object.entries<any>(msg.put)) {
     const id = USER_RECORD.exec(soul)?.[1];
     if (!id || !node || typeof node !== 'object' || (!('pub' in node) && !('epub' in node))) continue;
-    // A full pair may be the first of this ID; one key alone never is, and passes only next to a known one.
-    if (registry.accepts(id, { pub: node.pub, epub: node.epub })) continue;
+    if (registry.accepts(id, { pub: node.pub, epub: node.epub }, 'graph')) continue;
     const { pub: _pub, epub: _epub, ...rest } = node;
     changed = true;
     if (Object.keys(rest).every((key) => key === '_')) { delete put[soul]; continue; }

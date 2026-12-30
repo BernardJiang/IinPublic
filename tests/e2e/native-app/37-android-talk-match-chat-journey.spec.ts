@@ -97,9 +97,9 @@ test.describe.serial('Two real phones: talk → answer → match → P2P chat an
     await testInfo.attach('journey-timings.json', { body: Buffer.from(JSON.stringify(timings, null, 2)), contentType: 'application/json' });
   });
 
-  test('a DM reaches the force-stopped receiver once after its node restarts', async ({ request }) => {
+  test('a DM reaches the force-stopped receiver once after its node restarts', async () => {
     test.setTimeout(300_000);
-    users[0] = await recoverStoppedReceiverDm(users[0]!, users[1]!, `http://${lanIp()}:${HUB_GUN_PORT}/gun`, request);
+    users[0] = await recoverStoppedReceiverDm(users[0]!, users[1]!, `http://${lanIp()}:${HUB_GUN_PORT}/gun`);
   });
 
   if (REUSE_SIGNED_CHAIN) {

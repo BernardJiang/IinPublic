@@ -19,6 +19,7 @@
  *
  * See companion 37-hard-crash-recovery.md.
  */
+import { hubMailbox } from '../../helpers/hub-mailbox';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -258,12 +259,8 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
       return reclaimed && ownerChanged && mailboxPosts.some((id, index) => id && mailboxPosts.indexOf(id) !== index);
     }, { timeout: 60_000, message: 'the accepted mailbox envelope was not retried' }).toBe(true);
     const retriedEnvelopeId = mailboxPosts.find((id, index) => id && mailboxPosts.indexOf(id) !== index)!;
-    const hasRetriedEnvelope = async () => {
-      const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}?proves=1`);
-      if (!response.ok) throw new Error(`mailbox lookup returned ${response.status}`);
-      const body = await response.json() as { envelopes?: Array<{ id?: string }> };
-      return (body.envelopes ?? []).some((envelope) => envelope.id === retriedEnvelopeId);
-    };
+    const hasRetriedEnvelope = async () =>
+      (await hubMailbox(gunBaseURL(), userIdB)).some((envelope) => envelope.id === retriedEnvelopeId);
     await expect.poll(hasRetriedEnvelope, { timeout: 15_000 }).toBe(true);
     // Somebody else who knows B's id tries to delete it: only B (or A) can.
     await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}/${encodeURIComponent(retriedEnvelopeId)}`, { method: 'DELETE' });

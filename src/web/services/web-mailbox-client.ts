@@ -22,6 +22,7 @@
  *   A crash between 2 and 3 causes re-delivery on next drain; handlers must be idempotent.
  */
 
+import { lookIntoMailbox, type MailboxLook } from '../../shared/mailbox-look';
 import { getSEA, type GunPair } from '../sea-gun';
 
 import { mailboxAckLock, mailboxAckLockOf, mailboxAckProof } from '../../shared/mailbox-ack';
@@ -52,7 +53,8 @@ export class WebMailboxClient {
   /** Lock → proof, from opening an envelope until it is deleted. */
   private readonly proofs = new Map<string, string>();
 
-  constructor(private readonly apiBase: string) {}
+  /** `look`: what shows the hub (or this phone's own node) that the mailbox I look into is mine. */
+  constructor(private readonly apiBase: string, private readonly look?: MailboxLook) {}
 
   // ── Encryption helpers ────────────────────────────────────────────────────
 
@@ -143,10 +145,10 @@ export class WebMailboxClient {
    */
   async fetchEnvelopes(recipientId: string): Promise<MailboxEnvelopeRemote[]> {
     try {
-      const res = await boundedFetch(
+      const res = await lookIntoMailbox(this.look, recipientId, (headers) => boundedFetch(
         `${this.apiBase}/api/mailbox/${encodeURIComponent(recipientId)}?proves=1`,
-        { cache: 'no-store' },
-      );
+        { cache: 'no-store', headers },
+      ));
       if (!res.ok) return [];
       const data = (await res.json()) as { envelopes?: MailboxEnvelopeRemote[] };
       return Array.isArray(data.envelopes) ? data.envelopes : [];
@@ -165,9 +167,11 @@ export class WebMailboxClient {
       const proof = lock ? this.proofs.get(lock) : undefined;
       const res = await boundedFetch(
         `${this.apiBase}/api/mailbox/${encodeURIComponent(recipientId)}/${encodeURIComponent(envelopeId)}`,
-        proof
-          ? { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) }
-          : { method: 'DELETE' },
+        {
+          method: 'DELETE',
+          headers: { ...await this.look?.headers(recipientId), ...(proof ? { 'Content-Type': 'application/json' } : {}) },
+          ...(proof ? { body: JSON.stringify({ proof }) } : {}),
+        },
       );
       if (res.ok && lock) this.proofs.delete(lock);
       return res.ok;

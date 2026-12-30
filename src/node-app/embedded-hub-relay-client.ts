@@ -1,3 +1,4 @@
+import { lookIntoMailbox, MAILBOX_LOOK_HEADER, type MailboxLook } from '../shared/mailbox-look';
 import { classifyServerConnectorPath } from '../shared/p2p-runtime';
 import type { User } from '../shared/types';
 import type { MailboxEnvelope } from '../server/services/mailbox-store';
@@ -108,11 +109,12 @@ export interface EmbeddedHubRelayClientLike {
    * real-hardware finding as the two relays above (09-android-techsupport-delegate-answers).
    */
   postMailboxEnvelope(recipientId: string, envelope: { id: string; ciphertext: string; ttlMs?: number }): Promise<void>;
-  listMailboxEnvelopes(recipientId: string): Promise<MailboxEnvelope[]>;
+  /** `signed`: the page's own signature, for a node that has no keys. */
+  listMailboxEnvelopes(recipientId: string, signed?: string): Promise<MailboxEnvelope[]>;
   /** Ack a hub envelope after this embedded node has durably processed it. */
-  deleteMailboxEnvelope?(recipientId: string, envelopeId: string, proof?: string): Promise<void>;
+  deleteMailboxEnvelope?(recipientId: string, envelopeId: string, proof?: string, signed?: string): Promise<void>;
   /** OPEN-44: the hub's mailbox long-poll (ids only). Optional for test doubles. */
-  waitMailbox?(recipientId: string, since: string, timeoutMs: number, signal?: AbortSignal):
+  waitMailbox?(recipientId: string, since: string, timeoutMs: number, signal?: AbortSignal, signed?: string):
     Promise<{ changed: boolean; ids: string[]; latest: string }>;
   /**
    * Generic counterpart to the bespoke relays above, for src/server/routes/graph-relay-routes.ts's
@@ -437,20 +439,37 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     }, MAILBOX_POST_TIMEOUT_MS);
   }
 
-  async listMailboxEnvelopes(recipientId: string): Promise<MailboxEnvelope[]> {
-    const response = await this.request(`/api/mailbox/${encodeURIComponent(recipientId)}?proves=1`);
+  /** Signs this node's looks into its person's mailbox, with the keys it holds for them. */
+  mailboxLook: MailboxLook | undefined;
+
+  private lookFor(signed?: string): MailboxLook {
+    return {
+      headers: async (userId) => {
+        const own = await this.mailboxLook?.headers(userId) ?? {};
+        return Object.keys(own).length || !signed ? own : { [MAILBOX_LOOK_HEADER]: signed };
+      },
+      correct: (hubTime) => this.mailboxLook?.correct?.(hubTime),
+    };
+  }
+
+  async listMailboxEnvelopes(recipientId: string, signed?: string): Promise<MailboxEnvelope[]> {
+    const response = await lookIntoMailbox(this.lookFor(signed), recipientId, (headers) =>
+      this.request(`/api/mailbox/${encodeURIComponent(recipientId)}?proves=1`, { headers }, this.requestTimeoutMs, [401]));
+    if (!response.ok) throw new EmbeddedHubRelayRequestError(response.status, '', 'the hub wants a signature to look into this mailbox');
     const body = (await response.json()) as { envelopes?: unknown[] };
     return Array.isArray(body.envelopes)
       ? (body.envelopes.filter((e): e is MailboxEnvelope => !!e && typeof e === 'object') as MailboxEnvelope[])
       : [];
   }
 
-  async deleteMailboxEnvelope(recipientId: string, envelopeId: string, proof?: string): Promise<void> {
+  async deleteMailboxEnvelope(recipientId: string, envelopeId: string, proof?: string, signed?: string): Promise<void> {
     await this.request(
       `/api/mailbox/${encodeURIComponent(recipientId)}/${encodeURIComponent(envelopeId)}`,
-      proof
-        ? { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) }
-        : { method: 'DELETE' },
+      {
+        method: 'DELETE',
+        headers: { ...await this.lookFor(signed).headers(recipientId), ...(proof ? { 'Content-Type': 'application/json' } : {}) },
+        ...(proof ? { body: JSON.stringify({ proof }) } : {}),
+      },
     );
   }
 
@@ -459,13 +478,14 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     since: string,
     timeoutMs: number,
     signal?: AbortSignal,
+    signed?: string,
   ): Promise<{ changed: boolean; ids: string[]; latest: string }> {
     const params = new URLSearchParams({ since, timeoutMs: String(timeoutMs), proves: '1' });
     // Not `request()`: its short timeout would cut the long-poll; the hub ends it at `timeoutMs`.
-    const response = await fetch(
+    const response = await lookIntoMailbox(this.lookFor(signed), recipientId, (headers) => fetch(
       `${this.baseUrl}/api/mailbox/${encodeURIComponent(recipientId)}/wait?${params.toString()}`,
-      signal ? { signal } : {},
-    );
+      { headers, ...(signal ? { signal } : {}) },
+    ));
     this.onAnswer?.();
     if (!response.ok) throw new EmbeddedHubRelayRequestError(response.status, '', `mailbox wait failed with ${response.status}`);
     const body = (await response.json()) as { changed?: unknown; ids?: unknown; latest?: unknown };
@@ -629,7 +649,8 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     }
   }
 
-  private async request(path: string, init: RequestInit = {}, timeoutMs = this.requestTimeoutMs): Promise<Response> {
+  /** `returned`: statuses that the caller handles itself instead of getting an error. */
+  private async request(path: string, init: RequestInit = {}, timeoutMs = this.requestTimeoutMs, returned: readonly number[] = []): Promise<Response> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -638,7 +659,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
         signal: controller.signal,
       });
       this.onAnswer?.();
-      if (!response.ok) {
+      if (!response.ok && !returned.includes(response.status)) {
         const text = await response.text().catch(() => '');
         throw new EmbeddedHubRelayRequestError(
           response.status,

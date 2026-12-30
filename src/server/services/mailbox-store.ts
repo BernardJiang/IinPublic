@@ -10,14 +10,15 @@
  * Caps (chosen conservatively for a relay-only hub):
  *   DEFAULT_TTL_MS   = 48 h  (covers a weekend of offline time)
  *   MAX_TTL_MS       = 72 h  (hard ceiling; senders cannot request more)
- *   MAX_PER_RECIPIENT = 100  (prevents one offline user accumulating unbounded state)
+ *   MAX_PER_RECIPIENT = 200  (prevents one offline user accumulating unbounded state; half of it for one sender
+ *                             address, mailbox-sender-limits.ts)
  *   MAX_CIPHERTEXT_BYTES = 64 KiB (generous for SEA-encrypted mesh response payloads)
  *   MAX_TOTAL_ENVELOPES = 10_000 (global cap; oldest envelope evicted when exceeded)
  */
 
 export const MAILBOX_DEFAULT_TTL_MS = 48 * 60 * 60 * 1000;   // 48 h
 export const MAILBOX_MAX_TTL_MS     = 72 * 60 * 60 * 1000;   // 72 h
-export const MAILBOX_MAX_PER_RECIPIENT = 100;
+export const MAILBOX_MAX_PER_RECIPIENT = 200;
 export const MAILBOX_MAX_CIPHERTEXT_BYTES = 64 * 1024;        // 64 KiB
 export const MAILBOX_MAX_TOTAL_ENVELOPES = 10_000;
 

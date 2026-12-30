@@ -16,7 +16,7 @@ const host = (): string => {
   throw new Error('Set NATIVE_APP_ANDROID_HOST');
 };
 
-test('a DM reaches a force-stopped Android app once after its node restarts', async ({ request }) => {
+test('a DM reaches a force-stopped Android app once after its node restarts', async () => {
   test.skip(process.env.E2E_REAL_ANDROID_JOURNEYS !== '1' || serials.length < 2, 'Requires two explicitly selected Android phones');
   test.setTimeout(900_000);
   const [serialA, serialB] = serials as [string, string];
@@ -31,7 +31,7 @@ test('a DM reaches a force-stopped Android app once after its node restarts', as
     bob = await launchAndroidUserViaAdb({ hubGunUrl: `${hub}/gun`, deviceSerial: serialB });
     await bootstrapNativeWindow(bob.window, 'Offline Bob', { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
     await talkMatchChatJourney({ id: 'Alice', runtime: 'android-webview', page: alice.window }, { id: 'Bob', runtime: 'android-webview', page: bob.window });
-    alice = await recoverStoppedReceiverDm(alice, bob, `${hub}/gun`, request);
+    alice = await recoverStoppedReceiverDm(alice, bob, `${hub}/gun`);
   } finally {
     await closeAndroidUser(alice);
     await closeAndroidUser(bob);

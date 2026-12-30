@@ -1,3 +1,4 @@
+import { MailboxLookSigner, type LookingPair, type MailboxLook } from '../../shared/mailbox-look';
 import { PeerKeyBook, type PeerKeyEntry } from '../../core/peer-key-book';
 import Gun from 'gun';
 import { installSharingPolicy } from '../../core/sharing-policy';
@@ -966,6 +967,14 @@ export class WebGunService extends EventEmitter {
    * boot: such keys are hints here, so that a received DM does not stay unreadable for want of one.
    */
   readonly peerKeys = storedPeerKeyBook((userId) => this.contactKeys(userId));
+
+  private readonly lookSigner = new MailboxLookSigner(() => this.getStoredPair() as LookingPair | null);
+
+  /** Shows that the mailbox I look into is mine: my signature, or on a phone the secret of its own node, which signs. */
+  mailboxLook(): MailboxLook {
+    const node = this.nativeNode;
+    return node ? { headers: async () => ({ authorization: `Bearer ${node.token}` }) } : this.lookSigner;
+  }
 
   rememberRosterEpub(userId: string, epub: string): void {
     this.peerKeys.learn(userId, { epub }, 'hint');

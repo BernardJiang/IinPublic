@@ -5,6 +5,7 @@
  * shell's per-install secret (`IINPUBLIC_CORE_TOKEN`, or the background agent's on Android, which
  * the shell already passes in); without it the route does not exist (404).
  */
+import type { LookingPair } from '../../shared/mailbox-look';
 import { pauseGunPeers, resumeGunPeers } from '../../node-app/gun-peer-pause';
 import { LOCAL_CARD_PATH } from '../../node-app/nearby-close-people';
 import { NativeRadioLink, type RadioReport } from '../../node-app/native-radio-link';
@@ -125,6 +126,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
   wipe: () => Promise<void>;
   /** With no window, the node's DM host takes waiting DMs (`PeerHostService.receiveMailbox`). */
   receiveMailbox: () => Promise<{ taken: number; left: number } | null>;
+  /** The keys the node holds for this person, for signing in this process only. */
+  keysOf: (userId: string) => LookingPair | null;
   /** The same core, for the WebSocket device channel (device-channel.ts). */
   request: (request: DeviceRequest, asker?: { open(): boolean }) => Promise<unknown>;
   subscribe: (listener: (change: CoreChange) => void) => () => void;
@@ -170,6 +173,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       coreChanges: runtime,
       broadcastOn: process.env.IINPUBLIC_PLATFORM === 'android',
       gun, apiBase: options.peerHostApiBase, dataDir,
+      mailboxLook: { headers: async () => ({ authorization: `Bearer ${token}` }) },
       ...(radio ? { radio } : {}),
       content: content ? {
         read: async (cid) => {
@@ -337,6 +341,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     snapshotReset: () => runtime.snapshotReset(),
     wipe,
     receiveMailbox: async () => wiping ? null : (await peerHost?.receiveMailbox()) ?? null,
+    keysOf: (userId) => wiping ? null : (peerHost?.keysOf(userId) as LookingPair | null | undefined) ?? null,
   };
 
   // A retry while erasure is in progress joins the same operation. Never replay a

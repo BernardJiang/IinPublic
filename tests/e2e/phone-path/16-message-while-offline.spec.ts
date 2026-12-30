@@ -6,6 +6,7 @@
  * conversation with Bob (OPEN-121). After that, the direct link between them must come back: a
  * message each way is acknowledged over WebRTC, not left to the mailbox (OPEN-122 cause 3).
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import * as fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { waitForMessageVisible } from '../helpers/fast-dm-setup';
@@ -95,11 +96,7 @@ test.describe('A message to a phone that is off', () => {
     await phone.stop();
 
     const mailboxUrl = `${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(aliceId)}`;
-    const mailbox = async (): Promise<Array<{ id: string; ciphertext: string }>> => {
-      const response = await request.get(`${mailboxUrl}?proves=1`);
-      expect(response.ok()).toBe(true);
-      return (await response.json()).envelopes ?? [];
-    };
+    const mailbox = () => hubMailbox(phonePathURL('hub'), aliceId);
     const before = new Set((await mailbox()).map((envelope) => envelope.id));
     const mailboxPosts: string[] = [];
     bob.page.on('request', (outbound) => {

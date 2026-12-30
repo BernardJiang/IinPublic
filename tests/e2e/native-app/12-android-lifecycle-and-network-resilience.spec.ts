@@ -40,6 +40,7 @@
  * stage name come back — `launchAndroidUserViaAdb` already force-stops before every launch, so
  * calling it again with `resetAppData` left false is exactly this scenario.
  */
+import { hubMailbox } from '../helpers/hub-mailbox';
 import { chromium, test, expect, type Browser } from '@playwright/test';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
@@ -375,19 +376,18 @@ test.describe('Native app: Android real-hardware lifecycle and network resilienc
         const r = await probeWindow.evaluate(async (id) => {
           const t = performance.now();
           try {
-            const res = await fetch(`/api/mailbox/${encodeURIComponent(id)}`);
+            const w = window as any;
+            const token = w.__IINPUBLIC_LOCAL_NODE_TOKEN__ || w.IinPublicBackground?.localNodeToken?.() || '';
+            const res = await fetch(`/api/mailbox/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` } });
             const body = await res.json();
             // How the node itself reaches the hub right now: fresh TCP, fresh-socket HTTP, and the
             // pooled fetch its hub calls use (shell token, like the page's own core calls).
-            const w = window as any;
-            const token = w.__IINPUBLIC_LOCAL_NODE_TOKEN__ || w.IinPublicBackground?.localNodeToken?.() || '';
             const reach = await fetch('/api/debug/hub-reach', { headers: { authorization: `Bearer ${token}` } })
               .then((r) => (r.ok ? r.json() : r.status)).catch((e) => String(e));
             return { status: res.status, count: body.count, ms: Math.round(performance.now() - t), reach };
           } catch (e) { return { error: String(e), ms: Math.round(performance.now() - t) }; }
         }, androidId).catch((e) => ({ evalError: String(e).slice(0, 80) }));
-        const hubCount = await fetch(`http://127.0.0.1:${HUB_GUN_PORT}/api/mailbox/${encodeURIComponent(androidId)}`)
-          .then((res) => res.json()).then((b: any) => b.count).catch((e) => String(e).slice(0, 60));
+        const hubCount = await hubMailbox(`http://127.0.0.1:${HUB_GUN_PORT}`, androidId).then((all) => all.length, (e) => String(e).slice(0, 60));
         console.log(`[lifecycle][probe] +${Math.round((Date.now() - start) / 1000)}s phone=${JSON.stringify(r)} hub=${hubCount}`);
         await new Promise((resolve) => setTimeout(resolve, 5_000));
       }
