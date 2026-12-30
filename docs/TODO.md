@@ -201,7 +201,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 - [ ] **STORE-1 — New texts and captioned screenshots for Google Play.** 29 visitors in 28 days, 45 % tapped Install: hardly anybody finds the page.
   [Texts and captions](guides/STORE_LISTING_2026-12-30.md) and six new pictures per language are saved as a draft in Play Console. Category
-  Communication and four tags are saved too. Left: the owner looks at the page, then the listing and the category go to review together; and the Data safety answer "Data can't be deleted".
+  Communication and four tags are saved too. All of it goes to review **with the next release on Google Play** (owner, 2026-12-30); [the steps](guides/STORE_LISTING_2026-12-30.md#sending-it-with-the-next-release-on-google-play).
+  Also open: the Data safety answer "Data can't be deleted".
 
 ### Google Play's three recommended actions (owner, 2026-12-29)
 

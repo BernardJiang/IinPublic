@@ -169,7 +169,8 @@ used as the ordinary next-release key.
 
 ### Google Play submission (Android App Bundle)
 
-Upload the signed `.aab` (Android App Bundle) to Play Console. Keep the locally signed APK
+Upload the signed `.aab` (Android App Bundle) to Play Console. **Next upload:** the new store page waits there as a draft
+and goes along; [the steps](STORE_LISTING_2026-12-30.md#sending-it-with-the-next-release-on-google-play). Keep the locally signed APK
 for verification only. Publish the Play-signed universal APK on the website under OPEN-115.
 
 ```bash

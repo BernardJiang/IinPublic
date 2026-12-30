@@ -1,7 +1,7 @@
 # Store listing: "Build your digital you" (draft, 2026-12-30)
 
-**Saved as a draft in Play Console** (2026-12-30, English and Chinese, texts and pictures), **not sent for review**: the owner looks at it
-first. The pictures are in `assets/screenshots/play-store-2026-12-30/`. It replaces the texts in
+**Saved as a draft in Play Console** (2026-12-30, English and Chinese, texts and pictures), **not sent for review**: it goes to
+Google together with the next release on Google Play (owner, 2026-12-30), see "Sending it" at the end. The pictures are in `assets/screenshots/play-store-2026-12-30/`. It replaces the texts in
 [LAUNCH_DRAFTS_2026-12.md](LAUNCH_DRAFTS_2026-12.md) and [PLAY_PRODUCTION_LISTING.md](PLAY_PRODUCTION_LISTING.md).
 
 **The owner's direction (2026-12-30):** the text is about building your digital you. The data is local, and connections are local
@@ -159,3 +159,15 @@ Up to five tags are possible, only those that are obvious to a newcomer.
 ## What else holds people back
 
 - The page says **"Data can't be deleted"** (Data safety), although the app has an erase function.
+
+## Sending it, with the next release on Google Play
+
+The listing draft does **not** go along by itself: only what stands in "Publishing overview" is sent, and today that is the category alone.
+
+1. Update the texts and pictures here and in the draft, if the new version changes what they say or show.
+2. Store listings → Default store listing → "Next": answer the question about pictures made with AI (the owner), and save. Now the listing stands in
+   "Publishing overview" as well.
+3. Upload the `.aab` and save the release.
+4. "Publishing overview" must show the release, the listing in English and Chinese, and the category. Then send all of it at once, on the owner's word.
+
+"Submit 1 change for review" before that day would send the category alone.
