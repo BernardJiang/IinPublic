@@ -2,8 +2,20 @@
 
 Last updated 2026-12-29
 
+<a id="shared-setup-2026-12-29"></a>
+## 2026-12-29 — The phone tests take 33 minutes, not 36 (1.0.513, not released)
+
+- **The owner:** shorter waits yes, a sixth phone no, "share one app set up with several tests."
+- **One set-up for several tests:** a test takes the phones, the people and the chat that the test before it left
+  (`tests/e2e/native-app/helpers/phone-pair.ts`). The hand-over takes under a second where a new set-up takes 25 to 50. After a failure the next test starts from an empty app.
+- **No waiting for the app's own long timers:** the closed-app walk, the two closed phones and the unattended answer ask at once. The real periods are still checked. The closed phones went from 5.1 to 2.5 minutes.
+- **The order** of the jobs is searched for on the plan instead of following one rule.
+- **No test was dropped or made easier:** 76 of 76 steps, zero failures, 32m38s on the same five phones; it was 35m46s. The number of steps fell because four jobs now hold two tests.
+- **Tried and taken back:** starter tags with the resync test. They count what two people have in common, and those people had answered each other's Talks before.
+- **More would need** more phones or shorter tests: the jobs that use radio discovery have to run one after another.
+
 <a id="release-1-0-512"></a>
-## 2026-12-29 — 1.0.512 released to iinpublic.com
+## 2026-12-29 — 1.0.512 released to iinpublic.com and the five test phones
 
 - **Live since 21:41** (commit `f8323dd7`, tag `v1.0.512`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.506: a tap next to an open Pinyin keyboard counts (BUG-44), "Erase my data, keep my ID"
   (FEAT-14, BUG-45), the chat with TechSupport is encrypted like every other and has no copy on the server (UI-45), and a chat is linked directly again after a restart (BUG-46).

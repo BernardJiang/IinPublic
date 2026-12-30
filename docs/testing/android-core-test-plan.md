@@ -279,7 +279,8 @@ A new two-phone test should be quiet unless it is about finding people by radio:
 sets must leave out phones on which a part would skip itself: the FRD lets nobody switch its Wi-Fi, a
 phone with a SIM gets a message over mobile data. The summary names every test that skipped itself.
 
-**Measured 2026-12-29**, the same five phones and steps: 57m49s one after another, 35m46s side by side.
+**Measured 2026-12-29**, the same five phones and steps: 57m49s one after another, 35m46s side by side, 32m38s with
+shared set-ups, no waiting for long timers and the searched order (76 steps: four of the jobs now hold two).
 `npm run test:release` runs the sweep and `test:all` at the same time, as a release does: 38 minutes for both,
 twice. The phones then test a copy of the commit in `$TMPDIR/iinpublic-release-phones`, so commit first.
 
