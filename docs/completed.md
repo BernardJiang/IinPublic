@@ -3,7 +3,7 @@
 Last updated 2026-12-29
 
 <a id="release-test-2026-12-29"></a>
-## 2026-12-29 — The release test takes 38 minutes, not 75
+## 2026-12-29 — The release test takes 37 minutes, not 75
 
 - **The owner:** "optimize speed of release test. 70 minutes are too long." It was 17 minutes of web tests and then 58 minutes of phones.
 - **The phones work side by side** (`scripts/lib/android-job-scheduler.mjs`): two phones for one test, the other three for the next, with measured times and rules for tests that disturb each other (radio, Wi-Fi).
@@ -11,6 +11,7 @@ Last updated 2026-12-29
 - **Web tests and phones at the same time:** `npm run test:release`. The phones get a copy of the commit, so the two halves do not write into each other's build. `npm run release` uses it (owner's yes, 2026-12-29).
   A port that is in use stops it at once, before the phones start.
 - **No test was dropped or made easier.** All phone steps passed in both combined runs. The web half found one failure in each: a lost tap in WebKit that could not be repeated (TEST-12), and BUG-45 below.
+  The third run, on 1.0.509: zero failures, web tests 17 minutes, 80 of 80 phone steps 36 minutes, 37 minutes in all.
 
 <a id="bug-45-2026-12-29"></a>
 ## 2026-12-29 — BUG-45: the others sent the erased chats back (1.0.509, FEAT-14 was not released)
@@ -22,7 +23,7 @@ Last updated 2026-12-29
   and my app names the marks, so the other app does not send those messages again. A message I never had has no mark, and still arrives.
 - **Phones too:** the window and the phone's node receive messages with the same code. When the storage does not answer, the message waits and is not taken for a new one.
 - **Checked:** both journeys (`stage2/105`, `phone-path/47`) now look at the chat again once the direct link is up and after a restart. Unit tests in `erased-messages.test.ts`.
-- **Not changed:** the chat with TechSupport is kept by the server (spec §19.7), so it is there again after an erase that keeps the ID (tried in a browser). Open question for the owner, UI-45 in the TODO list.
+- **Not changed:** the chat with TechSupport is kept by the server (spec §19.7), so it is there again after an erase that keeps the ID (tried in a browser). UI-45 in the TODO list.
 
 <a id="bug-44-2026-12-29"></a>
 ## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508, not released)

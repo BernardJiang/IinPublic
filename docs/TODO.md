@@ -148,8 +148,10 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
-- [ ] **UI-45 — The TechSupport chat after "Erase my data, keep my ID" (owner to decide).** The server keeps this chat (spec §19.7), so it is there
-  again after the erase, unlike every other chat. Either say so in the erase window, or delete it on the server at the same time.
+- [ ] **UI-45 — The chat with TechSupport works like every other chat.** The owner's rule (2026-12-29): a person deletes their own data, and not what
+  is on the other's device. This one chat is also kept by our server (spec §19.7), so it is there again after "Erase my data, keep my ID".
+  Proposed: send it like an ordinary chat, encrypted for the other side, waiting in the mailbox while that side is away, with no copy on the server.
+  Waits for the owner's go.
 - [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
   (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
 
