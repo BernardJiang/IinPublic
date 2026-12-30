@@ -746,7 +746,7 @@ Rules that follow from it:
 - **REQ-P2P-02:** WebRTC DataChannel MAY accelerate delivery but SHALL NOT be the sole copy of conversation history.
 - **REQ-P2P-03:** `www.iinpublic.com` SHALL NOT durably store peer conversation message bodies outside the TechSupport exception.
 - **REQ-P2P-04:** Server SHALL maintain an ephemeral live-user index (`userId`, `pub`, `lastSeen`, optional encrypted location).
-- **REQ-P2P-05:** TechSupport channel history MAY be stored server-side; all other chats SHALL NOT.
+- **REQ-P2P-05:** No chat history SHALL be stored server-side, TechSupport's included (changed 2026-12-29, UI-45).
 - **REQ-P2P-06:** Stack phases P2P-H–O (§19.9) SHALL NOT require UI/UX changes.
 - **REQ-P2P-07:** Clients SHALL register presence and acknowledge peers before trusting P2P payloads.
 - **REQ-P2P-08:** Match logic SHALL remain in `src/shared/talk-engine.ts` (no duplication in routes).
@@ -1128,18 +1128,18 @@ libp2p and Kademlia DHT are **future evaluation candidates**, not current runtim
 
 ### 7.1 Data Collection Policy
 
-IinPublic is a decentralized application. **No user data is collected, stored, or transmitted to any central server**, with one narrow exception:
+IinPublic is a decentralized application. **No user data is collected, stored, or transmitted to any central server**, except who is present right now:
 
 | Data Type | Collected Centrally? | Where Stored |
 |---|---|---|
 | Profile, answers, talks, peer messages | No (target) | Local Gun DB on user devices; replicated P2P — [§19.6](#196-server-vs-device-data-matrix) |
 | GPS / location | No | Blurred, stored in user's own Gun node |
 | Session analytics, telemetry | No | — |
-| Tech support interactions | Yes (minimal) | Server-side store for TechSupport channel only — [§19.7](#197-techsupport-server-exception) |
+| Chat with TechSupport | No (since 1.0.510) | On the user's and TechSupport's own devices — [§19.7](#197-techsupport-server-exception) |
 | Live user presence (userId, lastSeen) | Yes (ephemeral) | In-memory on `www.iinpublic.com`; no disk persistence |
 | Peer DM / talk / profile bodies | No | Local Gun DB on each client device |
 
-Tech support data is limited to the content the user voluntarily sends through the in-app support flow. It is never cross-referenced with user identity nodes in the Gun graph.
+We read what a user writes to TechSupport, because we are the other side of that chat. A question and its answer become public only when the person who answers publishes them, after taking personal details out.
 
 **Peer-to-peer direct conversations are not persisted.** When two users chat one-on-one (outside of a talk/survey), no message data is written to the Gun graph's shared nodes. The conversation exists only in the two peers' local memory for the duration of the session. Only talk Q&A pairs answered by a user are saved as that user's attributes and reused by the chatbot later.
 
@@ -3052,7 +3052,7 @@ When two or more users access `www.iinpublic.com`, they **exchange identity and 
 | Static web app (HTML/JS/CSS) | CDN/cache only | Load client; does not store user data |
 | Live user index | In-memory; TTL ~45s | `userId`, `pub`, `epub`, `lastSeen`, optional encrypted location blob |
 | WebRTC signaling | In-memory; TTL ~120s | SDP offers/answers, ICE candidates (`/api/p2p/signaling/*`) |
-| TechSupport channel | Durable (server) | Only server-held chat history — [§19.7](#197-techsupport-server-exception) |
+| TechSupport channel | Local Gun on both devices | Letters wait encrypted in the mailbox — [§19.7](#197-techsupport-server-exception) |
 | Optional encrypted relay | In-memory; short TTL | NAT/fallback envelopes only; clients must persist to local Gun |
 
 **What the production server must NOT store:**
@@ -3143,7 +3143,7 @@ The website does **not** ship a pre-filled Gun database download. Users build lo
 |---|---|---|
 | Live user IDs + `lastSeen` | Yes (ephemeral) | Neighbor cache (optional, local-only) |
 | WebRTC signaling envelopes | Yes (ephemeral) | No |
-| TechSupport messages | Yes (durable) | Replica on device for UX |
+| TechSupport messages | No (encrypted letters wait in the mailbox) | Yes, on both sides |
 | Peer DM bodies | **No** | Yes (authoritative) |
 | Talk definitions (author outbox) | **No** | Yes (author device; receivers pull via offer) |
 | Talk **responses** (pair-private) | **No** | Yes (**pair** subgraph only — [§19.14](#1914-data-ownership-and-visibility-zones)) |
@@ -3161,19 +3161,21 @@ The website does **not** ship a pre-filled Gun database download. Users build lo
 
 #### 19.7.0 Message-Storage Transport Exception (original)
 
-`TechSupport` (`iinpublic-root-techsupport`, see `src/shared/techsupport.ts`) is the **only** peer conversation whose message history may be stored durably on `www.iinpublic.com`.
+**Withdrawn on 2026-12-29 (1.0.510, UI-45).** Until then this chat was the only one whose history was stored on `www.iinpublic.com`. It is now an ordinary chat between two devices:
 
-- **Rationale:** Support staff and cold-start users need a reliable channel before P2P mesh is warm.
-- **Implementation:** Stack branches `ConversationTransport` by peer id — TechSupport uses server-backed storage (star-gun or dedicated `/api/support/messages` + SQLite); all other peers use P2P-H write-through local Gun.
-- **Privacy:** Support messages are still SEA-encrypted in transit; server store policy must be documented in the privacy notice.
+- **Storage:** each side keeps its own copy in its private store (`TechSupportConversationTransport`). An erase deletes one's own copy and not the other's.
+- **Transport:** letters of the kind `support-mail-v1` (`src/shared/support-mail.ts`) in the encrypted mailbox, signed by their writer. TechSupport's mailbox is durable; a user's keeps a letter for 48 hours at most
+  in memory, so a letter to a user is repeated until their app confirms it (`src/web/services/support-mail-service.ts`; first after 10 minutes, then less often, up to every 6 hours, for 30 days).
+- **Trust:** a user's app shows only what TechSupport's key or a helper with a grant in force has signed. TechSupport's app holds on to the first key a user wrote with.
+- **Privacy:** the server sees that encrypted mail waits for somebody, not the text, nor who asked what (`techsupport-inbox` stays on the devices that answer). The privacy notice says that we read what is written to
+  TechSupport, as its other side.
 
 #### 19.7.1 Built-in Identity, Presence, Q&A, and Unblockability Contract (K1–K6, merged 2026-07-29)
 
 > Merged in full from `docs/design/techsupport-bootstrap-contract.md` (2026-07-29 consolidation).
 > This is the current, amended contract — it **revises** 19.7.0's framing above: TechSupport's
-> *identity and presence* are built into the client (not server-authored/stored), while the
-> message-storage transport described in 19.7.0 remains true for the user-visible support thread
-> (decision K5-A). Read both together: 19.7.0 = transport; 19.7.1 = identity, presence, Q&A,
+> *identity and presence* are built into the client (not server-authored/stored).
+> Read both together: 19.7.0 = transport; 19.7.1 = identity, presence, Q&A,
 > and unblockability invariants layered on top of it.
 
 #### TechSupport Bootstrap Contract
@@ -3233,7 +3235,7 @@ TechSupport is a bootstrap/system presence, not an interchangeable ordinary user
   `{name}` placeholder happens only **after** signature verification. This satisfies invariant 4
   (every message attributed to TechSupport is signed by the TechSupport key and verified by the
   receiving client) — the browser no longer fabricates an unsigned message in TechSupport's name.
-- Support-channel messages are durable through the support transport. Ordinary user-to-user messages remain separate from support channels.
+- Support-channel messages are durable on both devices, and repeated until they have arrived (19.7.0). Ordinary user-to-user messages remain separate from support channels.
 - **Room headcounts never include TechSupport.** Its online/away support status is a Contact signal,
   not room presence. User-facing Contact lists label it as built-in support, not a normal peer.
 - **TechSupport never receives or answers talks (K5).** It is not a valid talk recipient and never
@@ -3443,7 +3445,7 @@ Phases **P2P-H** through **P2P-O** implement §19.2–§19.7 under the existing 
 - **REQ-P2P-02:** WebRTC DataChannel MAY accelerate delivery but SHALL NOT be the sole copy of conversation history.
 - **REQ-P2P-03:** `www.iinpublic.com` SHALL NOT durably store peer conversation message bodies outside the TechSupport exception.
 - **REQ-P2P-04:** Server SHALL maintain an ephemeral live-user index (`userId`, `pub`, `lastSeen`, optional encrypted location).
-- **REQ-P2P-05:** TechSupport channel history MAY be stored server-side; all other chats SHALL NOT.
+- **REQ-P2P-05:** No chat history SHALL be stored server-side, TechSupport's included (changed 2026-12-29, UI-45).
 - **REQ-P2P-06:** Phases P2P-H–O SHALL NOT require UI/UX changes (existing screens and transport diagnostics suffice).
 - **REQ-P2P-07:** Clients SHALL register presence and acknowledge peers via server-mediated or signed direct handshake before trusting P2P payloads.
 - **REQ-P2P-08:** Match logic SHALL remain in `src/shared/talk-engine.ts` (no duplication in routes).

@@ -64,7 +64,6 @@ import {
 } from '../../shared/p2p-presence';
 import type { ActiveRoomScope } from '../../shared/active-exchange-room';
 import { CONFIG } from '../../shared/config';
-import { TechSupportMessageStore, type TechSupportStoredMessage } from '../services/techsupport-message-store';
 import type { TechSupportDurableStore } from '../services/techsupport-durable-store';
 import { BoundedNonceCache, P2PAbuseDefenseContext, SIGNED_FRAME_NONCE_LIFETIME_MS } from '../../shared/p2p-abuse-defense';
 import {
@@ -177,9 +176,7 @@ type RegisterSystemRoutesDeps = {
   };
   /** A member's card for a Place reached the v3 hub: keep the Place live (§4.2). */
   onPlaceActive?: (placeId: string) => void;
-  /** Durable, radisk-backed store for the support message thread — see
-   * techsupport-durable-store.ts's doc comment. Falls back to the plain in-memory
-   * TechSupportMessageStore when omitted (test callers that don't need real persistence). */
+  /** Durable, radisk-backed store of what TechSupport signs — see techsupport-durable-store.ts. */
   techSupportStore?: TechSupportDurableStore;
   /** OPEN-27 test seam; production always uses signature verification rooted in compiled anchors. */
   verifyTechSupportDelegateGrant?: (value: unknown) => Promise<TechSupportDelegateGrant | null>;
@@ -281,14 +278,6 @@ export function registerSystemRoutes(
         : {}),
     },
   );
-  // Real production wiring always injects a durable techSupportStore (index.ts); this fallback
-  // only exists so test callers that don't care about real persistence don't have to provide one.
-  const fallbackMessages = techSupportStore ? null : new TechSupportMessageStore();
-  const appendSupportMessage = (message: TechSupportStoredMessage): Promise<void> | void =>
-    techSupportStore ? techSupportStore.appendMessage(message) : fallbackMessages!.append(message);
-  const listSupportMessages = (conversationId: string): Promise<TechSupportStoredMessage[]> | TechSupportStoredMessage[] =>
-    techSupportStore ? techSupportStore.listMessages(conversationId) : fallbackMessages!.list(conversationId);
-
   // Delegate grants and the recovery anchor need the SAME durable escape hatch messages/mailbox
   // already use (see techsupport-durable-store.ts's class doc): the main gunService's graph is
   // permanently radisk:false, which silently drops the multi-level chained writes these routes
@@ -516,72 +505,12 @@ export function registerSystemRoutes(
     res.json({ acknowledgements: inbox });
   });
 
-  app.get('/api/support/messages/:conversationId', async (req, res) => {
-    const conversationId = String(req.params.conversationId || '');
-    let messages = await listSupportMessages(conversationId);
-    if (hubRelayClient) {
-      try {
-        const remoteMessages = await hubRelayClient.listSupportMessages(conversationId);
-        const byId = new Map<string, TechSupportStoredMessage>();
-        for (const message of [...messages, ...remoteMessages]) {
-          if (!message.id) continue;
-          byId.set(message.id, message);
-        }
-        messages = Array.from(byId.values()).sort(
-          (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
-        );
-      } catch {
-        // Embedded nodes remain usable offline; local support messages still return.
-      }
-    }
-    res.json({ conversationId, messages });
+  // Apps before 1.0.510 still ask here. Their question reaches TechSupport as an encrypted letter as well, so
+  // they may go on; nothing is kept and nothing is handed out (UI-45). Goes when those apps are refused.
+  app.get('/api/support/messages/:conversationId', (req, res) => {
+    res.json({ conversationId: String(req.params.conversationId || ''), messages: [] });
   });
-
-  app.post('/api/support/messages/:conversationId', async (req, res) => {
-    try {
-      const conversationId = String(req.params.conversationId || '');
-      if (!conversationId.startsWith('conv_support_')) {
-        res.status(400).json({ error: 'Not a TechSupport conversation id' });
-        return;
-      }
-      const body = req.body || {};
-      const message = {
-        id: String(body.id || `support_${Date.now()}`),
-        conversationId,
-        senderId: String(body.senderId || ''),
-        text: String(body.text || ''),
-        timestamp: String(body.timestamp || new Date().toISOString()),
-        channel: String(body.channel || 'public'),
-        ...(body.isFromChatbot ? { isFromChatbot: true } : {}),
-      };
-      if (!message.senderId || !message.text) {
-        res.status(400).json({ error: 'senderId and text are required' });
-        return;
-      }
-      await appendSupportMessage(message);
-      if (hubRelayClient) {
-        await hubOutbox?.offer(`support/${conversationId}/${message.id}`, 'postSupportMessage', conversationId, message);
-      }
-      if (gunService) {
-        void gunService.putPath(
-          ['conversations', conversationId, 'messages', message.id],
-          {
-            id: message.id,
-            senderId: message.senderId,
-            text: message.text,
-            timestamp: message.timestamp,
-            channel: message.channel,
-            transport: 'star-gun',
-            supportMessage: true,
-          },
-          { supportChannel: true },
-        );
-      }
-      res.json({ stored: true, message });
-    } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
-    }
-  });
+  app.post('/api/support/messages/:conversationId', (_req, res) => { res.json({ stored: false }); });
 
   // docs/TODO.md K7 follow-on — found via a real-hardware test (09-android-techsupport-
   // delegate-answers): an embedded node dials the hub "for discovery only" (embedded-node.ts's

@@ -14,6 +14,7 @@ describe('mailbox envelopes', () => {
       ingestConversationMessage: jest.fn(async () => undefined),
       ingestAttachmentShare: jest.fn(async () => undefined),
       ingestSupportQuestion: jest.fn(async () => true),
+      ingestSupportMail: jest.fn(async () => true),
       ingestBlockSignal: jest.fn(async () => undefined),
       ...overrides,
     };
@@ -24,6 +25,7 @@ describe('mailbox envelopes', () => {
     expect(classifyMailboxPayload({ kind: 'conversation-message-v1' })).toBe('conversation-message');
     expect(classifyMailboxPayload({ kind: 'ipfs-conversation-share-v1' })).toBe('attachment-share');
     expect(classifyMailboxPayload({ kind: 'support-question-v1' })).toBe('support-question');
+    expect(classifyMailboxPayload({ kind: 'support-mail-v1' })).toBe('support-mail');
     expect(classifyMailboxPayload({ kind: BLOCK_SIGNAL_PAYLOAD_KIND })).toBe('block-signal');
     expect(classifyMailboxPayload({ talkData: {} })).toBe('talk-body');
     expect(classifyMailboxPayload({ retractedAt: 5 })).toBe('talk-retraction');
@@ -50,10 +52,13 @@ describe('mailbox envelopes', () => {
     expect(ports[handlerName]).toHaveBeenCalledWith(payload);
   });
 
-  it('retains a support question until the host confirms durable ingestion', async () => {
-    const rejectedPorts = handlers({ ingestSupportQuestion: jest.fn(async () => false) });
-    const acceptedPorts = handlers({ ingestSupportQuestion: jest.fn(async () => true) });
-    const payload = { kind: 'support-question-v1', questionKey: 'q1' };
+  it.each([
+    ['support-question-v1', 'ingestSupportQuestion'],
+    ['support-mail-v1', 'ingestSupportMail'],
+  ] as const)('retains a %s until the host confirms that it has it', async (kind, handlerName) => {
+    const rejectedPorts = handlers({ [handlerName]: jest.fn(async () => false) });
+    const acceptedPorts = handlers({ [handlerName]: jest.fn(async () => true) });
+    const payload = { kind };
 
     await expect(dispatchMailboxPayload(payload, rejectedPorts)).resolves.toBe('retain');
     await expect(dispatchMailboxPayload(payload, acceptedPorts)).resolves.toBe('acknowledge');

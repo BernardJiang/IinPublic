@@ -155,3 +155,6 @@ export function supportAutoAnswerMessageId(userMessageId: string): string {
 export function supportHumanAnswerMessageId(questionKey: string): string {
   return `support_answer_${questionKey}`;
 }
+
+/** The question that a message answers, if it was written from the list of open questions. */
+export const answeredQuestionKey = (messageId: string): string => /^support_answer_(.+)$/.exec(messageId)?.[1] ?? '';

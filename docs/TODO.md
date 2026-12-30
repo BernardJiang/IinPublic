@@ -18,11 +18,11 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 | Where | Status |
 |---|---|
-| Google Play, Production | **1.0.395 live since 2026-12-23** in 12 countries. **1.0.490 refused 2026-12-28**: the Data safety form did not name the precise location. **1.0.506 submitted 2026-12-29, 13:52** in its place, with the 3 km default, location with the app closed and [new answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form); it goes live by itself once Google approves it (usually within 7 days) |
-| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted. With 1.0.506 in review: a line about the closed app, the violet and yellow icon and banner. The screenshots still show the old colors |
+| Google Play, Production | **1.0.506 live since 2026-12-29** in 12 countries (submitted 13:52, published the same afternoon). Before it: 1.0.395, and 1.0.490 refused 2026-12-28 because the Data safety form did not name the precise location |
+| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted. Since 1.0.506: a line about the closed app, the violet and yellow icon and banner. The screenshots still show the old colors |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
-| iinpublic.com and the five test phones | **1.0.506 since 2026-12-29, 13:11** (tag `v1.0.506`; [record](completed.md#release-1-0-506)). Android download: "Coming soon" until Google Play has this version live, then our own-key file of it (OPEN-115). Until then people with 1.0.395 from Google Play and people here do not meet ([version rule](completed.md#old-versions-2026-12-29)) |
-| `dev.claude`, not released | **1.0.509**: "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)). `main` and `dev` have 1.0.506 |
+| iinpublic.com and the five test phones | **1.0.506 since 2026-12-29, 13:11** (tag `v1.0.506`; [record](completed.md#release-1-0-506)). Android download: our own-key file of 1.0.506 since 2026-12-29, 19:40 (OPEN-115). People who still have 1.0.395 from Google Play and people here do not meet until they update ([version rule](completed.md#old-versions-2026-12-29)) |
+| `dev.claude`, not released | **1.0.510**: the chat with TechSupport is encrypted like every other, with no copy on the server ([UI-45](completed.md#support-chat-2026-12-29)); "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)). `main` and `dev` have 1.0.506 |
 | New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
 | Release gate for 1.0.506 | Passed 2026-12-29 with zero failures: `test:all`, the five-phone sweep (76 of 76 steps, 57m49s) and the check on two phones. Third run on this code: the first two stopped on faults in tests. A change to the app needs a new run before a release |
 
@@ -148,10 +148,7 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
-- [ ] **UI-45 — The chat with TechSupport works like every other chat.** The owner's rule (2026-12-29): a person deletes their own data, and not what
-  is on the other's device. This one chat is also kept by our server (spec §19.7), so it is there again after "Erase my data, keep my ID".
-  Proposed: send it like an ordinary chat, encrypted for the other side, waiting in the mailbox while that side is away, with no copy on the server.
-  Waits for the owner's go.
+UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
 - [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
   (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
 
@@ -205,11 +202,25 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **CLEAN-2 — What is left of the old logic, each for a reason** ([CLEAN-1 is done](completed.md#clean-1-2026-12-28)).
   - The start still takes in lists that lie in the browser's old storage (`importLegacy` in `exchange-view.ts` and `core-collection-view.ts`, `core-storage.ts`).
     The app writes nothing there any more, but about 50 tests put their data in that way. First give the tests another way in, then remove it.
-  - `--own-key` of the website's Android file: needed once more for the next version on Google Play, then it can go.
+  - `--own-key` of the website's Android file: used for 1.0.506 (2026-12-29). It can go once the website offers Google Play's own file (OPEN-115).
+  - `GET` and `POST /api/support/messages/:id` answer apps before 1.0.510 with an empty list and keep nothing. They go when those apps are refused (`MIN_PEER_APP_VERSION`).
   - Emptying the old rows with exact positions when somebody enters or leaves a Place (`web-chatroom-service.ts`): stays as long as such rows can still be on the live
     hub. Clearing the hub needs the owner's word.
   - Account records from before 1.0.497 at the live hub still have a square of about 1 km. Each is replaced when that person starts the new version; those who never do keep it (owner's word needed).
   - The hub still listens to `update_location` over the socket; no app sends it any more.
+
+### Google Play's three recommended actions (owner, 2026-12-29)
+
+Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.
+
+- [ ] **PLAY-1 — "Edge-to-edge may not display for all users".** From Android 15 on, an app draws under the status bar and the navigation bar. `MainActivity` already keeps the page
+  out of them and of the camera cutout. Left: look at every kind of page on Android 15 or later (the M10 has 16), upright, sideways and with the keyboard open; then
+  decide on `enableEdgeToEdge()`, which makes older phones look the same. Belongs with UI-44.
+- [ ] **PLAY-2 — "Your app uses deprecated APIs or parameters for edge-to-edge".** `setStatusBarColor` and `setNavigationBarColor`, both called only by the date picker of Google's
+  Material library. Our code uses nothing of that library (the theme is AppCompat's), so first try the app without `com.google.android.material:material`; the file gets smaller too.
+- [ ] **PLAY-3 — "Improve your app's memory and performance with R8 optimization".** Google asks for the Android Gradle plugin 9.0 or higher; we have 8.7.3, with Gradle 8.9 and Kotlin
+  1.9.22, which have to go up with it. R8 is already on for releases. After the change: the five-phone sweep on a build shrunk with the release rules (`IINPUBLIC_MINIFY_DEBUG=1`),
+  the 16 KB check, and the size and memory of the app before and after.
 
 ### New — not now (waits until the owner starts it)
 

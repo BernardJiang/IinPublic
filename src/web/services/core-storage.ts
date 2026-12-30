@@ -52,6 +52,13 @@ export const appStorage = {
   },
 };
 
+/** Every item whose name starts with `prefix`; null while the core has not loaded app data. */
+export function appStorageItems(prefix: string): Record<string, string> | null {
+  if (!appDataView.hasSnapshot()) return null;
+  return Object.fromEntries(Object.entries(appDataView.all())
+    .filter((entry): entry is [string, string] => entry[0].startsWith(prefix) && typeof entry[1] === 'string'));
+}
+
 /** For code that takes a `Storage` (device sync's custody and outbox stores). */
 export const appStorageAsStorage = appStorage as unknown as Storage;
 

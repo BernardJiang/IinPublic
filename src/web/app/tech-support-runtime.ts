@@ -28,7 +28,7 @@ export interface TechSupportRuntimePorts {
   locale(user: User): GreetingLocale;
   persistConversation(input: { conversationId: string; ordinaryUserId: string; createdAt: string }): void;
   addConversation(record: ConversationRecord): void;
-  upsertGreeting(conversationId: string, message: GreetingMessage, ordinaryUserId: string): Promise<unknown>;
+  upsertGreeting(conversationId: string, message: GreetingMessage): Promise<unknown>;
   conversationPreview(conversationId: string): string | undefined;
   updatePreview(conversationId: string, text: string, timestamp: string): void;
   notificationsMuted(): boolean;
@@ -96,7 +96,7 @@ export class TechSupportRuntime {
       greetingLocale: verified.locale,
       greetingSignature: verified.signature,
       greetingAuthorPub: verified.authorPub,
-    }, user.id);
+    });
     const preview = this.ports.conversationPreview(conversationId);
     if (options.notify || !preview || preview === this.greetingRendered) {
       this.ports.updatePreview(conversationId, rendered, this.greetingTimestamp);

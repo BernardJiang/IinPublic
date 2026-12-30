@@ -20,13 +20,16 @@ import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { ensureWindowFitsViewport } from '../../helpers/browser-window';
 import { afterLoad, afterNav, afterSync, headless } from '../../helpers/timing';
-import { webBaseURL } from '../../helpers/ports';
+import { gunBaseURL, webBaseURL } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { bootstrapUser } from '../../helpers/talks-matching-flow';
 import { expectCurrentUserIsTechSupportRoot } from '../../helpers/techsupport-contract';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../../../src/shared/techsupport';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { loadRealTechSupportPair } from '../../helpers/techsupport-real-pair';
+import { waitForAppReady } from '../../helpers/timing';
+import { eraseKeepingId } from '../../journeys/erase-keeping-id-journey';
+import { openSupportChat, readableOnTheHub } from '../../journeys/support-chat-journey';
 
 // Rotated 2026-09-16: the real TechSupport signing key lives only in this machine's own
 // `.env.local` (never committed — see techsupport.ts's TECHSUPPORT_PUB doc comment), loaded at
@@ -80,7 +83,8 @@ test.describe('TechSupport conversation UI: operator answers multiple questions 
     await clearGunForStage2Spec();
   });
 
-  test('user asks several questions; TechSupport opens the inbox conversation in the ordinary DM overlay', async () => {
+  test('user asks several questions; TechSupport opens the inbox conversation in the ordinary DM overlay', async ({ request }) => {
+    test.setTimeout(240_000);
     // Any "server persist failed" / "Not a TechSupport conversation id" console line is exactly
     // the regression this spec exists to catch (the 400 toast from the wrong-id bug) — collected
     // from both sides and asserted empty at the end, on top of the functional message checks.
@@ -178,6 +182,45 @@ test.describe('TechSupport conversation UI: operator answers multiple questions 
     for (const answer of answers) {
       await expect(userPage.locator('#conversation-messages')).toContainText(answer, { timeout: 20_000 });
     }
+
+    // 6. Nobody but the two can read any of it (UI-45), and TechSupport's app stops repeating its answers
+    // once the user's app has said that it has them.
+    const readable = await readableOnTheHub(request, gunBaseURL(), userId);
+    for (const text of [...questions, ...answers]) expect(readable).not.toContain(text);
+    const unconfirmed = () => techSupportPage!.evaluate(() => Object.keys((window as any).__iinpublic_collection('appData'))
+      .filter((name) => name.startsWith('iinpublic_support_outbox_v1:')).length);
+    await expect.poll(unconfirmed, { timeout: 30_000, message: 'answers without a confirmation' }).toBe(0);
+
+    // 7. The user is away while TechSupport answers: the answer waits, and is announced before the chat is opened.
+    const address = userPage.url();
+    await userPage.goto('about:blank');
+    const late = 'One more thing: the new version has the export button.';
+    await techSupportPage.locator('#conversation-message-input').fill(late);
+    await techSupportPage.locator('#send-conversation-message').click();
+    await expect(techSupportPage.locator('#conversation-messages')).toContainText(late);
+    await afterSync();
+    expect(await unconfirmed()).toBe(1);
+    await userPage.goto(address);
+    await waitForAppReady(userPage, 60_000);
+    await expect.poll(() => userPage!.evaluate((id) => (window as any).__iinpublic_collection('myConversations')[id]?.lastMessage, conversationId!), {
+      timeout: 60_000, message: 'the late answer in the list of chats',
+    }).toBe(late);
+    await openSupportChat(userPage);
+    await expect(userPage.locator('#conversation-messages').getByText(late, { exact: true })).toHaveCount(1);
+    await expect.poll(unconfirmed, { timeout: 30_000 }).toBe(0);
+
+    // 8. The user erases their own copy. TechSupport keeps theirs, and the two write on in the same chat.
+    await eraseKeepingId(userPage);
+    await openSupportChat(userPage);
+    const again = `I start again ${Date.now()}?`;
+    await userPage.locator('#conversation-message-input').fill(again);
+    await userPage.locator('#send-conversation-message').click();
+    await expect(techSupportPage.locator('#conversation-messages')).toContainText(again, { timeout: 30_000 });
+    await expect(techSupportPage.locator('#conversation-messages')).toContainText(questions[0]!);
+    await techSupportPage.locator('#conversation-message-input').fill('Welcome back.');
+    await techSupportPage.locator('#send-conversation-message').click();
+    await expect(userPage.locator('#conversation-messages')).toContainText('Welcome back.', { timeout: 30_000 });
+    for (const text of [questions[0]!, answers[0]!, late]) await expect(userPage.locator('#conversation-messages')).not.toContainText(text);
 
     expect(regressionErrors).toEqual([]);
 

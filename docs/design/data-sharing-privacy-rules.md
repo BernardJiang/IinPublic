@@ -96,6 +96,8 @@ Audit updated 2026-10-29:
   authenticated audience binding; the existing encrypted mesh/mailbox response transport is
   separate from this Gun rule. The relay still carries encrypted pair/room data and can forward it
   to other connected clients; ciphertext and opaque path IDs protect its contents.
+- **The chat with TechSupport has no copy on the hub (2026-12-29, 1.0.510).** Its messages go as signed letters through
+  the encrypted mailbox (spec §19.7), and the list of open questions, `techsupport-inbox`, is no longer a shared root.
 - **Compatibility migration remains open.** Existing profiles/rosters/reputation, conversation and
   signaling envelopes, identity links/handoff, and TechSupport records retain their listed old
   roots. This preserves interoperability but does not yet conceal legacy metadata or enforce the

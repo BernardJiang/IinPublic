@@ -31,6 +31,7 @@ function setup(
     ingestConversationMessage: jest.fn(async (_payload: unknown) => undefined),
     ingestAttachmentShare: jest.fn(async (_payload: unknown) => undefined),
     ingestSupportQuestion: jest.fn(async (_payload: unknown) => true),
+    ingestSupportMail: jest.fn(async (_payload: unknown) => true),
     ingestBlockSignal: jest.fn(async (_payload: unknown) => undefined),
   };
   return {

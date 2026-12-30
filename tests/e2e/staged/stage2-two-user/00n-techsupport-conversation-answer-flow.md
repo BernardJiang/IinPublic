@@ -19,7 +19,8 @@ chat *with* TechSupport, not TechSupport's own session replying *to* an ordinary
 through to the generic path and minted an unrelated `conv_pair_...` id on the ordinary WebRTC
 transport instead of reusing the shared `conv_support_...` id on the durable star-gun transport.
 Neither side ever saw the other's messages, and the server's
-`POST /api/support/messages/:conversationId` route 400'd anything sent that way.
+`POST /api/support/messages/:conversationId` route 400'd anything sent that way. (Since 1.0.510 there is no
+server copy of this chat at all.)
 
 This is deliberately **not** the same path `07-support-inbox-answer-flow.spec.ts` and
 `00l-techsupport-faq-cross-user.spec.ts` exercise — both of those answer via the dedicated
@@ -41,7 +42,13 @@ Support Inbox panel (`.support-inbox-item` / `handleAnswerSupportQuestion`), whi
    never the Support Inbox.
 6. **User's already-open thread receives all 3 replies** — proof the replies landed in the
    shared `conv_support_...` conversation on the durable transport, not a disconnected one.
-7. **No regression console errors** (`"...persist failed..."` / `"Not a TechSupport conversation
+7. **Nobody else can read it** (UI-45): nothing the hub hands out contains a question or an answer, and
+   TechSupport's app stops repeating its answers once the user's app has confirmed them.
+8. **The user is away** while TechSupport writes once more: the answer waits, and is in the list of chats
+   before the chat is opened.
+9. **The user erases their data and keeps their ID**: their copy is gone, TechSupport's stays, and the two
+   write on in the same chat.
+10. **No regression console errors** (`"...persist failed..."` / `"Not a TechSupport conversation
    id"`) appeared on either side throughout.
 
 ## Verifications:

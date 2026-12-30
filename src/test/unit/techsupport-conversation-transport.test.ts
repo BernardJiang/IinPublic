@@ -1,96 +1,90 @@
 import { TechSupportConversationTransport } from '../../web/services/techsupport-conversation-transport';
-import { StarGunConversationTransport } from '../../web/services/star-gun-conversation-transport';
+import { StarGunConversationTransport, type ConversationMessageWire } from '../../web/services/star-gun-conversation-transport';
 import type { WebGunService } from '../../web/services/web-gun-service';
 import type { Message } from '../../shared/types';
 
-/**
- * Regression coverage for the "message shows up then disappears" bug: the poll/initial-load
- * paths used to call the merge routine with the server-only snapshot standing in for the Gun
- * snapshot, silently dropping any message that only exists in Gun (never persisted server-side,
- * e.g. because the server POST failed, or a deliberately local-only write like the welcome
- * greeting) on every subsequent tick.
- */
-describe('TechSupportConversationTransport.subscribeToMessages', () => {
-  const mockGunService = {} as unknown as WebGunService;
+const CHAT = 'conv_support_root_alice';
+const saved = (id: string, text: string, timestamp = '2026-01-01T00:00:00.000Z'): Message =>
+  ({ id, senderId: 'alice', text, timestamp: new Date(timestamp), channel: 'public', readBy: [], isFromChatbot: false });
+const wire = (id: string, text: string, timestamp = '2026-01-02T00:00:00.000Z'): ConversationMessageWire =>
+  ({ id, senderId: 'root', text, timestamp, channel: 'public', transport: 'star-gun' });
 
-  const gunOnlyMessage: Message = {
-    id: 'msg_gun_only',
-    senderId: 'alice',
-    text: 'never reached the server',
-    timestamp: new Date('2026-01-01T00:00:00.000Z'),
-    channel: 'public',
-    readBy: [],
-    isFromChatbot: false,
-  };
-
-  let gunCallback: ((msgs: Message[]) => void) | null = null;
-  let subscribeSpy: jest.SpyInstance;
-  let fetchSpy: jest.SpyInstance;
+/** The chat with TechSupport lies on this device only (UI-45): no server is asked for it or told of it. */
+describe('TechSupportConversationTransport', () => {
+  let store: (messages: Message[]) => void;
+  let put: jest.SpyInstance;
+  let request: jest.SpyInstance;
+  const letter = { post: jest.fn(async () => undefined), forget: jest.fn() };
+  const mailbox = { hold: jest.fn((_chat: string, _message: { text: string; timestamp: string }) => letter), resend: jest.fn(async () => 3), stop: jest.fn() };
+  let transport: TechSupportConversationTransport;
 
   beforeEach(() => {
-    jest.useFakeTimers();
-    gunCallback = null;
-    subscribeSpy = jest
-      .spyOn(StarGunConversationTransport.prototype, 'subscribeToMessages')
-      .mockImplementation((_conversationId, callback) => {
-        gunCallback = callback;
-        return () => {};
-      });
-    // The server never has this message (persist failed / never attempted) — every GET
-    // returns empty, exactly like a message that only ever landed in Gun.
-    fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true,
-      json: async () => ({ messages: [] }),
-    } as unknown as Response);
+    jest.clearAllMocks();
+    jest.spyOn(StarGunConversationTransport.prototype, 'subscribeToMessages')
+      .mockImplementation((_chat, callback) => { store = callback; return () => undefined; });
+    put = jest.spyOn(StarGunConversationTransport.prototype, 'putMessageRecord').mockResolvedValue();
+    request = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('no server in this chat'));
+    transport = new TechSupportConversationTransport({ getStoredPair: () => undefined } as unknown as WebGunService);
+    transport.setMailbox(mailbox);
   });
-
   afterEach(() => {
-    subscribeSpy.mockRestore();
-    fetchSpy.mockRestore();
-    jest.useRealTimers();
+    expect(request).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
   });
 
-  it('keeps a Gun-only message across subsequent poll ticks instead of dropping it', async () => {
-    const transport = new TechSupportConversationTransport(mockGunService, 'http://api.test');
-    const received: Message[][] = [];
-    const unsubscribe = transport.subscribeToMessages('conv_support_root_alice', (msgs) => {
-      received.push(msgs);
-    });
+  function open(): string[][] {
+    const seen: string[][] = [];
+    transport.subscribeToMessages(CHAT, (messages) => seen.push(messages.map((one) => one.text)), 'alice');
+    return seen;
+  }
 
-    // Let the initial (server-only) merge-and-notify settle.
-    await jest.runOnlyPendingTimersAsync();
-    expect(gunCallback).not.toBeNull();
+  it('shows a message that arrives while the chat is open, though the store says nothing', async () => {
+    const seen = open();
+    store([saved('1', 'my question')]);
+    await transport.keep(CHAT, wire('2', 'the answer'));
+    expect(seen[seen.length - 1]).toEqual(['my question', 'the answer']);
+    // A late word from the store that does not know it yet takes nothing away.
+    store([saved('1', 'my question')]);
+    expect(seen[seen.length - 1]).toEqual(['my question', 'the answer']);
+  });
 
-    // The live Gun subscription observes the message that only exists locally.
-    gunCallback!([gunOnlyMessage]);
-    await jest.runOnlyPendingTimersAsync();
-    expect(received[received.length - 1]).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'msg_gun_only' })]),
-    );
+  it('shows what it has at once when the chat is opened again', async () => {
+    open();
+    store([saved('1', 'my question')]);
+    expect(open()).toEqual([['my question']]);
+  });
 
-    // A poll tick fires 5s later. The server still doesn't have this message (it never
-    // reached the server) — the message must still be present, not dropped.
-    jest.advanceTimersByTime(5000);
-    await jest.runOnlyPendingTimersAsync();
-    expect(received[received.length - 1]).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'msg_gun_only' })]),
-    );
+  it('replaces the greeting after a new name', async () => {
+    const seen = open();
+    await transport.keep(CHAT, wire('welcome', 'Hello Ann'));
+    await transport.keep(CHAT, wire('welcome', 'Hello Bea'));
+    expect(seen[seen.length - 1]).toEqual(['Hello Bea']);
+  });
 
-    unsubscribe();
+  it('notes my message as still to deliver before it saves it, and then sends it', async () => {
+    const order: string[] = [];
+    mailbox.hold.mockImplementationOnce(() => { order.push('noted'); return letter; });
+    put.mockImplementationOnce(async () => { order.push('saved'); });
+    letter.post.mockImplementationOnce(async () => { order.push('sent'); });
+    const seen = open();
+    await transport.sendMessage(CHAT, 'alice', 'my question', { channel: 'known', otherUserId: 'root' });
+    expect(order).toEqual(['noted', 'saved', 'sent']);
+    expect(mailbox.hold.mock.calls[0]![1].text).toBe('my question');
+    expect(seen[seen.length - 1]).toEqual(['my question']);
+  });
+
+  it('does not send a message it could not save', async () => {
+    put.mockRejectedValueOnce(new Error('disk full'));
+    await expect(transport.sendMessage(CHAT, 'alice', 'my question')).rejects.toThrow('disk full');
+    expect(letter.forget).toHaveBeenCalled();
+    expect(letter.post).not.toHaveBeenCalled();
   });
 
   it('times my message after the one it answers, whose sender\'s clock runs ahead (BUG-9)', async () => {
-    const transport = new TechSupportConversationTransport(mockGunService, 'http://api.test');
-    const persist = jest.spyOn(StarGunConversationTransport.prototype, 'buildAndPersistMessage').mockResolvedValue({
-      id: 'mine', senderId: 'me', text: 'ok', timestamp: new Date().toISOString(), channel: 'public', transport: 'star-gun',
-    });
-    const unsubscribe = transport.subscribeToMessages('conv_support_root_alice', () => undefined);
+    open();
     const theirs = Date.now() + 1_400;
-    gunCallback!([{ ...gunOnlyMessage, timestamp: new Date(theirs) }]);
-    await jest.runOnlyPendingTimersAsync();
-    await transport.sendMessage('conv_support_root_alice', 'me', 'ok');
-    expect(persist.mock.calls[0]![3]!.sentAt!.getTime()).toBeGreaterThan(theirs);
-    persist.mockRestore();
-    unsubscribe();
+    store([saved('1', 'from the future', new Date(theirs).toISOString())]);
+    await transport.sendMessage(CHAT, 'alice', 'ok');
+    expect(Date.parse(mailbox.hold.mock.calls[0]![1].timestamp)).toBeGreaterThan(theirs);
   });
 });

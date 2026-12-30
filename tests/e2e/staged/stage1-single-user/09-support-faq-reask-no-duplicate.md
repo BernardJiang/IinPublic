@@ -41,4 +41,4 @@ question twice does not create a second FAQ record or regress the inbox entry ba
 
 **Helpers used:** `clearGunForStage1Spec`, `gotoWebApp`, `waitForTabActive`,
 `expectCurrentUserIsTechSupportRoot`, `supportQuestionKey` (imported directly from
-`src/shared/techsupport-faq`), `GET /api/test/export-snapshot` for direct Gun-graph assertions.
+`src/shared/techsupport-faq`), `GET /api/test/export-snapshot` to assert that the hub does not know the list of open questions.

@@ -14,7 +14,7 @@ const ERASED = [
   'iinpublic_active_exchange_room_v1', 'iinpublic_cached_location', 'iinpublic_map_view', 'iinpublic_travel_home', 'iinpublic_travel_mode',
   'iinpublic_travel_nearby_point', 'iinpublic_travel_room', 'iinpublic_talk_types_opened_v1', 'iinpublic_match_collection_sessions_v1',
   'iinpublic_ipfs_share_sent_ids', 'iinpublic_pinned_ipfs_attachments', 'iinpublic_unsettled_ipfs_cids', 'iinpublic_peer_epub_cache_v1',
-  'iinpublic:conversation-read-cursors', 'iinpublic:talk-response-draft:',
+  'iinpublic:conversation-read-cursors', 'iinpublic:talk-response-draft:', 'iinpublic_support_outbox_v1:', 'iinpublic_support_asker_v1:',
   'iinpublic_nearby_v3_attestation_v1', 'iinpublic_nearby_v3_groups_v1', 'iinpublic_nearby_v3_list_v1', 'iinpublic_nearby_v3_presence_v1',
   // My other devices: they would send it all back, so the links end.
   'iinpublic_linked_devices', 'iinpublic_local_device_metadata_v1', 'iinpublic_device_sync_outbox_v1_', 'iinpublic_device_sync_synced_messages_v1',

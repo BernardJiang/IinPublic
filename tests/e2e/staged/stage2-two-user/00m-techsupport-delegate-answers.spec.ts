@@ -182,6 +182,10 @@ test.describe('TechSupport delegation: master issues a grant, a delegate answers
     // 7. Dana — not the master — sees and answers the pending question from her own device.
     const inboxItem = danaPage.locator('.support-inbox-item').filter({ hasText: question.slice(0, 20) });
     await expect(inboxItem).toBeVisible({ timeout: 20_000 });
+    const openAtMaster = techSupportPage.locator('.support-inbox-item').filter({ hasText: question.slice(0, 20) });
+    await expect(openAtMaster).toBeVisible({ timeout: 20_000 });
+    // She rewords it before it becomes public, so what is published names another question than Amy's.
+    await inboxItem.locator('.support-inbox-question-input').fill(`${question} (reworded)`);
     await inboxItem.locator('.support-inbox-answer-input').fill(answer);
     await inboxItem.locator('.support-inbox-answer-btn').click();
     await afterSync();
@@ -189,6 +193,8 @@ test.describe('TechSupport delegation: master issues a grant, a delegate answers
 
     // 8. Amy receives the real answer, still attributed to TechSupport — never learns Dana exists.
     await expect(amyPage.locator('#conversation-messages')).toContainText(answer, { timeout: 20_000 });
+    // The answer reached the master too: the question is no longer open there (UI-45).
+    await expect(openAtMaster).toHaveCount(0, { timeout: 20_000 });
 
     // 9. The master's own audit view — never Dana's or Amy's — shows who actually answered. The
     // published `canonicalQuestion` is normalized (lowercased) from the raw asked text.

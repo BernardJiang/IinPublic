@@ -19,8 +19,6 @@ function buildHubRelayClient(overrides: Partial<EmbeddedHubRelayClientLike> = {}
       ttl: 3600,
       urls: ['turn:vps.example.com:3478?transport=udp'],
     }),
-    listSupportMessages: jest.fn().mockResolvedValue([]),
-    postSupportMessage: jest.fn().mockResolvedValue(undefined),
     postDelegateRequest: jest.fn().mockResolvedValue(undefined),
     listDelegateGrants: jest.fn().mockResolvedValue([]),
     postMailboxEnvelope: jest.fn().mockResolvedValue(undefined),

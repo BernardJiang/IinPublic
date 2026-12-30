@@ -21,7 +21,8 @@ asker, while the master can independently audit who actually answered.
 4. Amy, a completely different ordinary user, asks TechSupport a brand-new question. Her client's
    fan-out delivery addresses an encrypted envelope to both the master and Dana (every currently
    valid delegate), so Dana's own local inbox receives the question independently of the master.
-5. Dana — not the master — answers the question from her own Support Inbox panel, signing with her
+5. Dana — not the master — rewords the question and answers it from her own Support Inbox panel (it then
+   leaves the master's list too, for her answer goes there as well), signing with her
    own account key.
 6. **Core assertions:** Amy receives the real answer, still attributed to TechSupport, and never
    sees anything identifying Dana. Separately, the master's own Delegates panel shows a "Delegate

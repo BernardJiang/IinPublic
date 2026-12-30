@@ -2,6 +2,24 @@
 
 Last updated 2026-12-29
 
+<a id="support-chat-2026-12-29"></a>
+## 2026-12-29 — UI-45: the chat with TechSupport is an ordinary one (1.0.510, not released)
+
+- **The owner's rule:** "in p2p environment, one deletes his own data and can't delete his history on the other phones." This one chat was also kept by our server, readable there, and came back
+  after "Erase my data, keep my ID".
+- **Now:** each side has its own copy. Between them go letters, encrypted for the other side and signed by who writes (`src/shared/support-mail.ts`), and they wait in the mailbox while that side is away.
+  The server has no copy of the chat. A letter that TechSupport or a helper did not sign is thrown away; so is one that claims to be from a user and has another key than theirs.
+- **Nothing gets lost:** a user's mailbox keeps a letter for two days, and a restart of the hub empties it. So an answer is sent again, less and less often and for up to 30 days, until the user's app says that it
+  has it (`src/web/services/support-mail-service.ts`). A question waits in TechSupport's mailbox until it is fetched. What was written without a network goes out later.
+- **The instant replies** ("a human will get back to you", a known answer) are written by the user's own app with the signed text it has, and stay there.
+- **The list of open questions** stays on the devices that answer; it was copied to the hub. When a helper answers, the question leaves TechSupport's list as well, also when they reworded it before publishing.
+  Known limit: for another helper a reworded one stays open.
+- **Older apps** (1.0.506 to 1.0.509) still ask the server for this chat. They get an empty list, their questions arrive encrypted as before, and they see a written answer once they are updated.
+- **Known limits:** if TechSupport's key is used on two devices, a letter reaches the one that fetches it first. On a phone a waiting message to TechSupport goes out only while the app's window is open.
+- **Checked:** the journey `support-chat-journey.ts` in a browser (`stage1/06b`) and with the data in a phone's node (`phone-path/48`): nothing the hub hands out contains the question or the reply, a forged letter
+  is not shown, the chat survives a restart and goes with an erase. TechSupport's side: `stage1/07`, `09`, `stage2/00l` to `00n`. Unit tests in `support-mail.test.ts` and
+  `techsupport-conversation-transport.test.ts`.
+
 <a id="release-test-2026-12-29"></a>
 ## 2026-12-29 — The release test takes 37 minutes, not 75
 
@@ -23,7 +41,7 @@ Last updated 2026-12-29
   and my app names the marks, so the other app does not send those messages again. A message I never had has no mark, and still arrives.
 - **Phones too:** the window and the phone's node receive messages with the same code. When the storage does not answer, the message waits and is not taken for a new one.
 - **Checked:** both journeys (`stage2/105`, `phone-path/47`) now look at the chat again once the direct link is up and after a restart. Unit tests in `erased-messages.test.ts`.
-- **Not changed:** the chat with TechSupport is kept by the server (spec §19.7), so it is there again after an erase that keeps the ID (tried in a browser). UI-45 in the TODO list.
+- **Not changed here:** the chat with TechSupport was kept by the server, so it was there again after an erase that keeps the ID. Done in 1.0.510 ([UI-45](#support-chat-2026-12-29)).
 
 <a id="bug-44-2026-12-29"></a>
 ## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508, not released)

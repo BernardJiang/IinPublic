@@ -131,6 +131,7 @@ import {
 } from '../../shared/techsupport-greeting';
 import techsupportSupportAckBundle from '../../shared/techsupport-support-ack.signed.json';
 import {
+  answeredQuestionKey,
   buildSupportFaqEntry,
   lookupSupportAnswer,
   supportAutoAnswerMessageId,
@@ -172,6 +173,7 @@ import {
   fetchDelegateGrantsFromServer,
   publishDelegateGrantToServer,
   applyRawDelegateGrant,
+  isTechSupportKey,
 } from '../services/techsupport-delegate-cache';
 import {
   createDelegateInvite,
@@ -268,7 +270,9 @@ import { decodePairResponse, encryptPairResponse, firstKeyHint, pairSecret, type
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
-import { appStorage, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
+import { appStorage, appStorageItems, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
+import { SupportMailService } from '../services/support-mail-service';
+import { supportChatUser } from '../../shared/support-mail';
 import { resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
 import type { OfferBatcher } from '../services/offer-batcher';
 import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
@@ -452,6 +456,7 @@ export class IinPublicApp {
   private readonly blockSignalEffects: BlockSignalEffects;
   /** Portable encrypted-mailbox sender; this page supplies key custody and network adapters. */
   private readonly mailboxDelivery: MailboxDeliveryService<GunPair>;
+  private readonly supportMail: SupportMailService;
   /** Portable matched-attachment send/ingest policy; crypto, IPFS and UI remain host ports. */
   private readonly attachmentShareEffects: AttachmentShareEffects;
   /** Portable chatbot scheduling/idempotency; graph, transport and rendering are host ports. */
@@ -704,6 +709,7 @@ export class IinPublicApp {
     });
     // Phase 4: queue undeliverable DMs to the recipient's offline mailbox.
     this.conversationService.setMessageUndeliverableHandler((...args) => this.postConversationMessageToMailbox(...args));
+    this.conversationService.setSupportMailbox(this.supportMail);
     this.conversationService.setMessageLogHooks({
       recordMessage: async (conversationId, otherUserId, message, outbox) => {
         const me = this.currentUser?.id;
@@ -955,6 +961,26 @@ export class IinPublicApp {
             event.error,
           );
         }
+      },
+    });
+    this.supportMail = new SupportMailService({
+      me: () => this.currentUser,
+      pair: () => this.gunService.getStoredPair() as GunPair | undefined,
+      items: appStorageItems,
+      setItem: (name, value) => appStorage.setItem(name, value),
+      removeItem: (name) => appStorage.removeItem(name),
+      supportEpub: async () => (await this.discoverTechSupportIdentityFromGun())?.epub ?? '',
+      userEpub: (userId) => this.resolvePeerEpub(userId),
+      publishedPub: async (userId) => (await this.gunService.getPublicUser(userId)).pub,
+      isSupport: (pub) => isTechSupportKey(pub, this.getBackendApiBase()),
+      isOperator: () => this.isTechSupportOperatorSession(),
+      deliver: (request) => this.mailboxFallbackDisabledForE2e ? Promise.resolve({ stored: false }) : this.mailboxDelivery.deliver(request),
+      take: async (conversationId, message, from) => {
+        this.ensureChatWithAsker(supportChatUser(conversationId), from.name);
+        await this.conversationService.keepSupportMessage(conversationId, message);
+        // A helper answered it: it leaves my list of open questions too, also when they published it reworded.
+        const answered = from.id === supportChatUser(conversationId) ? '' : answeredQuestionKey(message.id);
+        if (answered && this.isTechSupportOperatorSession()) this.closeSupportQuestion(answered);
       },
     });
     this.blockSignalEffects = new BlockSignalEffects({
@@ -1221,7 +1247,7 @@ export class IinPublicApp {
         gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({ conversationId, otherUserId: TECHSUPPORT_ROOT_USER_ID, otherUserName: TECHSUPPORT_STAGE_NAME, createdAt, supportChannel: true, transportMode: 'star-gun' });
       },
       addConversation: (record) => this.uiManager.addNewConversation(record),
-      upsertGreeting: (conversationId, message, ordinaryUserId) => this.conversationService.upsertMessageRecord(conversationId, message, { otherUserId: ordinaryUserId }),
+      upsertGreeting: (conversationId, message) => this.conversationService.keepSupportMessage(conversationId, message),
       conversationPreview: (conversationId) => (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage,
       updatePreview: (conversationId, text, timestamp) => this.uiManager.updateConversationMessage(conversationId, text, timestamp),
       notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
@@ -4145,6 +4171,7 @@ export class IinPublicApp {
         ingestSupportQuestion: (payload) => this.ingestSupportQuestionFromMailbox(
           payload as MailboxSupportQuestionPayload,
         ),
+        ingestSupportMail: (payload) => this.supportMail.receive(payload),
         ingestBlockSignal: async (payload) => {
           await this.blockSignalEffects.ingest(payload as BlockSignalPayload);
         },
@@ -4367,11 +4394,19 @@ export class IinPublicApp {
         else resolve();
       });
     });
-    // The operator answers in the ordinary DM overlay, which needs the conversation record; since
-    // TechSupport is Contacts-only it never meets the asker through a room member list.
-    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.techSupportRuntime.ensureConversation(payload.askedBy);
+    this.ensureChatWithAsker(payload.askedBy);
     console.log('[Support] Ingested pending question', payload.questionKey, 'from', payload.askedBy);
     return true;
+  }
+
+  /**
+   * TechSupport answers in the ordinary chat window, which needs the conversation record; it is Contacts-only
+   * and never meets a user through a room member list. A name learned from their letter stays.
+   */
+  private ensureChatWithAsker(userId: string, name = ''): void {
+    if (!userId || userId === TECHSUPPORT_ROOT_USER_ID || this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
+    const known = Object.values(this.uiManager.getMyConversations()).find((chat) => chat?.otherUserId === userId)?.otherUserName;
+    this.techSupportRuntime.ensureConversation(userId, name || known);
   }
 
   /**
@@ -4519,7 +4554,6 @@ export class IinPublicApp {
     await applyRawFaqEntry(gun, signedEntry);
     this.supportAnsweredKeys.add(input.questionKey);
     this.supportAnsweredKeys.add(entry.questionKey);
-    const faqEntryJson = JSON.stringify(signedEntry);
 
     await this.conversationService.sendMessage(
       input.conversationId,
@@ -4531,34 +4565,13 @@ export class IinPublicApp {
         isFromChatbot: false,
       },
     );
-    if (!isMaster) {
-      // K7: a delegate is authenticated as their OWN account, not TechSupport's — unlike the
-      // master's case (a genuinely-authenticated TechSupport session needs no extra proof), the
-      // asker's client must independently verify this delivered answer, so it needs the same
-      // signed provenance the auto-answer path attaches (`filterVerifiedSupportMessages`'s
-      // `isFaqAnswer` branch already checks exactly these fields against the delegate-aware
-      // `verifyFaqBundle`). Belt pattern matching `handleSupportQuestion`'s hit branch: merge
-      // onto the message node after the transport send, rather than threading new fields through
-      // `SendMessageOptions`.
-      try {
-        gun
-          .get(`conversations/${input.conversationId}`)
-          .get('messages')
-          .get(supportHumanAnswerMessageId(input.questionKey))
-          .put({
-            faqQuestionKey: entry.questionKey,
-            faqAuthorPub: signedEntry.authorPub,
-            faqSignature: signedEntry.signature,
-            faqEntryJson,
-          });
-      } catch {
-        /* local Gun write failure is non-fatal — the message text itself already delivered */
-      }
-    }
-
-    gun.get('techsupport-inbox').get(input.questionKey).put({ status: 'answered' });
+    this.closeSupportQuestion(input.questionKey);
     if (this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) this.refreshDelegateAdminPanel();
     console.log('[Support] Answered and published', input.questionKey);
+  }
+
+  private closeSupportQuestion(questionKey: string): void {
+    this.gunService.getGun().get('techsupport-inbox').get(questionKey).put({ status: 'answered' });
   }
 
   private async resolveMeshTalkData(talkId: string): Promise<any | null> {
@@ -5611,71 +5624,11 @@ export class IinPublicApp {
 
     if (result.status === 'known') {
       if (!faqProvenance) return;
-      // Deliver like handleAnswerSupportQuestion does: via the resolved transport, which
-      // persists to the DURABLE server store in addition to local Gun. The known-branch
-      // historically used conversationService.upsertMessageRecord (local Gun only, no
-      // server, "NOT used as a conversation transport") — reliable at conversation-open
-      // time (the K2 greeting does this too) but racy when the conversation is already
-      // open and depends solely on the live Gun subscription observing the put. Under
-      // parallel test:all load (and under real-world Gun lag), that observation
-      // intermittently failed and the answer bubble silently never rendered. Sending
-      // through the techsupport transport adds the same 5s server-poll backstop the
-      // human-answer path already has, so a missed Gun put is still recovered.
-      //
-      // The message is still TECHSUPPORT-authored (senderId = TECHSUPPORT_ROOT_USER_ID).
-      // This is NOT a "send to peer" — the transport's sendMessage here is its Gun+server
-      // persist, no WebRTC/direct-p2p hop (mode = star-gun, channel = public →
-      // shouldEncrypt = false).
-      //
-      // The transport's server POST is awaited and can throw (e.g. server temporarily
-      // unavailable). The question in this same handler is already rendered/sent at the
-      // point we get here, so the answer's delivery path MUST NOT allow that to escape
-      // into the caller (which would surface a send-failed toast for an already-sent
-      // question). Fall back to the previous local-only render on any failure — the
-      // subscription-based recovery is best-effort; the fallback preserves prior behavior
-      // rather than regressing to a toast.
-      let delivered = false;
-      try {
-        await this.conversationService.sendMessage(
-          conversationId,
-          TECHSUPPORT_ROOT_USER_ID,
-          result.entry.answer,
-          {
-            otherUserId: this.currentUser.id,
-            messageId: supportAutoAnswerMessageId(userMessageId),
-            channel: 'public',
-            isFromChatbot: true,
-          },
-        );
-        delivered = true;
-      } catch (err) {
-        console.warn('[Support] known-branch transport send failed — falling back to local record', err);
-      }
-      // Belt: record the FAQ provenance fields on the local Gun message node (idempotent
-      // under the same deterministic messageId; harmless when the transport path already
-      // wrote it). When the transport path worked, this is a duplicate put that adds the
-      // provenance fields; when it failed, it is the only local delivery the subscription
-      // can recover from.
-      try {
-        const gun = this.gunService.getGun();
-        gun
-          .get(`conversations/${conversationId}`)
-          .get('messages')
-          .get(supportAutoAnswerMessageId(userMessageId))
-          .put({
-            ...(delivered ? {} : {
-              id: supportAutoAnswerMessageId(userMessageId),
-              senderId: TECHSUPPORT_ROOT_USER_ID,
-              text: result.entry.answer,
-              timestamp: now,
-              channel: 'public',
-              isFromChatbot: true,
-            }),
-            ...faqProvenance,
-          });
-      } catch {
-        // local Gun write failure is non-fatal in both paths
-      }
+      // Written by this device in TechSupport's name, with the signed record it comes from; it is not sent.
+      await this.conversationService.keepSupportMessage(conversationId, {
+        id: supportAutoAnswerMessageId(userMessageId), senderId: TECHSUPPORT_ROOT_USER_ID,
+        text: result.entry.answer, isFromChatbot: true, ...faqProvenance,
+      });
       // Same 🤖 convention a talk's own saved-answer chatbot already uses
       // (conversation-list-updates.ts's `respondedByBot`, sticky once true) — surface that this
       // support conversation has an auto-repeated answer in it, not only a human one. Merges
@@ -5699,64 +5652,11 @@ export class IinPublicApp {
     const verifiedAck = ackEntry ? await verifySupportAck(ackEntry) : null;
     if (verifiedAck) {
       const renderedAck = renderGreeting(verifiedAck.template, this.currentUser.stageName);
-      // Same delivery guarantee as the 'known' branch (see above): a local-
-      // upsertMessageRecord render of a TECHSUPPORT-authored ack into an
-      // already-open conversation can be dropped (the open subscription's
-      // Gun-event delivery is the only recovery path for a local-only put, and
-      // it intermittently misses — observed as 06-support-new-question-ack's
-      // ack never rendering in a full test:all run). Route through the
-      // support transport so the message is durable on the server too, and
-      // the 5s server-poll in TechSupportConversationTransport.subscribe-
-      // ToMessages will recover any missed Gun put. A verify failure suppresses
-      // the ack but never blocks the mailbox delivery below (K2-3 discipline
-      // unchanged).
-      const ackProvenance = {
-        ackLocale: verifiedAck.locale,
-        ackSignature: verifiedAck.signature,
-        ackAuthorPub: verifiedAck.authorPub,
-      };
-      const ackMessageId = `support_ack_${userMessageId}`;
-      let ackDelivered = false;
-      try {
-        await this.conversationService.sendMessage(
-          conversationId,
-          TECHSUPPORT_ROOT_USER_ID,
-          renderedAck,
-          {
-            otherUserId: this.currentUser.id,
-            messageId: ackMessageId,
-            channel: 'public',
-            isFromChatbot: true,
-          },
-        );
-        ackDelivered = true;
-      } catch (err) {
-        console.warn('[Support] miss-branch transport send failed — falling back to local record', err);
-      }
-      // Belt: ensure the local Gun message node carries the ack provenance + full
-      // record as a fallback if the transport POST failed (or, when it succeeded,
-      // just add the provenance fields as a harmless duplicate put under the same
-      // deterministic messageId).
-      try {
-        const gun = this.gunService.getGun();
-        gun
-          .get(`conversations/${conversationId}`)
-          .get('messages')
-          .get(ackMessageId)
-          .put({
-            ...(ackDelivered ? {} : {
-              id: ackMessageId,
-              senderId: TECHSUPPORT_ROOT_USER_ID,
-              text: renderedAck,
-              timestamp: now,
-              channel: 'public',
-              isFromChatbot: true,
-            }),
-            ...ackProvenance,
-          });
-      } catch {
-        // local Gun write failure is non-fatal in both paths
-      }
+      // A verify failure suppresses the ack; one that cannot be saved must not hold the question back either.
+      await this.conversationService.keepSupportMessage(conversationId, {
+        id: `support_ack_${userMessageId}`, senderId: TECHSUPPORT_ROOT_USER_ID, text: renderedAck, isFromChatbot: true,
+        ackLocale: verifiedAck.locale, ackSignature: verifiedAck.signature, ackAuthorPub: verifiedAck.authorPub,
+      }).catch((error) => console.warn('[Support] could not save the acknowledgement:', error));
       this.uiManager.updateConversationMessage(conversationId, renderedAck, now);
     }
     // A verify failure suppresses the ack (K2-3 discipline) but must never block delivery —

@@ -34,7 +34,7 @@ const marksIn = (item: string | undefined): string[] => {
 export async function markMyMessages(core: CoreRequester, privateKey: string, stays: Record<string, string>): Promise<Record<string, string>> {
   const kept = { ...stays };
   const snapshot = await core({ name: 'graph.tabSnapshot', talkLimit: 1, peopleLimit: 1, scopeLimit: 1, conversationLimit: 1_000 }) as GraphTabSnapshot;
-  // The chat with TechSupport is kept by the server and takes another way (spec §19.7).
+  // In the chat with TechSupport nobody compares what the two sides have, so nothing old comes back (spec §19.7).
   const chats = snapshot.conversations.map((chat) => chat.conversationId).filter((chat) => !chat.startsWith('conv_support_'));
   await Promise.all(Array.from({ length: CHATS_AT_ONCE }, async () => {
     for (let chat = chats.shift(); chat !== undefined; chat = chats.shift()) {

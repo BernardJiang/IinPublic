@@ -387,6 +387,7 @@ export class DmHost {
           },
           ingestAttachmentShare: async () => leave('file share'),
           ingestSupportQuestion: async () => false,
+          ingestSupportMail: async () => false,
           ingestBlockSignal: async () => leave('block signal'),
         },
       });
