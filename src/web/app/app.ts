@@ -216,6 +216,7 @@ import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHos
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
 import { eraseKeepingId, takeUpAfterErase } from '../services/erase-keeping-id';
+import { erasedMarksHook } from '../services/erased-messages';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
 import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
 import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
@@ -721,6 +722,7 @@ export class IinPublicApp {
         }]);
       },
       ...dmOutboxHooks(() => this.coreRequest ?? undefined, () => this.currentUser?.id),
+      ...erasedMarksHook(() => this.coreRequest ?? undefined, () => this.gunService.getStoredPair()?.epriv),
       listMessages: async (conversationId, otherUserId, limit = 500) => {
         const core = this.coreRequest;
         const me = this.currentUser?.id;
@@ -897,6 +899,7 @@ export class IinPublicApp {
   }
 
   private async ingestAttachmentShareFromMailbox(payload: MailboxAttachmentSharePayload): Promise<void> {
+    if (await this.conversationService.hadBeforeErase(payload.conversationId, String(payload.messageId))) return;
     await this.attachmentShareEffects.ingestAttachmentShareFromMailbox(payload);
   }
 
@@ -1680,7 +1683,7 @@ export class IinPublicApp {
     } else {
       await this.gunService.ensureKeypairAndAuth();
     }
-    const keepId = { gun: this.gunService, users: this.userService };
+    const keepId = { gun: this.gunService, users: this.userService, core: () => this.coreRequest ?? undefined };
     const erased = await takeUpAfterErase(keepId);
     if (erased === 'reload') await new Promise(() => undefined); // the page starts again
     if (erased === 'failed') this.uiManager.showNotification(this.uiText('eraseDeviceFailed'), 'warning');
@@ -4215,6 +4218,7 @@ export class IinPublicApp {
   private async ingestConversationMessageFromMailbox(payload: MailboxConversationMessagePayload): Promise<void> {
     if (!this.currentUser?.id) return;
     if (payload.kind !== 'conversation-message-v1' || !payload.wire?.id) return;
+    if (await this.conversationService.hadBeforeErase(payload.conversationId, payload.wire.id)) return;
     await this.conversationService.ensureIncomingConversation({
       ownerUserId: this.currentUser.id,
       conversationId: payload.conversationId,

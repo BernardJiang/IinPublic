@@ -22,7 +22,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted. With 1.0.506 in review: a line about the closed app, the violet and yellow icon and banner. The screenshots still show the old colors |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
 | iinpublic.com and the five test phones | **1.0.506 since 2026-12-29, 13:11** (tag `v1.0.506`; [record](completed.md#release-1-0-506)). Android download: "Coming soon" until Google Play has this version live, then our own-key file of it (OPEN-115). Until then people with 1.0.395 from Google Play and people here do not meet ([version rule](completed.md#old-versions-2026-12-29)) |
-| `dev.claude`, not released | **1.0.508**: "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)). `main` and `dev` have 1.0.506 |
+| `dev.claude`, not released | **1.0.509**: "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)). `main` and `dev` have 1.0.506 |
 | New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
 | Release gate for 1.0.506 | Passed 2026-12-29 with zero failures: `test:all`, the five-phone sweep (76 of 76 steps, 57m49s) and the check on two phones. Third run on this code: the first two stopped on faults in tests. A change to the app needs a new run before a release |
 
@@ -110,11 +110,13 @@ deferred items wait until the owner promotes them. Inside a category the most im
 
 ### Speed
 
-- [ ] **TEST-5 — Android sweep in 10 minutes (OPEN-129).** 50 cases took 25m01s. Next: shorten the serial tail, overlap the
-  sleeping-receiver case, stop repeating the Place setup. Done after three comparable passing runs within 10 minutes.
-  [History](TODO-HISTORY.md#open-129)
-- [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17m10s and 17m48s lately. The light phase sets the pace; most of its time is
-  creating users. [History](TODO-HISTORY.md#open-121-android-speed)
+- [ ] **TEST-5 — Android sweep in 10 minutes (OPEN-129).** 35m46s for 80 steps on five phones since 2026-12-29
+  ([how](completed.md#release-test-2026-12-29)). 10 minutes would need more phones or shorter tests: the work adds up to far more than five phones
+  can do in that time. [History](TODO-HISTORY.md#open-129)
+- [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
+  The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
+- [ ] **TEST-12 — A lost tap in WebKit, seen once (2026-12-29).** `platform-smoke/00`: a tap on a chat row opened no chat. 508 tries did not repeat
+  it, nor did 12 runs before and the one after. The test now writes down where the tap went; look at that if it fails again.
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
 
 ## 3. GUI and layout
@@ -146,6 +148,8 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
+- [ ] **UI-45 — The TechSupport chat after "Erase my data, keep my ID" (owner to decide).** The server keeps this chat (spec §19.7), so it is there
+  again after the erase, unlike every other chat. Either say so in the erase window, or delete it on the server at the same time.
 - [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
   (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
 

@@ -1,4 +1,5 @@
 import { DirectP2PConversationTransport, DM_ACK_GRACE_MS, DM_OPEN_LINK_GRACE_MS, DM_PREPARE_TIMEOUT_MS } from '../../web/services/direct-p2p-conversation-transport';
+import { messageMark } from '../../shared/conversation-reconcile';
 import { GunMessageStore } from '../../web/services/gun-message-store';
 import { getOrCreateP2PSession, releaseP2PSession } from '../../web/services/p2p-webrtc-session';
 import type { WebGunService } from '../../web/services/web-gun-service';
@@ -113,6 +114,16 @@ describe('DirectP2PConversationTransport (P2P-H)', () => {
     expect(shown[0]!.receivedAt).toEqual(expect.any(Number)); // when it came, for the unread mark
     expect(shown[1]!.receivedAt).toBeUndefined();
     buildSpy.mockRestore();
+  });
+
+  it('takes a message I had before I erased my data as received, without showing or storing it (BUG-45)', async () => {
+    const transport = new DirectP2PConversationTransport(mockGun);
+    transport.setMessageLogHooks({ recordMessage: graphRecord, listMessages: async () => [], erasedMarks: async () => [messageMark('old')] });
+    graphRecord.mockClear();
+    await transport.ingestMessageWire('conv1', 'alice', 'bob', { ...wire, id: 'old', senderId: 'bob', text: 'an old answer' } as any);
+    await transport.ingestMessageWire('conv1', 'alice', 'bob', { ...wire, id: 'new', senderId: 'bob', text: 'still there?' } as any);
+    expect(transport.liveMessages('conv1').map((message) => message.id)).toEqual(['new']);
+    expect(graphRecord.mock.calls.map((call: any[]) => call[2].id)).toEqual(['new']);
   });
 
   it('passes an explicit message id to the wire codec and graph for idempotent sends', async () => {

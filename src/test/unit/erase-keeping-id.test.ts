@@ -33,6 +33,7 @@ async function start() {
   const app = {
     gun: { getStoredPair: () => pair, isNativeNode: () => native, getBridge: () => bridge as any, putDeviceLocal: async (path: string, value: unknown) => { deviceLocal[path] = value; } },
     users: users as any, reload,
+    core: () => async (request: any) => (request.name === 'graph.tabSnapshot' ? { conversations: [{ conversationId: 'chat-with-x' }] } : [{ eventId: 'e1', sourceMessageId: 'm1' }]),
   };
   await erase.startAfterErase(null);
   await views.connectCoreCollections({
@@ -87,7 +88,11 @@ it.each([['browser', false], ['app with its own node', true]])('stays the same p
   expect(await after.erase.takeUpAfterErase(after.app)).toBe('done');
   expect(store.myTalks ?? {}).toEqual({});
   expect(store.settings).toEqual({ iinpublic_ui_language: 'zh', iinpublic_quiet_settings_v1: '{"home":1}' });
-  expect(store.appData).toEqual({ iinpublic_talk_intake_filters: '{"muted":true}' });
+  // Of the chats only a mark of each message (`erased-messages.test.ts`).
+  const [chat, ...rest] = Object.keys(store.appData!).filter((name) => name.startsWith('iinpublic_erased_messages_v1:'));
+  expect(rest).toEqual([]);
+  expect(JSON.parse(String(store.appData![chat!]))).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/)]);
+  expect(store.appData).toEqual({ iinpublic_talk_intake_filters: '{"muted":true}', [chat!]: expect.any(String) });
   expect(after.deviceLocal).toEqual({ 'device-local/current-user-id': { id: 'my-id' } });
   expect(after.users.startAgainAs).toHaveBeenCalledWith(expect.objectContaining({
     id: 'my-id', stageName: 'Ann', profile: [], blockedUserIds: ['x'], knownPeople: [expect.objectContaining({ userId: 'x', nickname: 'Loud' })],

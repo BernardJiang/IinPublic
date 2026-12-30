@@ -12,6 +12,8 @@
  * transport (P2PConversationSession) only moves bytes; the device graph applies results.
  */
 
+import { portableSha256Hex } from './portable-sha256';
+
 /** The wire a reconciliation backfill carries — identical shape to a live DM wire. */
 export type ReconcileMessage = {
   id: string;
@@ -30,7 +32,12 @@ export type ReconcileMessage = {
 export type ConversationDigest = {
   conversationId: string;
   messageIds: string[];
+  /** Marks (`messageMark`) of messages I had and erased: not to be sent again (BUG-45). */
+  had?: string[];
 };
+
+/** Stands for a message id: whoever has the message can tell, and nobody else learns when it was sent. */
+export const messageMark = (messageId: string): string => portableSha256Hex(`iinpublic-message-mark-v1:${messageId}`).slice(0, 16);
 
 /**
  * Default cap on how many of the most-recent messages a single reconciliation pass
@@ -75,7 +82,7 @@ export function buildConversationDigest(
 
 /**
  * Given the remote peer's digest, return the local messages the remote is missing
- * (local holds them, the remote's digest doesn't list them). These are sent as
+ * (local holds them, the remote's digest doesn't list them, nor as erased). These are sent as
  * backfill. Matches only the same conversation; foreign-conversation digests yield [].
  */
 export function computeMissingForPeer(
@@ -85,11 +92,12 @@ export function computeMissingForPeer(
 ): ReconcileMessage[] {
   if (!remoteDigest || remoteDigest.conversationId !== conversationId) return [];
   const remoteHas = new Set(remoteDigest.messageIds.map((id) => String(id)));
+  const had = new Set(remoteDigest.had ?? []);
   const out: ReconcileMessage[] = [];
   const emitted = new Set<string>();
   for (const m of localMessages) {
     const id = String(m?.id ?? '').trim();
-    if (!id || remoteHas.has(id) || emitted.has(id)) continue;
+    if (!id || remoteHas.has(id) || emitted.has(id) || (had.size && had.has(messageMark(id)))) continue;
     emitted.add(id);
     out.push(m);
   }

@@ -8,6 +8,7 @@ import type { ConversationMessageWire } from './star-gun-conversation-transport'
 import {
   DirectP2PConversationTransport,
   type ConversationMessageLogHooks,
+  hadBeforeErase,
 } from './direct-p2p-conversation-transport';
 import { TechSupportConversationTransport } from './techsupport-conversation-transport';
 import { RemoteDmTransport } from '../../peer-host/remote-dm-transport';
@@ -376,6 +377,11 @@ export class WebConversationService {
   setMessageLogHooks(hooks: ConversationMessageLogHooks): void {
     this.messageLogHooks = hooks;
     (this.transport as DirectCapableTransport).setMessageLogHooks?.(hooks);
+  }
+
+  /** A message from before "Erase my data, keep my ID", sent again by someone who does not know. */
+  hadBeforeErase(conversationId: string, messageId: string): Promise<boolean> {
+    return hadBeforeErase(this.messageLogHooks, conversationId, messageId);
   }
 
   /** Apply a live or mailbox ordinary-DM wire to the graph-owned message log. */

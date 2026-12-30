@@ -58,6 +58,25 @@ export async function eraseKeepingId(page: Page): Promise<void> {
   await waitForAppReady(page, 60_000);
 }
 
+/** On a direct link the two apps compare what they hold, and each sends what the other lacks (BUG-45). */
+async function noOldChat(page: Page, otherId: string): Promise<void> {
+  await expect.poll(() => page.evaluate((id) => {
+    const app = (window as any).__iinpublic_app.getApp();
+    const rows = Object.values((window as any).__iinpublic_collection?.('myConversations') ?? {}) as any[];
+    const chat = rows.find((row) => row?.otherUserId === id)?.conversationId;
+    const [service, me] = [app.conversationService, app.currentUser.id];
+    const state = service.getDirectP2PConnectionState(chat, me);
+    // A first attempt can fail, and the next one waits for the next message: ask for it, as opening the chat does.
+    if (state !== 'connected') service.subscribeToMessages(chat, () => undefined, me, id)();
+    return state;
+  }, otherId), { timeout: 90_000, intervals: [1_000], message: 'a direct link between the two' }).toBe('connected');
+  await page.waitForTimeout(4_000); // time in which it would have come
+  const chat = page.locator('#conversation-messages');
+  await expect(chat).toContainText('are you still there?');
+  await expect(chat).not.toContainText('an old answer');
+  await expect(chat).not.toContainText('before the erase');
+}
+
 export async function eraseKeepingIdJourney(alice: TestActor, bob: TestActor, hooks: { started?: (page: Page) => Promise<void> } = {}): Promise<void> {
   const { aliceId, bobId } = await matchIntoConversation(alice, bob);
   await say(alice.page, 'before the erase');
@@ -97,6 +116,7 @@ export async function eraseKeepingIdJourney(alice: TestActor, bob: TestActor, ho
   await expect(alice.page.locator('#conversation-detail-overlay')).toContainText(await stageName(bob.page));
   await say(alice.page, 'the same person as before');
   await shows(bob.page, 'the same person as before');
+  await noOldChat(alice.page, bobId);
 
   await Promise.all([makeTalk(alice.page, 'Alice asks after'), makeTalk(bob.page, 'Bob asks after')]);
   await Promise.all([lists(bob.page, 'Alice asks after'), lists(alice.page, 'Bob asks after')]);
@@ -109,6 +129,8 @@ export async function eraseKeepingIdJourney(alice: TestActor, bob: TestActor, ho
   expect(await userId(alice.page)).toBe(aliceId);
   await lists(alice.page, 'Bob asks after');
   await gone();
+  await reopenConversationFromContacts(alice.page, bobId);
+  await noOldChat(alice.page, bobId);
 }
 
 /** Whom she blocked stays blocked, and is still there under the name she knows, to be unblocked. */

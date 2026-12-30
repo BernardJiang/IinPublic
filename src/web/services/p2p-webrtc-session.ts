@@ -130,6 +130,8 @@ type SyncDigestWirePayload = {
   type: 'sync-digest';
   conversationId: string;
   messageIds: string[];
+  /** Marks of messages I had and erased (`messageMark`, BUG-45). */
+  had?: string[];
 };
 
 /** Parts of files still arriving; kept by the transport, so a new session goes on where one ended. */
@@ -486,7 +488,9 @@ export type P2PSessionConfig = {
    */
   getLocalMessageDigest?: () => Promise<string[]>;
   /** Phase 5: given the peer's digest ids, return the local wires the peer is missing. */
-  getMessagesForBackfill?: (remoteMessageIds: string[]) => Promise<DmWirePayload['message'][]>;
+  getMessagesForBackfill?: (remoteMessageIds: string[], remoteHad: string[]) => Promise<DmWirePayload['message'][]>;
+  /** Marks of this conversation's messages that I had before I erased my data and kept my ID (BUG-45). */
+  getErasedMessageMarks?: () => Promise<string[]>;
   /**
    * P2P media (no server/gateway): the peer asked for a shared attachment's bytes by cid —
    * return them if this device holds them (the sender reads from its own content node), or
@@ -1690,10 +1694,12 @@ export class P2PConversationSession {
     if (!this.config.getLocalMessageDigest) return;
     try {
       const messageIds = await this.config.getLocalMessageDigest();
+      const had = await this.config.getErasedMessageMarks?.() ?? [];
       await this.sendChannelFrame({
         type: 'sync-digest',
         conversationId: this.config.conversationId,
         messageIds: messageIds ?? [],
+        ...(had.length ? { had } : {}),
       });
     } catch (err) {
       console.warn(`P2P sync-digest send failed for ${this.config.conversationId}:`, err);
@@ -1729,7 +1735,7 @@ export class P2PConversationSession {
   private async handleSyncDigest(frame: SyncDigestWirePayload): Promise<void> {
     if (!this.config.getMessagesForBackfill || frame.conversationId !== this.config.conversationId) return;
     try {
-      const missing = await this.config.getMessagesForBackfill(frame.messageIds ?? []);
+      const missing = await this.config.getMessagesForBackfill(frame.messageIds ?? [], Array.isArray(frame.had) ? frame.had : []);
       for (const wire of missing) {
         await this.sendChannelFrame({ type: 'dm', message: { ...wire, transport: wire.transport ?? 'direct-p2p' } });
       }

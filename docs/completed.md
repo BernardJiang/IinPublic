@@ -2,6 +2,28 @@
 
 Last updated 2026-12-29
 
+<a id="release-test-2026-12-29"></a>
+## 2026-12-29 — The release test takes 38 minutes, not 75
+
+- **The owner:** "optimize speed of release test. 70 minutes are too long." It was 17 minutes of web tests and then 58 minutes of phones.
+- **The phones work side by side** (`scripts/lib/android-job-scheduler.mjs`): two phones for one test, the other three for the next, with measured times and rules for tests that disturb each other (radio, Wi-Fi).
+  The same 80 steps on the same five phones: 57m49s → 35m46s. A connected phone that is not in `devices.json` takes part with `ANDROID_SWEEP_EXTRA_PHONES`.
+- **Web tests and phones at the same time:** `npm run test:release`. The phones get a copy of the commit, so the two halves do not write into each other's build. `npm run release` uses it (owner's yes, 2026-12-29).
+  A port that is in use stops it at once, before the phones start.
+- **No test was dropped or made easier.** All phone steps passed in both combined runs. The web half found one failure in each: a lost tap in WebKit that could not be repeated (TEST-12), and BUG-45 below.
+
+<a id="bug-45-2026-12-29"></a>
+## 2026-12-29 — BUG-45: the others sent the erased chats back (1.0.509, FEAT-14 was not released)
+
+- **What went wrong:** after "Erase my data, keep my ID", as soon as the direct link to a friend opened, their old messages stood in the new chat again.
+- **Why:** on a direct link the two apps compare which messages of a chat they hold, and each sends what the other lacks. An erased device holds none, so it got the last 200 of each chat. A message still in
+  the outbox or the mailbox came back the same way. The test looked at the chat before the link was open, so it failed only once in several runs.
+- **Fix:** of each message I had, a mark stays: a hash, which says neither what, when nor whose (`src/web/services/erased-messages.ts`, up to 400 for a chat). A marked message is taken as received and not shown,
+  and my app names the marks, so the other app does not send those messages again. A message I never had has no mark, and still arrives.
+- **Phones too:** the window and the phone's node receive messages with the same code. When the storage does not answer, the message waits and is not taken for a new one.
+- **Checked:** both journeys (`stage2/105`, `phone-path/47`) now look at the chat again once the direct link is up and after a restart. Unit tests in `erased-messages.test.ts`.
+- **Not changed:** the chat with TechSupport is kept by the server (spec §19.7), so it is there again after an erase that keeps the ID (tried in a browser). Open question for the owner, UI-45 in the TODO list.
+
 <a id="bug-44-2026-12-29"></a>
 ## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508, not released)
 

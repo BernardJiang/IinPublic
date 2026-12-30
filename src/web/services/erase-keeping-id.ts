@@ -11,6 +11,7 @@ import type { User } from '../../shared/types';
 import type { KeptLogs } from '../../core/device-graph/sync/kept-logs';
 import { withExclusiveErase } from './device-session-lock';
 import { clearPageStorage } from './device-wipe';
+import { markMyMessages, type CoreRequester } from './erased-messages';
 import { RESTORED_KEY } from './device-backup';
 import { eraseNodeCore } from './node-core-link';
 import { appStorage, settingsStorage } from './core-storage';
@@ -37,6 +38,7 @@ export interface KeepIdApp {
     /** My private record in the empty store. Resolves once it is stored. */
     startAgainAs(user: User): Promise<void>;
   };
+  core(): CoreRequester | undefined;
   reload?: () => void;
 }
 
@@ -50,13 +52,15 @@ export function eraseKeepingId(app: KeepIdApp, user: User, revokeLinks?: () => P
     const pair = app.gun.getStoredPair();
     if (!pair?.pub || !user?.id) throw new Error('No identity to keep');
     await revokeLinks?.().catch(() => undefined);
+    const core = app.core();
+    if (!core) throw new Error('Device graph is unavailable');
     const names = getPeerNameCache();
     const staying = { ...keptUser(user, (userId) => names[userId]), pub: pair.pub, epub: pair.epub };
     const kept: KeptAfterErase = {
       v: 1, pub: pair.pub, at: Date.now(), wiped: false, user: staying,
       // The page's copy of a setting that differs is the newer one (`core-storage.ts`).
       settings: keptValues({ ...settingsView.all(), ...Object.fromEntries(Object.entries(localStorage)) }, KEPT_SETTINGS),
-      appData: keptValues(appDataView.all(), KEPT_APP_DATA),
+      appData: await markMyMessages(core, pair.epriv, keptValues(appDataView.all(), KEPT_APP_DATA)),
     };
     await atMost(app.users.publishErased(staying, user), TELL_OTHERS_MS);
     await writeKeptAfterErase(kept);

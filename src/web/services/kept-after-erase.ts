@@ -46,7 +46,11 @@ export const KEPT_SETTINGS = [
   'iinpublic_techsupport_handled_invites_v1', 'iinpublic_techsupport_targeted_invites_v1', 'iinpublic_techsupport_recovery_anchor_v1',
   'iinpublic_protocol_manifest_archive_v1', 'iinpublic_protocol_manifest_checkpoint_v1',
 ] as const;
-export const KEPT_APP_DATA = ['iinpublic_talk_intake_filters', 'iinpublic_talk_intake_filters_owner', 'iinpublic_contacts_cap_v1'] as const;
+export const KEPT_APP_DATA = [
+  'iinpublic_talk_intake_filters', 'iinpublic_talk_intake_filters_owner', 'iinpublic_contacts_cap_v1',
+  // Which messages I had, so that they are not sent to me again (`erased-messages.ts`).
+  'iinpublic_erased_messages_v1:',
+] as const;
 /** Never copied, only left where they are: the key itself, and which restored backup this page has seen. */
 export const KEPT_IN_PLACE = [
   'iinpublic_key_custody_v1', 'iinpublic_key_custody_device_secret_v1', 'iinpublic_techsupport_keypair_v1', 'iinpublic_restored_at',
