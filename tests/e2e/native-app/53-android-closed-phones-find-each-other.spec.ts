@@ -79,22 +79,31 @@ test.describe('Two real phones with closed windows', () => {
     const bobUser = await open(bob, 'closed-bob');
     // The search runs in the node and hears nobody yet.
     await expect.poll(() => bobUser.window.evaluate(async () => (await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.())?.lanNsd), { timeout: 60_000 }).toBe(true);
-    const quietEndsAt = await bobUser.window.evaluate(() => {
+    /** Bob hides from an hour ago until the first full minute that is at least this far away. */
+    const hideFor = (atLeastMs: number): Promise<number> => bobUser.window.evaluate((least) => {
       const clock = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
-      const end = Math.ceil((Date.now() + 4 * 60_000) / 60_000) * 60_000;
+      const end = Math.ceil((Date.now() + least) / 60_000) * 60_000;
       const settings = { version: 1, places: [], quietNow: false, quietNowAction: 'hide', schedule: { enabled: true, start: clock(Date.now() - 3_600_000), end: clock(end), action: 'hide' } };
+      // As Settings does: in the core and in the start-up copy. A copy that differs would win and bring the old hours back.
+      localStorage.setItem('iinpublic_quiet_settings_v1', JSON.stringify(settings));
       (window as any).__iinpublic_collection_edit('settings', { set: { iinpublic_quiet_settings_v1: JSON.stringify(settings) } });
       window.dispatchEvent(new CustomEvent('iinpublic-quiet-settings-changed'));
       return end;
-    });
+    }, atLeastMs);
+    await hideFor(60 * 60_000);
     await expect.poll(() => bobUser.window.evaluate(async () => (await (window as any).__iinpublicNearbyOffline?.getStatus?.()) ?? null),
       { timeout: 30_000, message: 'hiding must stop the search' }).toBeNull();
-    await closeAndroidWindow(bob);
 
+    // Alice comes only now: the two have never met.
     const aliceUser = await open(alice, 'closed-alice');
     await createSimpleFlowTalk(aliceUser.window, `Closed ${Date.now()}`, 'Yes, count me in', 'Not this time', { isPublic: true, timeoutMs: 60_000, questionText: 'Kites at the pier on Sunday?' });
     await aliceUser.window.waitForTimeout(6_000); // the node has the window's last settings (pushed every 5 s)
     await closeAndroidWindow(alice);
+
+    // The end of his quiet hours is set last, so that nobody waits for more than two minutes.
+    const quietEndsAt = await hideFor(60_000);
+    await bobUser.window.waitForTimeout(6_000); // his node has the window's last settings too
+    await closeAndroidWindow(bob);
 
     await Promise.all([alice, bob].map(doze));
 

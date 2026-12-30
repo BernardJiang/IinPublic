@@ -563,6 +563,12 @@ export class NearbyV3Service {
     return this.gossipOnce();
   }
 
+  /** Ask the hub now who on my list is still there, whatever the period (tests). */
+  aliveCheckNow(): Promise<void> {
+    this.lastAliveCheckAt = 0;
+    return this.tick();
+  }
+
   /** One pass of due work. Safe to call at any time; overlapping calls share one pass. */
   tick(): Promise<void> {
     this.ticking ??= this.runTick().finally(() => { this.ticking = null; });

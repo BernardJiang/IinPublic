@@ -147,6 +147,7 @@ export type PeerHostCall =
   | { method: 'nearbyRefresh'; args: [] }
   | { method: 'nearbyRefreshCounts'; args: [] }
   | { method: 'nearbyGossipNow'; args: [] }
+  | { method: 'nearbyAliveCheckNow'; args: [] }
   | { method: 'nearbyDiagnostics'; args: [] }
   /** The Wi-Fi and Bluetooth search as Settings shows it (`LocalSearchState`); null: not running. */
   | { method: 'localSearchState'; args: [] }

@@ -103,6 +103,7 @@ export type PeerHostTestHooks = {
   /** A fresh connection to this neighbor, with the candidate types it ended on. */
   reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string; local?: string; remote?: string }>;
   gossipNow(): Promise<void>;
+  aliveCheckNow(): Promise<void>;
   nearbyDiagnostics(): Promise<Record<string, unknown> | null>;
   /** The mesh's frame and byte counters and forwarding state. */
   meshDiagnostics(): Promise<Record<string, unknown> | null>;
@@ -131,6 +132,7 @@ export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
       }
     },
     gossipNow: async () => { await host.nearby?.service.gossipNow(); },
+    aliveCheckNow: async () => { await host.nearby?.service.aliveCheckNow(); },
     nearbyDiagnostics: async () => host.nearby?.diagnostics() ?? null,
     meshDiagnostics: async () => ({ ...(host.mesh as any).getDiagnostics?.(), forwarding: host.mesh.getForwardingDiagnostics() }),
   };

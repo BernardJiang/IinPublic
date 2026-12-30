@@ -337,8 +337,8 @@ const commonEnv = {
 };
 // Minutes per job as measured in the sweep of 2026-12-29. They only decide the order and the expected time.
 const JOB_MINUTES = {
-  'mixed-release': 2.3, 'match-chat': 1.7, 'closed-phones': 4, 'cellular-wifi': 0.9, 'offline-nearby': 1.7, 'online-nearby': 1.6,
-  'cellular-both': 1.4, 'unattended-answer': 4, 'auto-exchange': 2.8, 'follows-location': 3, 'leaves-place': 2.6,
+  'mixed-release': 2.3, 'match-chat': 1.7, 'closed-phones': 2.8, 'cellular-wifi': 0.9, 'offline-nearby': 1.7, 'online-nearby': 1.6,
+  'cellular-both': 1.4, 'unattended-answer': 4.8, 'auto-exchange': 2.8, 'follows-location': 2.4, 'leaves-place': 3.1,
   'screen-off-location': 2.1, 'dm-recovery': 4, 'back-key': 3.1, 'interrupted-file': 2.8, 'room-leave': 2, 'place-refusals': 2.1,
   'starter-tags': 2.6, mismatch: 1.5, 'backup-file': 1.4, 'profile-rows': 1.5, 'unattended-match-share': 1.5, 'match-alert': 1.4,
   sleep: 1.2, resync: 0.8, place: 1, deal: 1.1, 'stay-out': 0.7, x3: 1.9, custody: 1.4, lifecycle: 1.4, directional: 0.9, 'boot-talk': 0.4,

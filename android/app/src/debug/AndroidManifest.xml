@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: phone tests make the mailbox watcher look now over adb instead of waiting for its alarm. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <receiver
+            android:name=".MailboxPollReceiver"
+            android:exported="true"
+            tools:ignore="ExportedReceiver"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

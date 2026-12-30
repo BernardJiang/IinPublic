@@ -61,15 +61,42 @@ async function questionAlertShown(serial: string, id = 5): Promise<boolean> {
  * Counts how often the watcher announced a question, from a running logcat: the phone's own log
  * buffer (256 KB on the P30) had dropped these lines by the end of the test.
  */
-function watchQuestionAlerts(serial: string): { count(): number; running(): boolean; stop(): void } {
+function watchQuestionAlerts(serial: string): { count(): number; polls(): number; running(): boolean; stop(): void } {
   const child = spawn('adb', ['-s', serial, 'logcat', '-T', '1', '-s', 'IinPublicMailbox:I'], { stdio: ['ignore', 'pipe', 'ignore'] });
   let text = '';
   child.stdout.on('data', (chunk) => { text += String(chunk); });
   return {
     count: () => text.split('\n').filter((line) => /waiting: \d+ question/.test(line)).length,
+    polls: () => text.split('\n').filter((line) => /poll: (\d+ envelope|mailbox unreachable)/.test(line)).length,
     running: () => child.exitCode === null && /IinPublicMailbox/.test(text),
     stop: () => { child.kill(); },
   };
+}
+
+/**
+ * The watcher looks once a minute (MailboxWatcher.POLL_INTERVAL_MS), up to 45 s later when Android groups alarms.
+ * Its own alarm's message makes it look now: debug builds take it from adb (src/debug/AndroidManifest.xml). A phone
+ * that ignores it is waited for.
+ */
+async function letWatcherLook(serial: string, alerts: { polls(): number }, times: number): Promise<void> {
+  const wanted = alerts.polls() + times;
+  let nudgedAt = -1;
+  await expect.poll(async () => {
+    if (alerts.polls() < wanted && nudgedAt !== alerts.polls()) {
+      nudgedAt = alerts.polls();
+      await adb(serial, 'shell', 'am', 'broadcast', '-a', `${ANDROID_PACKAGE}.MAILBOX_POLL`, '-n', `${ANDROID_PACKAGE}/.MailboxPollReceiver`).catch(() => undefined);
+    }
+    return alerts.polls();
+  }, { timeout: 110_000 * times + 20_000, intervals: [500], message: 'the watcher did not look' }).toBeGreaterThanOrEqual(wanted);
+}
+
+/** In how many seconds Android will wake the watcher for its next look, from the phone's own list of alarms. */
+async function nextOwnLookInSeconds(serial: string): Promise<number> {
+  const planned = (await adb(serial, 'shell', 'dumpsys', 'alarm')).split(/^\s*(?=\S*\s*tag=)/m)
+    .find((entry) => entry.startsWith(`tag=*walarm*:${ANDROID_PACKAGE}.MAILBOX_POLL`));
+  const when = /[^A-Za-z]whenElapsed=([+-])(?:(\d+)m(?!s))?(?:(\d+)s)?(?:\d+ms)?/.exec(planned ?? '');
+  if (!when) return Number.POSITIVE_INFINITY;
+  return (when[1] === '-' ? -1 : 1) * (Number(when[2] ?? 0) * 60 + Number(when[3] ?? 0));
 }
 
 /**
@@ -203,10 +230,11 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         expect(before?.count).toBe(1);
         expect(before?.matches).toBe(1);
         // Notifications are off: nothing is announced, and nothing is marked as announced.
-        await new Promise((resolve) => setTimeout(resolve, 10_000));
+        await letWatcherLook(serialA!, alerts, 1);
         expect(alerts.count()).toBe(0);
         await allowNotifications(serialA!, true);
         const allowedAt = Date.now();
+        await letWatcherLook(serialA!, alerts, 1);
         await expect.poll(() => questionAlertShown(serialA!), { timeout: 180_000, message: 'the question was not announced once notifications were on' }).toBe(true);
         // The match her chatbot made with Bob while the app was closed is announced too.
         await expect.poll(() => questionAlertShown(serialA!, 6), { timeout: 90_000, message: 'the match was not announced' }).toBe(true);
@@ -221,7 +249,9 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         await expect.poll(() => questions(), { timeout: 120_000, message: 'the restarted node lost the waiting question' }).toEqual(before);
         console.log(`[unattended] node back ${Date.now() - crashedAt} ms after the crash`);
         pidBefore = await appPid(serialA!);
-        await new Promise((resolve) => setTimeout(resolve, 75_000)); // more than one watcher poll
+        await letWatcherLook(serialA!, alerts, 2);
+        // Without the test it looks again by itself within the minute.
+        await expect.poll(() => nextOwnLookInSeconds(serialA!), { timeout: 10_000, message: 'no next look is planned' }).toBeLessThanOrEqual(60);
         expect(alerts.running(), 'the log was not being read').toBe(true);
         expect(alerts.count(), 'the same question was announced again after the restart').toBe(1);
         expect(await questions()).toEqual(before);

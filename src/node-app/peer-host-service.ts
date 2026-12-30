@@ -1336,6 +1336,7 @@ export class PeerHostService {
         return null;
       case 'nearbyRefresh': await this.nearby?.service.refresh(); return null;
       case 'nearbyGossipNow': return localPeerHostTestHooks(host).gossipNow();
+      case 'nearbyAliveCheckNow': return localPeerHostTestHooks(host).aliveCheckNow();
       case 'nearbyDiagnostics': return localPeerHostTestHooks(host).nearbyDiagnostics();
       case 'testSession': return localPeerHostTestHooks(host).session(call.args[0]);
       case 'testReconnect': return localPeerHostTestHooks(host).reconnect(call.args[0], call.args[1]);

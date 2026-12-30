@@ -266,6 +266,11 @@ the interrupted file, the match while away with the Back key, and the two walks.
 `ANDROID_SWEEP_ONLY`, each still runs by itself. Starter tags (43) stay alone: they count what two people have
 in common, so nobody may have met before.
 
+**No waiting for the app's own long timers.** What only happens every 5 minutes or once a minute is asked for:
+`__iinpublic_peer_test().aliveCheckNow()` (who on my Nearby list is still there) and the mailbox watcher's own
+alarm, which debug builds take from adb (`letWatcherLook` in spec 48). The real periods are still checked: the five minutes in
+`nearby-v3-service.test.ts`, the watcher's minute in Android's own list of alarms (spec 48).
+
 **The order** starts from the rules above; `improveAndroidOrder` then tries 600 changes on the plan and keeps
 what shortens it. The same phones always get the same order.
 

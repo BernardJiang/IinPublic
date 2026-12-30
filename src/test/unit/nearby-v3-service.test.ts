@@ -570,7 +570,11 @@ describe('NearbyV3Service', () => {
 
     // Someone leaves without a word: the hub's lease lapses and the others drop them by the next check.
     net.phones.get('p3')!.online = false;
-    await idle(12);
+    await idle(7);
+    // The next check now instead of within 5 minutes, as the phone journeys do (native-app/54).
+    await net.phones.get('p0')!.service.aliveCheckNow();
+    expect(net.phones.get('p0')!.service.entries().map((entry) => entry.card.pub).sort()).toEqual(['p1', 'p2']);
+    await idle(5);
     for (const pub of ['p0', 'p1', 'p2']) {
       expect(net.phones.get(pub)!.service.entries().map((entry) => entry.card.pub).sort()).toEqual(['p0', 'p1', 'p2'].filter((p) => p !== pub));
     }

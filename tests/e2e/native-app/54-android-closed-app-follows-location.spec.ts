@@ -44,8 +44,8 @@ const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').
 const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const TRACK = process.env.LOCATION_JOURNEY_TRACK !== '0';
 const MOVE_TIMEOUT_MS = 200_000; // the closed app hears what other apps ask for, once a minute at most
-/** Hiding is told to the hub at once; a phone that already had the card asks it every 5 minutes (nearby design §3.5). */
-const HIDE_TIMEOUT_MS = 360_000;
+/** Hiding is told to the hub within about a minute, as every move is; a card stays a minute without the hub's word. */
+const HIDE_TIMEOUT_MS = 260_000;
 const PROVIDERS = ['gps', 'network', 'fused'];
 const START = { latitude: 32.7157, longitude: -117.1611 }; // San Diego
 const QUIET = { latitude: 32.7767, longitude: -117.0713 }; // 10 km away
@@ -113,6 +113,8 @@ test.describe('A closed app follows the phone', () => {
     await bootstrapNativeWindow(user.window, name, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
     return user;
   };
+  /** The question to the hub that the app sends every 5 minutes, now. */
+  const askWhoIsThere = (user: AndroidUser): Promise<void> => user.window.evaluate(() => (window as any).__iinpublic_peer_test().aliveCheckNow());
   /** Alice's public square on Bob's Nearby list, or null when she is not on it. */
   const listOf = (bobUser: AndroidUser, aliceId: string) => {
     const seenByBob = (): Promise<Point | null> => bobUser.window.evaluate((id) => {
@@ -189,7 +191,10 @@ test.describe('A closed app follows the phone', () => {
 
     let since = Date.now();
     await move(alice, QUIET);
-    await expect.poll(seenByBob, { timeout: HIDE_TIMEOUT_MS, message: 'Alice must leave Bob\'s list at her quiet place' }).toBeNull();
+    // Bob's phone asks the hub every 5 minutes who is still there (nearby design §3.5; the times are in
+    // nearby-v3-service.test.ts). Here it asks every few seconds: waiting for its turn took 4.7 minutes.
+    await expect.poll(async () => { await askWhoIsThere(bobUser); return seenByBob(); },
+      { timeout: HIDE_TIMEOUT_MS, intervals: [3_000], message: 'Alice must leave Bob\'s list at her quiet place' }).toBeNull();
     const hiddenMs = Date.now() - since;
 
     since = Date.now();
@@ -229,7 +234,14 @@ test.describe('A closed app follows the phone', () => {
     // Open and lit, the app follows his position: this proves that the look below can see it.
     await expect.poll(asks, { timeout: 90_000, intervals: [500], message: 'the open app must look for his position' }).toBe(true);
     await sleepAndroidScreen(bob);
-    await new Promise((resolve) => setTimeout(resolve, 40_000)); // a question already asked ends after 30 s
+    // A question already asked ends after 30 s: from then on there must be none.
+    await expect.poll(async () => {
+      for (let look = 0; look < 6; look += 1) {
+        if (await asks()) return true;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      return false;
+    }, { timeout: 40_000, intervals: [500], message: 'the last question did not end' }).toBe(false);
     let looks = 0;
     const until = Date.now() + 75_000; // the page's timer comes every 30 s, at most once a minute with the screen off
     while (Date.now() < until) {
