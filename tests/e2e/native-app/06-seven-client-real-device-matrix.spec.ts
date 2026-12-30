@@ -8,6 +8,7 @@
  * browser-only multi-user tests. It is opt-in because it requires at least one adb
  * device and writes ordinary test talks/contacts into any installed app it uses.
  */
+import { sayRecord } from '../helpers/own-word';
 import { chromium, firefox, test, expect, webkit, type Browser, type Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -90,34 +91,6 @@ function resolveLanIp(): string {
     }
   }
   throw new Error('No LAN IPv4 address found; set NATIVE_APP_ANDROID_HOST.');
-}
-
-async function readCurrentPublicUser(page: Page): Promise<Record<string, unknown>> {
-  return page.evaluate(() => {
-    const app = (window as any).__iinpublic_app?.getApp?.();
-    const pair = app?.gunService?.getStoredPair?.();
-    return {
-      ...(app?.currentUser || {}),
-      ...(pair?.pub ? { pub: pair.pub } : {}),
-      ...(pair?.epub ? { epub: pair.epub } : {}),
-    };
-  });
-}
-
-async function publishPublicUserToHub(user: Record<string, unknown>): Promise<void> {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5_000);
-  try {
-    const response = await fetch(`http://127.0.0.1:${HUB_GUN_PORT}/api/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user),
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`Hub user publish failed: ${response.status}`);
-  } finally {
-    clearTimeout(timeoutId);
-  }
 }
 
 async function runUserSetupStep(
@@ -313,7 +286,7 @@ test.describe('Real-device cross-platform matrix (browsers + macOS app + whichev
     await Promise.all(users.map((user) => runUserSetupStep(
       user,
       'publishing public user',
-      async () => publishPublicUserToHub(await readCurrentPublicUser(user.page)),
+      async () => sayRecord(user.page, `http://127.0.0.1:${HUB_GUN_PORT}`),
     )));
     // Joining seven heterogeneous runtimes can take longer than one room-membership lease. A
     // browser that joined first may also throttle its heartbeat while Playwright drives other

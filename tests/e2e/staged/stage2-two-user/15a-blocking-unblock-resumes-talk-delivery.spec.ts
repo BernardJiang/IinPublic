@@ -47,17 +47,6 @@ async function clickContactRow(page: Page, contact: ReturnType<Page['locator']>)
   await contact.click({ force: true });
 }
 
-async function setBlockViaApi(page: Page, blockerId: string, targetId: string, blocked: boolean): Promise<void> {
-  const base = gunBaseURL();
-  const url = blocked
-    ? `${base}/api/users/${encodeURIComponent(blockerId)}/blocks`
-    : `${base}/api/users/${encodeURIComponent(blockerId)}/blocks/${encodeURIComponent(targetId)}`;
-  const res = blocked
-    ? await page.request.post(url, { data: { targetId } })
-    : await page.request.delete(url);
-  expect(res.ok(), `setBlockViaApi(${blocked}) failed with ${res.status()}`).toBeTruthy();
-}
-
 test.describe('Blocking system — unblock resumes talk delivery', () => {
   let browserTom: Browser;
   let browserJerry: Browser;

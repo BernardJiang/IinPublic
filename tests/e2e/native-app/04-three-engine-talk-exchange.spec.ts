@@ -14,6 +14,7 @@
  * hub for discovery/signaling (see platforms/desktop/main.js). If that turns out not
  * to hold, this spec is the place that should catch it.
  */
+import { sayRecord } from '../helpers/own-word';
 import { chromium, webkit, type Browser, type Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 import * as fs from 'fs';
@@ -89,34 +90,6 @@ function talkSet(authorId: string, owner: string, runId: string): any[] {
   });
 }
 
-async function readCurrentPublicUser(page: Page): Promise<Record<string, unknown>> {
-  return page.evaluate(() => {
-    const app = (window as any).__iinpublic_app?.getApp?.();
-    const user = app?.currentUser || {};
-    const pair = app?.gunService?.getStoredPair?.();
-    return {
-      ...user,
-      ...(pair?.pub ? { pub: pair.pub } : {}),
-      ...(pair?.epub ? { epub: pair.epub } : {}),
-    };
-  });
-}
-
-async function publishPublicUserToHub(user: Record<string, unknown>): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3_000);
-  try {
-    await fetch(`http://127.0.0.1:${HUB_GUN_PORT}/api/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 test.describe('Native app: three-engine talk exchange (Electron + Chromium + WebKit)', () => {
   let chromiumBrowser: Browser | undefined;
   let webkitBrowser: Browser | undefined;
@@ -178,7 +151,7 @@ test.describe('Native app: three-engine talk exchange (Electron + Chromium + Web
     // all three are present (mirrors 02-browser-and-desktop-app-presence.spec.ts's
     // pairwise check, extended to three-way).
     for (const u of users) await forceJoinGlobal(u.page);
-    for (const u of users) await publishPublicUserToHub(await readCurrentPublicUser(u.page));
+    for (const u of users) await sayRecord(u.page, `http://127.0.0.1:${HUB_GUN_PORT}`);
 
     await expect
       .poll(

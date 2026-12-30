@@ -196,16 +196,6 @@ async function publishCurrentPublicUserForRelay(page: Page): Promise<void> {
         new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5_000)),
       ]);
     }
-    const apiBase = app.getBackendApiBase?.();
-    if (!apiBase) return;
-    await Promise.race([
-      fetch(`${apiBase}/api/users`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(user),
-      }).catch(() => undefined),
-      new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5_000)),
-    ]);
   });
 }
 

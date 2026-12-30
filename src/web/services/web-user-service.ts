@@ -32,6 +32,7 @@ import {
   type UserTagsEnvelope,
 } from '../../shared/user-tags';
 import { blockPairHash } from '../../shared/block-pair';
+import { signOwnWord, type BlockWord, type OwnWordKind } from '../../shared/own-word';
 import { HubBlockOutbox, HubRefusal } from './hub-block-outbox';
 import { recordBlockSignal, recordSharedBlockSignal as mergeSharedBlockSignal } from '../../shared/block-signal';
 import { getDefaultTalkIntakeFilters } from '../../shared/talk-intake-filters';
@@ -265,53 +266,37 @@ export class WebUserService {
     );
   }
 
-  private async syncPublicProfileFoundationToApi(user: User): Promise<void> {
-    const apiBase = this.getApiBase();
-    if (!apiBase) return;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
-    try {
-      await fetch(`${apiBase}/api/users/${encodeURIComponent(user.id)}/public-profile-foundation`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          headshot: user.headshot || '',
-          languages: user.languages || ['en'],
-          profile: this.buildPublicUserRecord(user).profile,
-          interests: user.interests || [],
-        }),
-        signal: controller.signal,
-      });
-    } catch {
-      // Best-effort sync only; Gun remains source of truth.
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  private syncPublicProfileFoundationToApiBestEffort(user: User): void {
-    void this.syncPublicProfileFoundationToApi(user).catch(() => {});
-  }
-
+  /**
+   * My whole public record, signed with my keys, so that nobody else can say who I am (src/shared/own-word.ts). The
+   * server takes it from the app; the copy in the shared graph is for a server that lost it, and for others on my Wi-Fi.
+   */
   private async syncPublicUserToApi(user: User): Promise<void> {
     const apiBase = this.getApiBase();
     if (!apiBase) return;
+    let signedAt = 0;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const controller = new AbortController();
       // The phone node now waits for its hub publish before acknowledging the public key.
       const timeout = setTimeout(() => controller.abort(), 10_000);
       const record = this.buildPublicUserRecord(user);
       try {
+        signedAt = Math.max(Date.now(), signedAt + 1);
+        const signed = await this.signAsMe('record', user, record, signedAt);
+        // A phone's node keeps its own copy of what it is sent.
+        if (signed && !this.gunService.isNativeNode?.()) void this.gunService.put(`users/${user.id}`, { signed }).catch(() => {});
         const response = await fetch(`${apiBase}/api/users`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(record),
+          body: JSON.stringify(signed ? { id: user.id, signed } : record),
           signal: controller.signal,
         });
         if (response.ok) {
           this.syncedRegion = record.location.region;
           return;
         }
+        // My clock was ahead once and is right again: the server has a word from "later".
+        const { newest } = await response.json().catch(() => ({})) as { newest?: unknown };
+        if (typeof newest === 'number') signedAt = Math.max(signedAt, newest);
       } catch {
         // Retry below; local Gun remains source of truth if the API path is unavailable.
       } finally {
@@ -319,6 +304,14 @@ export class WebUserService {
       }
       await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
     }
+  }
+
+  /** What I say about myself, signed; undefined for a user who is not the one these keys belong to. */
+  private async signAsMe(kind: OwnWordKind, user: Pick<User, 'id' | 'pub'>, content: object, at = Date.now()): Promise<string | undefined> {
+    const pair = this.gunService.getStoredPair?.();
+    if (!pair?.pub || !pair.priv || !pair.epub) return undefined;
+    const mine = user.pub ? user.pub === pair.pub : this.currentUserProvider?.()?.id === user.id || userIdForKeys(pair) === user.id;
+    return mine ? signOwnWord(kind, user.id, content, pair, at) : undefined;
   }
 
   /**
@@ -330,10 +323,11 @@ export class WebUserService {
    */
   private readonly apiSyncs = new Map<string, { running: Promise<void>; latest: User }>();
 
-  private syncPublicUserToApiBestEffort(user: User): void {
+  /** `changes`: the only fields that are new in `user`; the others may be older than what is on its way. */
+  private syncPublicUserToApiBestEffort(user: User, changes: Partial<User> = user): void {
     const queued = this.apiSyncs.get(user.id);
     if (queued) {
-      queued.latest = { ...queued.latest, ...user };
+      queued.latest = { ...queued.latest, ...changes };
       return;
     }
     const entry = { latest: user, running: Promise.resolve() };
@@ -700,8 +694,8 @@ export class WebUserService {
   async getUser(userId: string): Promise<User> {
     // The local graph can hold a partial users/<id> node (e.g. offline, before the full record ever
     // synced); never let its Gun metadata or a missing id leak out — callers merge, not replace.
-    const found = ((await this.gunService.get(`users/${userId}`)) ?? {}) as User & { _?: unknown };
-    const { _: _gunMeta, ...rest } = this.gunService.peerKeys?.checked<User & { _?: unknown }>(userId, found) ?? found;
+    const found = ((await this.gunService.get(`users/${userId}`)) ?? {}) as User & { _?: unknown; signed?: unknown };
+    const { _: _gunMeta, signed: _signed, ...rest } = this.gunService.peerKeys?.checked<User & { _?: unknown; signed?: unknown }>(userId, found) ?? found;
     // Contacts are private-only: the public record's `knownPeople: []` comes back from Gun as a
     // node reference object, which must never stand in for the list when there is no private data.
     const user = { ...rest, id: userId, knownPeople: Array.isArray(rest.knownPeople) ? rest.knownPeople : [] } as User;
@@ -756,7 +750,8 @@ export class WebUserService {
     const pub = current?.pub || pair?.pub;
     const epub = current?.epub || pair?.epub;
     if (current?.id === userId && pub) {
-      this.syncPublicUserToApiBestEffort({ ...current, stageName: newStageName, pub, ...(epub ? { epub } : {}) });
+      const changes = { stageName: newStageName, pub, ...(epub ? { epub } : {}) };
+      this.syncPublicUserToApiBestEffort({ ...current, ...changes }, changes);
     }
     await this.gunService.put(`users/${userId}`, { stageName: newStageName });
   }
@@ -800,7 +795,10 @@ export class WebUserService {
       await this.gunService.put(`users/${userId}`, this.buildPublicUserRecord(nextUser));
       await this.putPublicProfileFoundation(nextUser);
       this.putUserTagsBestEffort(nextUser);
-      this.syncPublicProfileFoundationToApiBestEffort(nextUser);
+      const { languages, profile, interests, headshot = '' } = nextUser;
+      const changes = { languages, profile, interests, headshot };
+      const me = this.currentUserProvider?.();
+      this.syncPublicUserToApiBestEffort({ ...(me?.id === userId ? me : nextUser), ...changes }, changes);
     });
     return nextUser;
   }
@@ -815,7 +813,7 @@ export class WebUserService {
   async publishErased(user: User, before?: User): Promise<void> {
     if (before) this.lastPublishedTags.set(user.id, buildUserTagsEnvelope(before.interests ?? [], new Date()));
     const tell = async (): Promise<void> => {
-      await Promise.all([this.putPublicProfileFoundation(user), this.putUserTags(user), this.syncPublicProfileFoundationToApi(user)]);
+      await Promise.all([this.putPublicProfileFoundation(user), this.putUserTags(user), this.syncPublicUserForRelay({ ...user, headshot: user.headshot ?? '' })]);
     };
     if (!before && typeof navigator !== 'undefined' && navigator.onLine === false) window.addEventListener('online', () => void tell().catch(() => {}), { once: true });
     await tell();
@@ -1001,20 +999,22 @@ export class WebUserService {
    * client's own SEA-private `blockedUserIds` remains the sole source of truth for what this
    * account has blocked.
    */
-  private async updateBlockAtApi(userId: string, targetId: string, blocked: boolean): Promise<boolean | null> {
+  private async updateBlockAtApi(userId: string, targetId: string, blocked: boolean, at = Date.now()): Promise<boolean | null> {
     const apiBase = this.getApiBase();
     if (!apiBase) return null;
     const url = blocked
       ? `${apiBase}/api/users/${encodeURIComponent(userId)}/blocks`
       : `${apiBase}/api/users/${encodeURIComponent(userId)}/blocks/${encodeURIComponent(targetId)}`;
-    const response = await fetchWithTimeout(url, blocked
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ targetId }),
-        }
-      : { method: 'DELETE' });
+    const signed = await this.signAsMe('block', { id: userId }, { about: targetId, blocked } satisfies BlockWord, at);
+    if (!signed) throw new Error('my keys are not loaded yet'); // asked again later: without them the hub would refuse it for good
+    const response = await fetchWithTimeout(url, {
+      method: blocked ? 'POST' : 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...(blocked ? { targetId } : {}), signed }),
+    });
     if (!response.ok) {
+      const { newest } = await response.json().catch(() => ({})) as { newest?: unknown };
+      if (typeof newest === 'number' && newest >= at) return this.updateBlockAtApi(userId, targetId, blocked, newest + 1); // as for the record
       const refused = response.status >= 400 && response.status < 500 && ![408, 425, 429].includes(response.status);
       throw new (refused ? HubRefusal : Error)(`Failed to ${blocked ? 'block' : 'unblock'} user: HTTP ${response.status}`);
     }
@@ -1053,7 +1053,7 @@ export class WebUserService {
 
   private readonly hubBlocks = new HubBlockOutbox((userId, targetId, blocked) => this.updateBlockAtApi(userId, targetId, blocked));
 
-  /** Blocks an earlier session could not tell the hub; call it once the app's data is loaded. */
+  /** Blocks an earlier session could not tell the hub; call it once the app's data, my keys and I are loaded. */
   resumeHubBlocks(): void { this.hubBlocks.resume(); }
 
   /**
@@ -1135,6 +1135,11 @@ export class WebUserService {
 
   /** Only this field: the other numbers are other people's, and the hub's to count. */
   async updateReputationVisibility(userId: string, isHidden: boolean): Promise<void> {
+    const me = this.currentUserProvider?.();
+    if (me?.id === userId) {
+      const changes = { reputation: { ...me.reputation, isHidden } };
+      this.syncPublicUserToApiBestEffort({ ...me, ...changes }, changes);
+    }
     await this.gunService.put(`users/${userId}/reputation`, { isHidden });
   }
 

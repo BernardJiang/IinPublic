@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { afterSync } from './timing';
+import { sayBlock } from './own-word';
 import { gunBaseURL } from './ports';
 import { dismissNotificationOverlays } from './durable-ui';
 import { submitTalkEditorAndWaitForOut } from './talk-demo-ui';
@@ -13,12 +14,11 @@ export async function unblockSenderFromReceivers(
   senderId: string,
   receiverIds: string[],
 ): Promise<void> {
-  const base = gunBaseURL();
   const me = String(senderId || '').trim();
   for (const target of receiverIds) {
     const other = String(target || '').trim();
     if (!me || !other || me === other) continue;
-    await page.request.delete(`${base}/api/users/${encodeURIComponent(me)}/blocks/${encodeURIComponent(other)}`).catch(() => {});
+    await sayBlock(page, gunBaseURL(), other, false);
   }
   await page.evaluate(
     async ({ receiverIds: ids }) => {
@@ -74,13 +74,12 @@ export async function ensureNoBlockBetween(
   pageB: Page,
   userIdB: string,
 ): Promise<void> {
-  const base = gunBaseURL();
   for (const [page, blocker, target] of [
     [pageA, userIdA, userIdB],
     [pageB, userIdB, userIdA],
   ] as const) {
     if (!blocker || !target) continue;
-    await page.request.delete(`${base}/api/users/${encodeURIComponent(blocker)}/blocks/${encodeURIComponent(target)}`).catch(() => {});
+    await sayBlock(page, gunBaseURL(), target, false);
   }
   await pageA.evaluate(
     async ({ otherId }) => {
@@ -113,7 +112,7 @@ export async function ensureNoBlockBetween(
           [pageB, userIdB, userIdA],
         ] as const) {
           const res = await page.request.get(
-            `${base}/api/users/${encodeURIComponent(viewer)}/block-status/${encodeURIComponent(peer)}`,
+            `${gunBaseURL()}/api/users/${encodeURIComponent(viewer)}/block-status/${encodeURIComponent(peer)}`,
           );
           if (!res.ok()) return 'http';
           const body = (await res.json()) as { eitherBlocked?: boolean };

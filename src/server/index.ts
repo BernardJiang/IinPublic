@@ -129,7 +129,10 @@ class IinPublicServer {
       remember: !resolveEmbeddedNodeConfig(process.env).enabled,
       onRefused: (userId) => logger.warn(`[user-keys] other keys refused for ${userId.slice(0, 8)}`),
     });
-    this.gun = attachGun(this.server, this.userKeys);
+    this.gun = attachGun(this.server, this.userKeys, (userId, signed) => {
+      // One that is not theirs, or older than what is known, is left out without a word.
+      void this.userService.hearSignedRecord(userId, signed).catch(() => undefined);
+    });
   }
 
   private setupMiddleware(): void {

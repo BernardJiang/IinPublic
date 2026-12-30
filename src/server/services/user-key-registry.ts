@@ -4,7 +4,7 @@
  * stays, across restarts, and a record with other keys is refused. It takes them from what an app sends to the hub
  * itself, at each start, never from the shared graph. A phone's own node checks only what an ID proves.
  *
- * It also remembers whose app signs its looks into the mailbox (mailbox-look-gate.ts).
+ * It also remembers whose app signs what it says and asks for that person (mailbox-look-gate.ts, own-word-book.ts).
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,12 +99,12 @@ export class UserKeyRegistry {
     return true;
   }
 
-  /** Must a look into this user's mailbox be signed? Whoever has a keyed ID has an app that signs. */
+  /** Must a look into this user's mailbox, or a word about them, be signed? Whoever has a keyed ID has an app that signs. */
   mustSign(userId: string): boolean {
     return isKeyedUserId(userId) || this.signing.has(userId);
   }
 
-  /** This user's app signs, with keys that `accepts` has let pass: from now on nobody looks into their mailbox without. */
+  /** This user's app signs, with keys that `accepts` has let pass: from now on nothing goes for them without. */
   nowSigns(userId: string): void {
     if (this.mustSign(userId) || (!this.keys.has(userId) && userId !== TECHSUPPORT_ROOT_USER_ID)) return;
     this.signing.add(userId);

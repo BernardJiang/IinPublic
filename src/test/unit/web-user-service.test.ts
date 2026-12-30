@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { PeerKeyBook } from '../../core/peer-key-book';
 import { isKeyedUserId, userIdForKeys } from '../../shared/user-key-id';
 import { WebUserService } from '../../web/services/web-user-service';
@@ -5,12 +6,21 @@ import type { GunPair } from '../../web/services/gun-bridge';
 import type { User } from '../../shared/types';
 import { getDefaultTalkIntakeFilters } from '../../shared/talk-intake-filters';
 import { publicLocationFor } from '../../shared/public-location';
+import { ownWordTime, readOwnWord } from '../../shared/own-word';
 
+// A real signing key: what the app says about its user goes out signed.
+const jwk = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
 const pair: GunPair = {
-  pub: 'pub-key',
-  priv: 'priv-key',
+  pub: `${jwk.x}.${jwk.y}`,
+  priv: jwk.d!,
   epub: 'epub-key',
   epriv: 'epriv-key',
+};
+
+/** The record in a request to the hub: signed, or plain from an app that has no keys. */
+const recordIn = (init?: RequestInit): any => {
+  const body = JSON.parse(String(init?.body ?? '{}'));
+  return body.signed ? JSON.parse(JSON.parse(body.signed).content) : body;
 };
 
 describe('WebUserService', () => {
@@ -614,8 +624,7 @@ describe('WebUserService', () => {
     const posted: string[] = [];
     let releaseFirst: () => void = () => {};
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body ?? '{}'));
-      posted.push(body.stageName);
+      posted.push(recordIn(init).stageName);
       // The first sync (the generated name) is slow; later ones answer at once.
       if (posted.length === 1) return new Promise((resolve) => { releaseFirst = () => resolve({ ok: true } as Response); });
       return Promise.resolve({ ok: true } as Response);
@@ -628,7 +637,7 @@ describe('WebUserService', () => {
       let current: any = user;
       service.setCurrentUserProvider(() => current);
       (service as any).syncPublicUserToApiBestEffort(user);
-      await Promise.resolve(); // on its way before the rename
+      while (!posted.length) await new Promise((resolve) => setTimeout(resolve, 1)); // on its way before the rename
       current = { ...user, stageName: 'Ben Starter' };
       await service.updateStageName('user-1', 'Ben Starter');
       expect(posted).toEqual(['Userabc']); // the rename waits for the sync in flight
@@ -651,7 +660,7 @@ describe('WebUserService', () => {
     g.window = { location: { protocol: 'http:', hostname: '127.0.0.1', port: '3001' } };
     const posted: string[] = [];
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
-      posted.push(JSON.parse(String(init?.body ?? '{}')).location.region);
+      posted.push(recordIn(init).location.region);
       return Promise.resolve({ ok: true } as Response);
     }) as unknown as typeof fetch;
     try {
@@ -689,13 +698,14 @@ describe('WebUserService', () => {
     g.window = { location: { protocol: 'http:', hostname: '127.0.0.1', port: '3001' } };
     const posted: Array<{ stageName: string; pub?: string }> = [];
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
-      posted.push(JSON.parse(String(init?.body ?? '{}')));
+      posted.push(recordIn(init));
       return Promise.resolve({ ok: true } as Response);
     }) as unknown as typeof fetch;
     try {
-      let ackGunWrite: () => void = () => {};
+      const gunWrites: Array<() => void> = [];
+      const ackGunWrite = () => gunWrites.forEach((ack) => ack());
       const gunService = {
-        put: jest.fn(() => new Promise<void>((resolve) => { ackGunWrite = resolve; })),
+        put: jest.fn(() => new Promise<void>((resolve) => { gunWrites.push(resolve); })),
         getStoredPair: jest.fn(() => pair),
       };
       /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
@@ -711,6 +721,125 @@ describe('WebUserService', () => {
       if (hadWindow) g.window = previousWindow;
       else delete g.window;
     }
+  });
+
+  describe('what I say about myself goes out signed (own-word.ts)', () => {
+    const me = () => ({
+      id: 'user-1', stageName: 'Alice', knownPeople: [], profile: [], languages: ['en'], interests: [], headshot: 'old.png',
+      reputation: { blockCount: 0, isHidden: false },
+    }) as any;
+    let realFetch: typeof fetch;
+    let previousWindow: unknown;
+    let sent: Array<{ url: string; method?: string | undefined; body: any }>;
+    let answers: Array<{ ok: boolean; body: unknown }>;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+    beforeEach(() => {
+      realFetch = global.fetch;
+      previousWindow = (globalThis as any).window;
+      (globalThis as any).window = { location: { protocol: 'http:', hostname: '127.0.0.1', port: '3001' } };
+      sent = [];
+      answers = [];
+      global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+        if (init?.method) sent.push({ url: String(url), method: init.method, body: JSON.parse(String(init.body ?? '{}')) });
+        const answer = answers.shift() ?? { ok: true, body: {} };
+        return { ok: answer.ok, status: answer.ok ? 200 : 409, json: async () => answer.body } as Response;
+      }) as unknown as typeof fetch;
+    });
+    afterEach(() => {
+      global.fetch = realFetch;
+      if (previousWindow === undefined) delete (globalThis as any).window;
+      else (globalThis as any).window = previousWindow;
+    });
+    const serviceFor = (user: any, options: { node?: boolean } = {}) => {
+      const gunService = {
+        put: jest.fn().mockResolvedValue(undefined), putPrivate: jest.fn().mockResolvedValue(undefined), get: jest.fn().mockResolvedValue(null),
+        getPrivate: jest.fn().mockResolvedValue(null), getStoredPair: (): typeof pair | null => pair, isNativeNode: () => Boolean(options.node),
+      };
+      const service = new WebUserService(gunService as any);
+      service.setCurrentUserProvider(() => user);
+      return { service, gunService };
+    };
+
+    it('the record, whole, and a copy of it for the shared graph; a phone leaves that to its node', async () => {
+      for (const node of [false, true]) {
+        sent.length = 0;
+        const { service, gunService } = serviceFor(me(), { node });
+        await service.syncPublicUserForRelay(me());
+        expect(sent).toHaveLength(1);
+        expect(Object.keys(sent[0]!.body)).toEqual(['id', 'signed']);
+        const said = await readOwnWord<any>('record', 'user-1', sent[0]!.body.signed);
+        expect(said).toMatchObject({ content: { stageName: 'Alice', headshot: 'old.png' }, keys: { pub: pair.pub, epub: pair.epub } });
+        const copies = gunService.put.mock.calls.filter(([, value]) => value.signed);
+        expect(copies).toEqual(node ? [] : [['users/user-1', { signed: sent[0]!.body.signed }]]);
+      }
+    });
+
+    it('never somebody else\'s record with my keys', async () => {
+      const { service } = serviceFor(me());
+      await service.syncPublicUserForRelay({ ...me(), id: 'user-2', stageName: 'Bob' });
+      await service.syncPublicUserForRelay({ ...me(), pub: 'other.pub' });
+      expect(sent.map(({ body }) => body.signed)).toEqual([undefined, undefined]);
+    });
+
+    it('signs again with a later time when the hub has a word from "later" (my clock was ahead once)', async () => {
+      const newest = Date.now() + 3_600_000;
+      answers = [{ ok: false, body: { error: 'newer', newest } }];
+      const { service } = serviceFor(me());
+      await service.syncPublicUserForRelay(me());
+      expect(sent).toHaveLength(2);
+      expect(ownWordTime(sent[1]!.body.signed)).toBe(newest + 1);
+    });
+
+    it('a new profile and a removed picture are in it, with the name I have by now', async () => {
+      const { service } = serviceFor({ ...me(), stageName: 'Alice Newname' });
+      const profile = [{ id: 'q', question: 'Tea?', answer: 'Yes', isAuto: false, answeredAt: new Date(), visibility: 'public' }] as any;
+      await service.updateProfileFoundation('user-1', { languages: ['fr'], profile, interests: [] }, me());
+      await settled();
+      expect(sent).toHaveLength(1);
+      expect(recordIn({ body: JSON.stringify(sent[0]!.body) })).toMatchObject({
+        stageName: 'Alice Newname', languages: ['fr'], headshot: '', profile: [{ answer: 'Yes' }],
+      });
+    });
+
+    it('"hide my credit" reaches the hub', async () => {
+      const { service } = serviceFor(me());
+      await service.updateReputationVisibility('user-1', true);
+      await settled();
+      expect(sent.map(({ body }) => recordIn({ body: JSON.stringify(body) }).reputation.isHidden)).toEqual([true]);
+    });
+
+    it('a block and an unblock say about whom', async () => {
+      const { service } = serviceFor({ ...me(), pub: pair.pub });
+      await service.blockUser('user-1', 'user-2');
+      await settled();
+      await service.unblockUser('user-1', 'user-2');
+      await settled();
+      const words = sent.filter(({ url }) => url.includes('/blocks'));
+      expect(words.map(({ method }) => method)).toEqual(['POST', 'DELETE']);
+      expect(await Promise.all(words.map(async ({ body }) => (await readOwnWord('block', 'user-1', body.signed))?.content)))
+        .toEqual([{ about: 'user-2', blocked: true }, { about: 'user-2', blocked: false }]);
+    });
+
+    it('a block never goes out unsigned: it waits until my keys are there', async () => {
+      const { service, gunService } = serviceFor({ ...me(), pub: pair.pub });
+      gunService.getStoredPair = () => null;
+      await service.blockUser('user-1', 'user-2');
+      await settled();
+      expect(sent.filter(({ url }) => url.includes('/blocks'))).toEqual([]);
+      gunService.getStoredPair = () => pair;
+      service.resumeHubBlocks();
+      await settled();
+      expect(sent.filter(({ url }) => url.includes('/blocks')).map(({ body }) => Boolean(body.signed))).toEqual([true]);
+    });
+
+    it('an unblock counts although my clock was ahead when I blocked', async () => {
+      const newest = Date.now() + 3_600_000;
+      answers = [{ ok: false, body: { error: 'newer', newest } }];
+      const { service } = serviceFor({ ...me(), pub: pair.pub });
+      await service.unblockUser('user-1', 'user-2');
+      await settled();
+      expect(sent.filter(({ url }) => url.includes('/blocks')).map(({ body }) => ownWordTime(body.signed)! > newest)).toEqual([false, true]);
+    });
   });
 
   // F5 (docs/testing/gui-responsiveness-audit.md): a block must hold on this device even when the
@@ -746,7 +875,9 @@ describe('WebUserService', () => {
       };
       /* eslint-disable-next-line @typescript-eslint/no-explicit-any */
       const service = new WebUserService(gunService as any);
+      service.setCurrentUserProvider(() => user as unknown as User);
       await expect(service.blockUser('user-1', 'user-2')).resolves.toEqual(['user-2']);
+      await new Promise((resolve) => setTimeout(resolve, 100)); // signed, then sent
       expect(fetchSpy).toHaveBeenCalledWith(
         expect.stringContaining('/api/users/user-1/blocks'),
         expect.objectContaining({ method: 'POST' }),

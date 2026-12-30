@@ -15,7 +15,7 @@ import { isLoopbackEmbeddedNode, isPlaintextHttpAllowed } from '../tls-mode';
 import { resolveP2PRuntimeFlags } from '../../shared/p2p-runtime';
 import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
 import { CONFIG } from '../../shared/config';
-import { installUserKeyGuard } from '../services/user-key-guard';
+import { installUserKeyGuard, type SignedRecordTaker } from '../services/user-key-guard';
 import type { UserKeyRegistry } from '../services/user-key-registry';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
@@ -314,7 +314,7 @@ export function resolveUpstreamHubPeers(
 
 let gunConsoleGuarded = false;
 
-export function attachGun(server: HttpServer, userKeys: UserKeyRegistry): any {
+export function attachGun(server: HttpServer, userKeys: UserKeyRegistry, takeRecord?: SignedRecordTaker): any {
   // Gun's "chain not yet supported" warning dumps the whole graph per call (gun-console-guard.ts).
   if (!gunConsoleGuarded) {
     installGunConsoleGuard();
@@ -351,7 +351,7 @@ export function attachGun(server: HttpServer, userKeys: UserKeyRegistry): any {
     installLogTail();
   }
   installGunListenerRelease(Gun);
-  installUserKeyGuard(Gun, userKeys);
+  installUserKeyGuard(Gun, userKeys, takeRecord);
   // A write counts as saved once it is in a small append-only file, before Radisk's own flush: a
   // phone killed in between loses nothing (D10). IINPUBLIC_RADISK_JOURNAL=0 turns it off.
   if (embedded.enabled && process.env.IINPUBLIC_RADISK_JOURNAL !== '0') {

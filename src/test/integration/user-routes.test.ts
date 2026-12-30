@@ -68,6 +68,7 @@ describe('user routes', () => {
         knownPeople: [{ userId: 'friend' }], blockedUserIds: ['blocked'],
       }),
       updatePublicProfileFoundation: jest.fn().mockResolvedValue(undefined),
+      assertUnsignedAllowed: jest.fn(),
       isBlocked: jest.fn().mockResolvedValue(false),
     };
     registerUserRoutes(app, { userService: userService as any });
@@ -138,10 +139,10 @@ describe('user routes', () => {
     it('forwards a block and an unblock to the hub', async () => {
       const setBlock = jest.fn().mockResolvedValue(undefined);
       const { app } = build({ setBlock });
-      await request(app).post('/api/users/bob/blocks').send({ targetId: 'alice' }).expect(200);
-      await request(app).delete('/api/users/bob/blocks/alice').expect(200);
-      expect(setBlock).toHaveBeenNthCalledWith(1, 'bob', 'alice', true);
-      expect(setBlock).toHaveBeenNthCalledWith(2, 'bob', 'alice', false);
+      await request(app).post('/api/users/bob/blocks').send({ targetId: 'alice', signed: 'yes, bob' }).expect(200);
+      await request(app).delete('/api/users/bob/blocks/alice').send({ signed: 'no, bob' }).expect(200);
+      expect(setBlock).toHaveBeenNthCalledWith(1, 'bob', 'alice', true, 'yes, bob');
+      expect(setBlock).toHaveBeenNthCalledWith(2, 'bob', 'alice', false, 'no, bob');
     });
 
     it('without a network the block waits, and the hub gets it later; its old word about me does not count meanwhile (BUG-15)', async () => {
@@ -155,7 +156,7 @@ describe('user routes', () => {
       online = true;
       hubOutbox.hubAnswered();
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(setBlock).toHaveBeenLastCalledWith('bob', 'alice', false);
+      expect(setBlock).toHaveBeenLastCalledWith('bob', 'alice', false, undefined);
       expect(hubOutbox.waiting()).toBe(0);
       expect((await request(app).get('/api/users/bob/block-status/alice').expect(200)).body.blocked).toBe(true);
     });

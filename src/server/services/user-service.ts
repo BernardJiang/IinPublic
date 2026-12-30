@@ -1,6 +1,7 @@
 import { User, Reputation, GPSCoordinate, TalkIntakeFilters, QuestionAnswer, Tag } from '../../shared/types';
 import { GunService } from './gun-service';
 import { UserKeyRegistry } from './user-key-registry';
+import { OlderOwnWordError, ForeignUserKeysError, OwnWordBook, UnsignedOwnWordError } from './own-word-book';
 import { generateRandomStageName } from '../../shared/user-utils';
 import { getDefaultTalkIntakeFilters, normalizeCustomBlockedTerms } from '../../shared/talk-intake-filters';
 import { CONFIG } from '../../shared/config';
@@ -9,6 +10,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { assertBlockTargetAllowed, assertStageNameAllowed, TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { buildUserTagsEnvelope, USER_TAGS_KEY } from '../../shared/user-tags';
 import { blockPairHash } from '../../shared/block-pair';
+import type { BlockWord } from '../../shared/own-word';
 import { LocationPrivacy } from '../../shared/location';
 import {
   FRIEND_MARK_COUNTS_KEY,
@@ -31,13 +33,6 @@ const AGE_VERIF_KEY = 'user-age-verification';
 /** The public read's limit on the age-verification record. */
 export const AGE_VERIFICATION_PUBLIC_READ_MS = 500;
 
-/** A record that gives a user ID keys which are not its own (user-key-registry.ts). */
-export class ForeignUserKeysError extends Error {
-  constructor() {
-    super('These keys do not belong to this user ID');
-  }
-}
-
 export class UserService {
   private readonly recentBlockMutations = new Map<string, boolean>();
   private readonly recentPublicProfileFoundations = new Map<string, {
@@ -57,10 +52,14 @@ export class UserService {
   /** Block changes per target, one at a time (see serializeBlockChange). */
   private readonly blockChangeQueue = new Map<string, Promise<unknown>>();
 
+  private readonly ownWords: OwnWordBook;
+
   constructor(
     private gunService: GunService,
     private readonly userKeys = new UserKeyRegistry({ dir: null }),
-  ) {}
+  ) {
+    this.ownWords = new OwnWordBook(userKeys);
+  }
 
   /** E2E / test-only: in-memory block overrides survive Gun graph clears. */
   resetBlockMutationsForTesting(): void {
@@ -72,6 +71,7 @@ export class UserService {
     this.recentFriendMarkStates.clear();
     this.recentPersonMarks.clear();
     this.userKeys.resetForTesting();
+    this.ownWords.resetForTesting();
   }
 
   private parseJsonArray<T>(value: unknown, fallback: T[]): T[] {
@@ -343,7 +343,35 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     return user;
   }
 
+  /**
+   * A person's public record as they signed it (src/shared/own-word.ts). The whole record is theirs: it replaces what
+   * was known, profile and tags too.
+   */
+  async takeSignedRecord(userId: string, signed: unknown, from: 'app' | 'graph' = 'app'): Promise<User> {
+    const said = await this.ownWords.take<Partial<User>>('record', userId, signed, '', from);
+    const user = this.storePublicUser({ ...said.content, id: userId, ...said.keys }, { signed, headshot: said.content.headshot || '' });
+    this.keepPublicProfileFoundation(userId, said.content);
+    return user;
+  }
+
+  /** A copy of it in the shared graph, from whoever has one: how a server that was restarted gets the records back. */
+  async hearSignedRecord(userId: string, signed: string): Promise<void> {
+    if (!this.ownWords.knows('record', userId, signed)) await this.takeSignedRecord(userId, signed, 'graph');
+  }
+
+  /** For what comes without a signature: throws when this person's app signs what it says. */
+  assertUnsignedAllowed(userId: string): void {
+    this.ownWords.assertUnsignedAllowed(userId);
+  }
+
+  /** The record of an app before 1.0.519, which does not sign it. */
   async upsertPublicUser(userData: Partial<User>): Promise<User> {
+    if (userData.id) this.ownWords.assertUnsignedAllowed(userData.id);
+    return this.storePublicUser(userData);
+  }
+
+  /** `alsoInGraph`: fields for the shared graph only, where whoever reads the record can check its signature. */
+  private storePublicUser(userData: Partial<User>, alsoInGraph: Record<string, unknown> = {}): User {
     const id = userData.id || uuidv4();
     const stageName = userData.stageName || generateRandomStageName();
     assertStageNameAllowed(stageName, {
@@ -384,7 +412,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     };
     const publicUser = this.publicUserRecord(user);
     this.recentPublicUsers.set(user.id, publicUser);
-    this.gunService.putFast(`users/${user.id}`, publicUser);
+    this.gunService.putFast(`users/${user.id}`, { ...publicUser, ...alsoInGraph });
     return publicUser;
   }
 
@@ -401,8 +429,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     // renamed users show their original generated name everywhere, forever). Overlay fresh
     // primitive fields from the live graph on top of the cached record; nested fields keep
     // the cached shape (Gun returns soul refs for children, which must not clobber them).
-    const cached = this.recentPublicUsers.get(userId) as User | undefined;
-    const cachedPublicProfile = this.recentPublicProfileFoundations.get(userId);
+    const hadPublicProfile = this.recentPublicProfileFoundations.has(userId);
     // These two Gun reads don't depend on each other's result — running them sequentially
     // (as this used to) stacked their timeouts additively, which was the bulk of a slow
     // getUser call. Fire both at once; see the reputation/blockCount pair below for the other
@@ -419,7 +446,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     const ageVerificationRead = this.recentAgeVerificationWrites.has(userId) ? undefined : this.readPublicAgeVerification(userId);
     const [fromGun, publicProfileFromGun] = await Promise.all([
       this.gunService.getOptional(`users/${userId}`, 500) as Promise<Record<string, unknown> | null>,
-      cachedPublicProfile
+      hadPublicProfile
         ? Promise.resolve(null)
         : (this.gunService.getOptional(`${PUBLIC_PROFILE_FOUNDATION_KEY}/${userId}`, 500) as Promise<
             | {
@@ -432,8 +459,12 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
             | null
           >),
     ]);
+    if (fromGun) delete fromGun.signed;
+    // Read after the graph: asking it can bring in the person's signed record.
+    const cached = this.recentPublicUsers.get(userId) as User | undefined;
+    const cachedPublicProfile = this.recentPublicProfileFoundations.get(userId);
     let user: User | null = cached ?? (fromGun as User | null);
-    if (cached && fromGun && typeof fromGun === 'object') {
+    if (cached && fromGun && typeof fromGun === 'object' && !this.ownWords.hasSigned(userId)) {
       const overlay: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(fromGun)) {
         if (key === '_' || key === 'id') continue;
@@ -498,7 +529,25 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     userId: string,
     updates: { headshot?: string; languages?: string[]; profile?: QuestionAnswer[]; interests?: Tag[] },
   ): Promise<void> {
-    const fullNode = {
+    const { kept, inGraph } = this.publicProfileNodes(updates);
+    await this.gunService.put(`${PUBLIC_PROFILE_FOUNDATION_KEY}/${userId}`, inGraph);
+    await this.gunService.put(`${USER_TAGS_KEY}/${userId}`, buildUserTagsEnvelope(updates.interests));
+    // Internal callers may still supply a full profile; the unauthenticated HTTP route filters
+    // it to public rows before calling this method.
+    this.recentPublicProfileFoundations.set(userId, kept);
+  }
+
+  /** The same from a signed record, without waiting for the graph. */
+  private keepPublicProfileFoundation(userId: string, record: Partial<User>): void {
+    const publicRows = (Array.isArray(record.profile) ? record.profile : []).filter((entry) => (entry?.visibility || 'public') === 'public');
+    const { kept, inGraph } = this.publicProfileNodes({ ...record, profile: publicRows });
+    this.recentPublicProfileFoundations.set(userId, kept);
+    this.gunService.putFast(`${PUBLIC_PROFILE_FOUNDATION_KEY}/${userId}`, inGraph);
+    this.gunService.putFast(`${USER_TAGS_KEY}/${userId}`, buildUserTagsEnvelope(record.interests));
+  }
+
+  private publicProfileNodes(updates: { headshot?: string; languages?: string[]; profile?: QuestionAnswer[]; interests?: Tag[] }) {
+    const kept = {
       headshot: updates.headshot || '',
       languagesJson: JSON.stringify(Array.isArray(updates.languages) ? updates.languages : ['en']),
       profileJson: JSON.stringify(Array.isArray(updates.profile) ? updates.profile : []),
@@ -508,16 +557,15 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     const publicProfile = (updates.profile || []).filter((entry) =>
       String((entry as QuestionAnswer & { visibility?: string }).visibility || 'public') === 'public',
     );
-    await this.gunService.put(`${PUBLIC_PROFILE_FOUNDATION_KEY}/${userId}`, {
-      ...fullNode,
-      profileJson: JSON.stringify(publicProfile),
-      // Tombstone the old plaintext field on update; omission leaves an earlier Gun value intact.
-      fullProfileJson: null,
-    });
-    await this.gunService.put(`${USER_TAGS_KEY}/${userId}`, buildUserTagsEnvelope(updates.interests));
-    // Internal callers may still supply a full profile; the unauthenticated HTTP route filters
-    // it to public rows before calling this method.
-    this.recentPublicProfileFoundations.set(userId, fullNode);
+    return {
+      kept,
+      inGraph: {
+        ...kept,
+        profileJson: JSON.stringify(publicProfile),
+        // Tombstone the old plaintext field on update; omission leaves an earlier Gun value intact.
+        fullProfileJson: null,
+      },
+    };
   }
 
   /** True if `ownerId` has saved `candidateId` under knownPeople (public Gun path). */
@@ -586,7 +634,8 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     };
   }
 
-  async blockUser(blockerId: string, targetId: string): Promise<{ changed: boolean }> {
+  /** `signed`: the blocker's own word (src/shared/own-word.ts); without it only for an app that does not sign yet. */
+  async blockUser(blockerId: string, targetId: string, signed?: string): Promise<{ changed: boolean }> {
     if (!blockerId || !targetId) {
       throw new Error('blockerId and targetId required');
     }
@@ -595,6 +644,7 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     }
     // TechSupport is unblockable (docs/TODO.md K6). Refuse before any edge is written.
     assertBlockTargetAllowed(targetId);
+    if (!await this.takeBlockWord(blockerId, targetId, true, signed)) return { changed: false };
     return this.serializeBlockChange(targetId, () => this.applyBlock(blockerId, targetId));
   }
 
@@ -618,10 +668,27 @@ private static readonly DEFAULT_REPUTATION: Reputation = {
     return { changed: true };
   }
 
-  async unblockUser(blockerId: string, targetId: string): Promise<{ changed: boolean }> {
+  /** False when there is a newer word already. Throws when it is not the blocker's. */
+  private async takeBlockWord(blockerId: string, targetId: string, blocked: boolean, signed?: string): Promise<boolean> {
+    if (!signed) {
+      this.ownWords.assertUnsignedAllowed(blockerId);
+      return true;
+    }
+    try {
+      const said = await this.ownWords.take<BlockWord>('block', blockerId, signed, targetId);
+      if (said.content.blocked !== blocked) throw new UnsignedOwnWordError();
+      return true;
+    } catch (error) {
+      if (error instanceof OlderOwnWordError) return false;
+      throw error;
+    }
+  }
+
+  async unblockUser(blockerId: string, targetId: string, signed?: string): Promise<{ changed: boolean }> {
     if (!blockerId || !targetId) {
       throw new Error('blockerId and targetId required');
     }
+    if (!await this.takeBlockWord(blockerId, targetId, false, signed)) return { changed: false };
     return this.serializeBlockChange(targetId, () => this.applyUnblock(blockerId, targetId));
   }
 

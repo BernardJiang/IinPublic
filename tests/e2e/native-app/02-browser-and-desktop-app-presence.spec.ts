@@ -1,3 +1,4 @@
+import { sayRecord } from '../helpers/own-word';
 import { chromium, firefox, type Browser, type Page } from '@playwright/test';
 import { test, expect } from '@playwright/test';
 import * as fs from 'fs';
@@ -42,21 +43,6 @@ async function readCurrentPublicUser(page: { evaluate: <T>(fn: () => T | Promise
       ...(pair?.epub ? { epub: pair.epub } : {}),
     };
   });
-}
-
-async function publishPublicUserToHub(user: Record<string, unknown>): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3_000);
-  try {
-    await fetch(`http://127.0.0.1:${HUB_GUN_PORT}/api/users`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(user),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 async function createLocalDirectConversation(
@@ -236,8 +222,8 @@ test.describe('Native app: browser + Electron app shared hub presence', () => {
 
     await forceJoinGlobal(browserUser.page);
     await forceJoinGlobal(native.window);
-    await publishPublicUserToHub(await readCurrentPublicUser(browserUser.page));
-    await publishPublicUserToHub(await readCurrentPublicUser(native.window));
+    await sayRecord(browserUser.page, `http://127.0.0.1:${HUB_GUN_PORT}`);
+    await sayRecord(native.window, `http://127.0.0.1:${HUB_GUN_PORT}`);
 
     await expect
       .poll(
@@ -402,8 +388,8 @@ test.describe('Native app: browser + Electron app shared hub presence', () => {
 
     await forceJoinGlobal(browserUser.page);
     await forceJoinGlobal(native.window);
-    await publishPublicUserToHub(await readCurrentPublicUser(browserUser.page));
-    await publishPublicUserToHub(await readCurrentPublicUser(native.window));
+    await sayRecord(browserUser.page, `http://127.0.0.1:${HUB_GUN_PORT}`);
+    await sayRecord(native.window, `http://127.0.0.1:${HUB_GUN_PORT}`);
 
     await expect
       .poll(

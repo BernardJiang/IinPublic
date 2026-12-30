@@ -1699,7 +1699,6 @@ export class IinPublicApp {
     this.setMapMatchSource(exchangeMapMatchSource);
     // Kept in the device core, readable only once it has loaded.
     this.loadAttachmentShareSentIds();
-    this.userService.resumeHubBlocks();
     restoreCreatorReplyFilterState();
     const passwordStatus = await this.gunService.getIdentityPasswordProtectionStatus();
     if (passwordStatus.state === 'locked') {
@@ -2821,6 +2820,7 @@ export class IinPublicApp {
     this.writeCachedUser(this.currentUser);
     if (fromSavedCopy) this.refreshSavedUser(this.currentUser);
     this.conversationService.setLocalUser(this.currentUser.id, this.currentUser.stageName);
+    this.userService.resumeHubBlocks();
 
     // Phase E: re-initialize ledger now that currentUser is known (userId was not available earlier)
     this.initLedger();

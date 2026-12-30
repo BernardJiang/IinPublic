@@ -135,6 +135,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-CHAT-07 | One of two linked people restarts the app and opens the chat: linked again within seconds, without a message (BUG-46, 2026-12-29) | ✅ `stage2/106` | — (same code; unit tests) | — |
 | J-CHAT-03 | A sleeping phone is notified and the message is there on wake | — | — | ✅ `native-app/28` |
 | **TechSupport** | | | | |
+| J-KEYS-02 | A stranger who knows my user ID cannot change my name or picture, nor block for me; my own new name reaches the others (2026-12-30) | ◐ unit: `own-word`; integration: `own-word-routes` | ✅ `phone-path/49` | — |
 | J-SUPPORT-01 | New user gets the signed greeting | ✅ `stage1/03` | ✅ `phone-path/06` | ✅ `native-app/44` (signature verified on each phone) |
 
 | **Added 2026-11-26 (OPEN-121): features newer than this matrix** | | | | |

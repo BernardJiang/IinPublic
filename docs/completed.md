@@ -2,6 +2,17 @@
 
 Last updated 2026-12-30
 
+<a id="own-word-2026-12-30"></a>
+## 2026-12-30 — My public record and my blocks carry my signature (1.0.519, not released)
+
+- **One signed word** (`src/shared/own-word.ts`): the app signs my whole public record (name, picture, languages, profile, interests, region) and each block or unblock. It means the same whoever hands it on: my app, my phone's service or another phone on the same Wi-Fi. The newest one counts.
+- **The server keeps the record as it was signed** and shares that copy. After a restart it takes the records back from any app or phone that has them (`src/server/services/own-word-book.ts`).
+- **Apps that are not updated go on** without a signature until they sign for the first time.
+- **One request instead of two:** a new profile, picture or "hide my credit" goes out with the record. `/public-profile-foundation` is only for apps before 1.0.519.
+- **Fixed on the way:** a record with parts of its own (languages, profile) that was new to a server without a disk store never got into the shared graph; `GunService.putFast` now writes the parts one by one.
+- **Tests:** `own-word.test.ts` (with a real Gun graph), `own-word-routes.test.ts` (app, phone's service and hub), `web-user-service.test.ts`, phone path 42 and 49. Tests speak for a user through `tests/e2e/helpers/own-word.ts`.
+- Rule: spec §19.13.2.
+
 <a id="shared-ui-controls-2026-12-30"></a>
 ## 2026-12-30 — Row presses, shared controls and the Nearby link (BUG-30, UI-34)
 

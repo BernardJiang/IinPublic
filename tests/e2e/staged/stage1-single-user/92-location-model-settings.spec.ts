@@ -3,6 +3,7 @@
  * Resident (blurred GPS) or Traveler ✈ (chosen point), one area size, quiet places with
  * Blur me more / Hide me, the Talk audience in Talk Behavior, and one distance unit.
  */
+import { recordIn } from '../../helpers/own-word';
 import { BrowserContext, Page, Request } from '@playwright/test';
 import { test, expect } from '../../helpers/fixtures';
 import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
@@ -86,7 +87,7 @@ test.describe('Location model settings', () => {
     const sent: string[] = [];
     const onRequest = (request: Request) => {
       if (request.method() !== 'POST' || !request.url().endsWith('/api/users')) return;
-      sent.push(String((request.postDataJSON() as { location?: { region?: string } }).location?.region));
+      sent.push(String(recordIn<{ location?: { region?: string } }>(request.postDataJSON()).location?.region));
     };
     page.on('request', onRequest);
     await page.reload();

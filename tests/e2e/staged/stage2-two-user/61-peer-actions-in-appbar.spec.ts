@@ -73,10 +73,10 @@ test.describe('Peer actions in AppBar', () => {
     await jerryRow.click();
     await expect(tom.locator('#peer-detail-overlay')).toBeVisible({ timeout: 15_000 });
 
-    // 📤 renders inline in the AppBar's right zone with its testid.
+    // Send renders inline in the AppBar's right zone with its line icon and testid.
     const sendBtn = tom.locator('#peer-detail-overlay .app-bar [data-testid="peer-send-talks-btn"]');
     await expect(sendBtn).toBeVisible();
-    await expect(sendBtn.locator('.app-bar-btn-icon')).toHaveText('📤');
+    await expect(sendBtn.locator('svg.app-bar-btn-icon')).toBeVisible();
 
     // 🚫 is NOT inline — it lives under the ⋯ overflow panel (destructive action).
     const blockBtn = tom.locator('[data-testid="peer-block-user-btn"]');

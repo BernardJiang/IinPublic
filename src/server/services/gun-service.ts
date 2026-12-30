@@ -127,12 +127,27 @@ export class GunService {
     });
   }
 
+  /**
+   * Write without waiting for an answer. Each part of a record is written by itself, under the name Gun would give it,
+   * and linked: a put with parts of its own is lost when the record is new and there is no storage to ask about it.
+   */
   public putFast(key: string, data: any): void {
     const path = key.split('/').filter((seg) => seg.length > 0);
     if (shouldSkipServerGunPersist(path, resolveP2PRuntimeFlags(process.env))) {
       return;
     }
-    this.gun.get(key).put(this.serializeDates(data));
+    this.putParts(key, this.serializeDates(data));
+  }
+
+  private putParts(soul: string, node: Record<string, unknown>): boolean {
+    const fields: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(node)) {
+      if (!value || typeof value !== 'object') fields[name] = value;
+      else if (this.putParts(`${soul}/${name}`, value as Record<string, unknown>)) fields[name] = { '#': `${soul}/${name}` };
+    }
+    if (!Object.keys(fields).length) return false;
+    this.gun.get(soul).put(fields);
+    return true;
   }
 
   /**

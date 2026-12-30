@@ -3534,6 +3534,15 @@ PeerID:    A8D4E6F9...
 - Each app has one memory for other people's keys (`src/core/peer-key-book.ts`). From strong to weak: the ID itself and a contact's keys as first pinned; the hub's record, the first one seen; a key that came along with a Talk, a letter or a room list. A weaker source never replaces a stronger one, and a key that is only a hint is compared with the hub's record once before something is encrypted with it.
 - A device that has such an ID but no longer its keys starts as a new person.
 
+**What a person says about themselves is signed (since 1.0.519).** That is their public record and each block or unblock.
+
+- A word (`src/shared/own-word.ts`) holds the content as text, the signer's `epub` and a proof made with `pub`. The kind of word, the user ID and the time are part of what is signed.
+- It counts when the keys are that ID's (above) and no newer word is known, about the same person for a block. There is no expiry: the record is what the person last said. A refusal for a newer word (409) names its time, so that a device whose clock was ahead can sign again.
+- An ID computed from its keys is spoken for only this way. For an older ID that is so from the first signed word on, for good, so an app that is not updated yet goes on.
+- `POST /api/users` takes `{ id, signed }`; a phone's node checks it, keeps it and passes the same word to the hub. Blocks go the same way (`POST /api/users/:id/blocks`, `DELETE …/blocks/:targetId`).
+- The shared graph holds the word in `users/<id>.signed`, next to the plain fields for older apps. The hub and the nodes read a signer's record only from there (`user-key-guard.ts`), and take what the hub counts itself (block pairs, marks, age votes) from no one. A hub that was restarted gets the records back this way.
+- An app sends no block before its keys are loaded: it stays in the app's outbox until then (`hub-block-outbox.ts`).
+
 **Only its owner looks into a mailbox (since 1.0.517).** The names of waiting messages tell who writes to whom.
 
 - Each look (`GET /api/mailbox/:id`, `/wait`) carries the header `X-IinPublic-Mailbox-Look`: "I look into the mailbox of this ID", signed with the user's key (`src/shared/mailbox-look.ts`). An app uses one signature for four minutes. The hub checks that the keys are that ID's and answers 401 otherwise, with its own time, so that a device with a wrong clock can sign again.

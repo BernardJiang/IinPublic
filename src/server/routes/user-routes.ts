@@ -1,8 +1,29 @@
 import type express from 'express';
 import type { QuestionAnswer, Tag } from '../../shared/types';
-import { ForeignUserKeysError, UserService } from '../services/user-service';
+import type { UserService } from '../services/user-service';
+import { ForeignUserKeysError, OlderOwnWordError } from '../services/own-word-book';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
 import { blockKey, type HubOutbox } from '../../node-app/hub-outbox';
+
+/** A refusal as the hub gave it: the app signs again when there was a newer word already. */
+function fromHub(error: unknown): Error | null {
+  const { status, responseBody } = error as { status?: number; responseBody?: string };
+  if (status !== 409 && status !== 401) return null;
+  let newest: unknown;
+  try { newest = (JSON.parse(responseBody ?? '') as { newest?: unknown }).newest; } catch { /* the status says enough */ }
+  if (status === 409) return typeof newest === 'number' ? new OlderOwnWordError(newest) : new ForeignUserKeysError();
+  return Object.assign(new Error('The hub wants this signed'), { status });
+}
+
+function refuse(res: express.Response, error: unknown): void {
+  const { status, message, newest } = error as { status?: number; message: string; newest?: number };
+  res.status(status ?? 400).json({ error: message, ...(newest === undefined ? {} : { newest }) });
+}
+
+const signedWord = (req: express.Request): string | undefined => {
+  const signed = (req.body as { signed?: unknown } | undefined)?.signed;
+  return typeof signed === 'string' && signed ? signed : undefined;
+};
 
 type RegisterUserRoutesDeps = {
   userService: UserService;
@@ -37,25 +58,28 @@ export function registerUserRoutes(
     }
   };
 
+  // The person's record: `{ id, signed }` (src/shared/own-word.ts); an app before 1.0.519 sends its plain fields.
   app.post('/api/users', async (req, res) => {
     try {
-      const user = await userService.upsertPublicUser(req.body);
+      const signed = signedWord(req);
+      const id = String((req.body as { id?: unknown })?.id ?? '');
+      const user = signed ? await userService.takeSignedRecord(id, signed) : await userService.upsertPublicUser(req.body);
       if (hubRelayClient) {
         // A phone must not acknowledge a public key before the hub has it. Peers on other
         // phones resolve this record through the hub to establish their direct P2P channel.
         // A 503 makes the browser's background publisher retry instead of silently losing it.
         try {
-          await hubRelayClient.upsertPublicUser(user);
+          await hubRelayClient.upsertPublicUser(signed ? { id, signed } : user);
         } catch (error) {
-          // The hub knows other keys for this ID: asking again changes nothing.
-          if ((error as { status?: unknown }).status === 409) throw new ForeignUserKeysError();
+          const refusal = fromHub(error);
+          if (refusal) throw refusal;
           res.status(503).json({ error: 'Could not publish public user to hub' });
           return;
         }
       }
       res.json(publicResponse(user));
     } catch (error) {
-      res.status(error instanceof ForeignUserKeysError ? 409 : 400).json({ error: (error as Error).message });
+      refuse(res, error);
     }
   });
 
@@ -92,8 +116,10 @@ export function registerUserRoutes(
     }
   });
 
+  // Apps before 1.0.519; since then the profile is part of the signed record.
   app.post('/api/users/:id/public-profile-foundation', async (req, res) => {
     try {
+      userService.assertUnsignedAllowed(req.params.id);
       const body = req.body as {
         headshot?: string;
         languages?: string[];
@@ -110,7 +136,7 @@ export function registerUserRoutes(
       });
       res.json({ ok: true });
     } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
+      refuse(res, error);
     }
   });
 
@@ -232,24 +258,26 @@ export function registerUserRoutes(
         res.status(400).json({ error: 'targetId required' });
         return;
       }
-      const result = await userService.blockUser(req.params.id, targetId);
+      const signed = signedWord(req);
+      const result = await userService.blockUser(req.params.id, targetId, signed);
       // A phone node holds the block in its own store only; the blocked person's device learns it
       // from the hub (phone-path 04, 2026-10-14: Alice's phone never knew Bob had blocked her).
       // Without a network it waits here and goes out later (BUG-15).
-      void hubOutbox?.offer(blockKey(req.params.id, targetId), 'setBlock', req.params.id, targetId, true);
+      void hubOutbox?.offer(blockKey(req.params.id, targetId), 'setBlock', req.params.id, targetId, true, signed);
       res.json({ ok: true, ...result });
     } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
+      refuse(res, error);
     }
   });
 
   app.delete('/api/users/:id/blocks/:targetId', async (req, res) => {
     try {
-      const result = await userService.unblockUser(req.params.id, req.params.targetId);
-      void hubOutbox?.offer(blockKey(req.params.id, req.params.targetId), 'setBlock', req.params.id, req.params.targetId, false);
+      const signed = signedWord(req);
+      const result = await userService.unblockUser(req.params.id, req.params.targetId, signed);
+      void hubOutbox?.offer(blockKey(req.params.id, req.params.targetId), 'setBlock', req.params.id, req.params.targetId, false, signed);
       res.json({ ok: true, ...result });
     } catch (error) {
-      res.status(400).json({ error: (error as Error).message });
+      refuse(res, error);
     }
   });
 

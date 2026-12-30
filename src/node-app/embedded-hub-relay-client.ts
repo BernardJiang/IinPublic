@@ -69,7 +69,8 @@ export interface EmbeddedHubRelayClientLike {
   listSignalingFrames(conversationId: string, recipientPub?: string, have?: string): Promise<SignalingRelayFrame[]>;
   postSignalingFrame(conversationId: string, frame: SignalingRelayFrame): Promise<void>;
   getPublicUser(userId: string): Promise<Partial<User> | null>;
-  upsertPublicUser(user: Partial<User> & { id: string }): Promise<void>;
+  /** `signed`: the whole record as its owner signed it (src/shared/own-word.ts). */
+  upsertPublicUser(user: Partial<User> & { id: string; signed?: string }): Promise<void>;
   getTurnCredentials(): Promise<RelayTurnCredentials>;
   /**
    * docs/TODO.md K7 follow-on: the delegate-request/grant/FAQ-bundle paths have an
@@ -170,7 +171,7 @@ export interface EmbeddedHubRelayClientLike {
    * "Profile unavailable"). A phone writes them to its own store, which never syncs to the hub in
    * relay mode, so the node forwards them and asks the hub for status. Optional for test doubles.
    */
-  setBlock?(blockerId: string, targetId: string, blocked: boolean): Promise<void>;
+  setBlock?(blockerId: string, targetId: string, blocked: boolean, signed?: string): Promise<void>;
   getBlockStatus?(viewerId: string, targetId: string): Promise<{ blocked: boolean; blockedBy: boolean }>;
   setFriendMark?(
     markerUserId: string,
@@ -342,7 +343,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     return (await response.json()) as Partial<User>;
   }
 
-  async upsertPublicUser(user: Partial<User> & { id: string }): Promise<void> {
+  async upsertPublicUser(user: Partial<User> & { id: string; signed?: string }): Promise<void> {
     await this.request('/api/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -553,16 +554,19 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     return this.forwardJson('/api/chatrooms', 'POST', body, ROOM_MEMBERSHIP_TIMEOUT_MS);
   }
 
-  async setBlock(blockerId: string, targetId: string, blocked: boolean): Promise<void> {
+  async setBlock(blockerId: string, targetId: string, blocked: boolean, signed?: string): Promise<void> {
     const base = `/api/users/${encodeURIComponent(blockerId)}/blocks`;
     if (blocked) {
       await this.request(base, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targetId }),
+        body: JSON.stringify({ targetId, ...(signed ? { signed } : {}) }),
       });
     } else {
-      await this.request(`${base}/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
+      await this.request(`${base}/${encodeURIComponent(targetId)}`, {
+        method: 'DELETE',
+        ...(signed ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signed }) } : {}),
+      });
     }
   }
 

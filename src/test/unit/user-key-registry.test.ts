@@ -3,8 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import Gun from 'gun';
 import { UserKeyRegistry } from '../../server/services/user-key-registry';
-import { installUserKeyGuard, withoutForeignKeys } from '../../server/services/user-key-guard';
-import { ForeignUserKeysError, UserService } from '../../server/services/user-service';
+import { installUserKeyGuard, withoutForeignWords } from '../../server/services/user-key-guard';
+import { ForeignUserKeysError } from '../../server/services/own-word-book';
+import { UserService } from '../../server/services/user-service';
 import { TECHSUPPORT_PUB, TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { userIdForKeys } from '../../shared/user-key-id';
 
@@ -119,13 +120,13 @@ describe('records that arrive through the shared graph', () => {
     registry.accepts(BOB, bob);
     const soul = `users/${BOB}`;
     const same = { '#': 'm', put: { [soul]: node(soul, { stageName: 'Bob', ...bob }) } };
-    expect(withoutForeignKeys(same, registry)).toBe(same);
-    const mixed = withoutForeignKeys({ '#': 'm', '##': 1, _: { raw: 'text', via: 'peer' }, put: { [soul]: node(soul, { stageName: 'Bob', ...other }), 'talks/1': { a: 1 } } }, registry);
+    expect(withoutForeignWords(same, registry)).toBe(same);
+    const mixed = withoutForeignWords({ '#': 'm', '##': 1, _: { raw: 'text', via: 'peer' }, put: { [soul]: node(soul, { stageName: 'Bob', ...other }), 'talks/1': { a: 1 } } }, registry);
     expect(mixed.put).toEqual({ [soul]: node(soul, { stageName: 'Bob' }), 'talks/1': { a: 1 } });
     expect([mixed['##'], mixed._.raw, mixed._.via]).toEqual([undefined, undefined, 'peer']);
-    expect(withoutForeignKeys({ '#': 'm', put: { [soul]: node(soul, { epub: other.epub }) } }, registry)).toBeNull();
+    expect(withoutForeignWords({ '#': 'm', put: { [soul]: node(soul, { epub: other.epub }) } }, registry)).toBeNull();
     const reads = { '#': 'm', get: { '#': soul } };
-    expect(withoutForeignKeys(reads, registry)).toBe(reads);
+    expect(withoutForeignWords(reads, registry)).toBe(reads);
   });
 
   it('are checked in front of a real Gun graph', async () => {
