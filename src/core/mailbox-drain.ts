@@ -12,7 +12,8 @@ export interface MailboxEnvelopeRecord {
 export interface MailboxDrainTransport<RecipientKey> {
   fetchEnvelopes(recipientId: string): Promise<MailboxEnvelopeRecord[]>;
   decryptEnvelope(ciphertext: string, recipientKey: RecipientKey): Promise<unknown>;
-  deleteEnvelope(recipientId: string, envelopeId: string): Promise<boolean>;
+  /** The ciphertext, once opened, proves that the mail is mine to delete (src/shared/mailbox-ack.ts). */
+  deleteEnvelope(recipientId: string, envelopeId: string, ciphertext: string): Promise<boolean>;
 }
 
 export type MailboxDrainEvent =
@@ -75,7 +76,7 @@ export async function drainMailboxEnvelopes<RecipientKey>(
         continue;
       }
 
-      const deleted = await options.transport.deleteEnvelope(options.recipientId, envelope.id);
+      const deleted = await options.transport.deleteEnvelope(options.recipientId, envelope.id, envelope.ciphertext);
       if (!deleted) throw new Error('Mailbox acknowledgement failed');
       summary.acknowledged++;
       options.onEvent?.({ type: 'acknowledged', envelopeId: envelope.id });

@@ -2,6 +2,17 @@
 
 Last updated 2026-12-29
 
+<a id="mailbox-lock-2026-12-29"></a>
+## 2026-12-29 — A waiting message is taken out of the mailbox only by its two people (1.0.514, not released)
+
+- **How:** only the sender and the receiver of a message can work out its shared secret. The sender puts a lock on the encrypted
+  envelope, and who deletes it shows the proof that opens it (`src/shared/mailbox-ack.ts`). The server compares hashes: it needs no key and no account for this, and learns nothing new.
+- **Apps up to 1.0.513 keep working:** they show no proof, so for them a message they took in is gone as before, and the server keeps it until it expires for an app that can prove it. Mail they send has no lock.
+  Checked with the 1.0.513 app in a browser against the new server.
+- **TechSupport's mailbox** gives a locked letter only to who has the proof, so TechSupport's app has to be updated together with the server.
+- **Tests:** `mailbox-ack.test.ts` (the app's client and real keys against the real routes), `mailbox-routes.test.ts`, and somebody else in the two offline journeys: phone path 16 and stage 2 spec 37.
+- **Also:** the unit test "owns one bounded retry timer" failed when the computer paused for more than 33 ms. The test, not the app: it now uses delays like the real ones.
+
 <a id="shared-setup-2026-12-29"></a>
 ## 2026-12-29 — The phone tests take 33 minutes, not 36 (1.0.513, not released)
 

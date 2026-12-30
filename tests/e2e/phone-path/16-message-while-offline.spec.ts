@@ -96,7 +96,7 @@ test.describe('A message to a phone that is off', () => {
 
     const mailboxUrl = `${phonePathURL('hub')}/api/mailbox/${encodeURIComponent(aliceId)}`;
     const mailbox = async (): Promise<Array<{ id: string; ciphertext: string }>> => {
-      const response = await request.get(mailboxUrl);
+      const response = await request.get(`${mailboxUrl}?proves=1`);
       expect(response.ok()).toBe(true);
       return (await response.json()).envelopes ?? [];
     };
@@ -147,6 +147,11 @@ test.describe('A message to a phone that is off', () => {
       await bob!.page.evaluate(() => (window as any).__iinpublic_app.getApp().durableDelivery.mailbox.drain());
       return mailboxPosts.filter((id) => id === offlineEnvelope!.id).length;
     }, { timeout: 60_000, message: 'the accepted envelope was not retried after the lost receipt' }).toBeGreaterThanOrEqual(2);
+
+    // Somebody else who knows her id tries to delete it: only she (or Bob) can.
+    await request.delete(`${mailboxUrl}/${encodeURIComponent(offlineEnvelope!.id)}`);
+    await request.delete(`${mailboxUrl}/${encodeURIComponent(offlineEnvelope!.id)}`, { data: { proof: '0'.repeat(64) } });
+    expect((await mailbox()).some((envelope) => envelope.id === offlineEnvelope!.id), 'a stranger deleted the message').toBe(true);
 
     // Alice's phone comes back on the same data, and the message is in her conversation with Bob.
     const offlineFor = Date.now();

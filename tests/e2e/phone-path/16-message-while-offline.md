@@ -6,7 +6,8 @@ shared `journeys/talk-match-chat-journey.ts`). Then Alice's app closes and her p
 Bob writes to her, and Alice's node and app start again on the same data. The test captures the
 encrypted envelope from the isolated hub. It drops one success receipt after the actual mailbox
 accepts the envelope and verifies the sender retries that envelope. Alice receives one message
-after restart; the test then replays the same envelope and verifies it remains a single copy.
+after restart; before that, somebody else who knows her id asks the hub to delete the envelope, and
+it stays (`src/shared/mailbox-ack.ts`). The test then replays the same envelope and verifies it remains a single copy.
 
 **Found failing 2026-11-27 (OPEN-122), fixed the same day:** Bob's message was counted as delivered
 into the link whose far end had just closed, so the offline mailbox was not used; and the sender's

@@ -18,6 +18,8 @@
 import express from 'express';
 import request from 'supertest';
 import { registerMailboxRoutes } from '../../server/routes/mailbox-routes';
+import { mailboxAckLock, mailboxAckProof } from '../../shared/mailbox-ack';
+import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import {
   MailboxStore,
   MAILBOX_DEFAULT_TTL_MS,
@@ -183,6 +185,68 @@ describe('mailbox routes', () => {
       const get = await request(app).get('/api/mailbox/r5');
       expect(get.body.count).toBe(1);
       expect(get.body.envelopes[0].id).toBe('keep');
+    });
+
+    describe('an envelope with a lock (mailbox-ack.ts)', () => {
+      const proof = mailboxAckProof('the shared secret', 'SEA{"ct":"b"}');
+      const LOCKED = JSON.stringify({ senderEpub: 'abc123epub', ct: 'SEA{"ct":"b"}', ack: mailboxAckLock(proof) });
+      const count = async (app: express.Application, query = '') => (await request(app).get(`/api/mailbox/bob${query}`)).body.count;
+
+      it('goes only with the proof', async () => {
+        const { app } = buildApp();
+        await request(app).post('/api/mailbox/bob').send({ id: 'e1', ciphertext: LOCKED });
+        for (const body of [undefined, { proof: '' }, { proof: 'f'.repeat(64) }, { proof: mailboxAckLock(proof) }, { proof: [proof] }]) {
+          const refused = await request(app).delete('/api/mailbox/bob/e1').send(body);
+          expect(refused.body).toEqual({ deleted: false });
+          expect(await count(app, '?proves=1')).toBe(1);
+        }
+        expect((await request(app).delete('/api/mailbox/bob/e1').send({ proof })).body).toEqual({ deleted: true });
+        expect(await count(app, '?proves=1')).toBe(0);
+      });
+
+      // Apps before 1.0.514 prove nothing. Refused, they would take the same mail in again at every look, for two days.
+      it('deleted without a proof is gone for who proves nothing, and there for who can', async () => {
+        const { app } = buildApp();
+        await request(app).post('/api/mailbox/bob').send({ id: 'e1', ciphertext: LOCKED });
+        expect((await request(app).delete('/api/mailbox/bob/e1')).status).toBe(200);
+        expect(await count(app)).toBe(0);
+        expect((await request(app).get('/api/mailbox/bob/wait?since=&timeoutMs=20')).body.ids).toEqual([]);
+        expect((await request(app).get('/api/mailbox/bob/wait?since=&timeoutMs=20&proves=1')).body.ids).toEqual(['e1']);
+      });
+
+      it('a hidden one takes no place from new mail, and no more can be hidden than a mailbox holds', async () => {
+        const { app, mailboxStore } = buildApp();
+        const fill = (from: string) => {
+          for (let i = 0; i < MAILBOX_MAX_PER_RECIPIENT; i += 1) expect(mailboxStore.store({ id: `${from}${i}`, recipientId: 'bob', ciphertext: LOCKED }).stored).toBe(true);
+        };
+        fill('a');
+        for (let i = 0; i < MAILBOX_MAX_PER_RECIPIENT; i += 1) await request(app).delete(`/api/mailbox/bob/a${i}`).expect(200);
+        fill('b');
+        await request(app).delete('/api/mailbox/bob/b0').expect(403);
+        expect(await count(app, '?proves=1')).toBe(2 * MAILBOX_MAX_PER_RECIPIENT);
+      });
+
+      it('TechSupport\'s own store keeps it: no older app reads that mail', async () => {
+        const app = express();
+        app.use(express.json());
+        const kept = new MailboxStore();
+        const techSupportStore = { store: kept.store.bind(kept), list: async () => kept.list(TECHSUPPORT_ROOT_USER_ID), delete: async (r: string, id: string) => kept.delete(r, id) };
+        registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), techSupportStore: techSupportStore as never, nodeEnv: 'test' });
+        const url = `/api/mailbox/${TECHSUPPORT_ROOT_USER_ID}`;
+        await request(app).post(url).send({ id: 'q', ciphertext: LOCKED }).expect(201);
+        await request(app).delete(`${url}/q`).expect(403);
+        expect((await request(app).get(url)).body.count).toBe(1);
+        expect((await request(app).delete(`${url}/q`).send({ proof })).body).toEqual({ deleted: true });
+      });
+
+      it('a phone\'s service passes the proof on to the hub', async () => {
+        const app = express();
+        app.use(express.json());
+        const deleteMailboxEnvelope = jest.fn().mockResolvedValue(undefined);
+        registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), hubRelayClient: { deleteMailboxEnvelope } as never, nodeEnv: 'test' });
+        await request(app).delete('/api/mailbox/bob/e1').send({ proof }).expect(200);
+        expect(deleteMailboxEnvelope).toHaveBeenCalledWith('bob', 'e1', proof);
+      });
     });
 
     // BUG-14 (2026-12-26): it said "stored" at once, and a message written without a network was

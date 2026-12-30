@@ -61,7 +61,7 @@ describe('TechSupport mailbox retention (OPEN-107)', () => {
 
     await app.drainMailboxOnce();
 
-    expect(deleteEnvelope).toHaveBeenCalledWith('delegate-user', 'support-envelope');
+    expect(deleteEnvelope).toHaveBeenCalledWith('delegate-user', 'support-envelope', '{}');
   });
 
   it('retains the last valid grant when both live paths are unavailable', async () => {

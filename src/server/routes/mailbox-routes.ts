@@ -4,13 +4,17 @@
  * Endpoints:
  *   POST   /api/mailbox/:recipientId          store a ciphertext envelope
  *   GET    /api/mailbox/:recipientId          list non-expired envelopes
- *   DELETE /api/mailbox/:recipientId/:id      ack/delete after successful local processing
+ *   DELETE /api/mailbox/:recipientId/:id      ack/delete after successful local processing; body
+ *                                             { proof } opens the envelope's lock (mailbox-ack.ts)
  *   GET    /api/mailbox/:recipientId/wait     long-poll: ids only, answered when an envelope newer
  *                                             than `since` exists/arrives or after `timeoutMs`
  *
  * The server NEVER sees plaintext — ciphertext is an opaque string produced by the sender
  * using SEA ECDH against the recipient's epub key. The server only knows {recipientId,
  * envelopeId, expiresAt}; it does not know the sender or the content type.
+ *
+ * `?proves=1` on GET and wait: the app can prove what it deletes. It also gets the envelopes that somebody
+ * deleted without a proof; every other caller finds those gone.
  *
  * Drain-then-delete contract:
  *   Clients call GET to drain, process each envelope locally, then DELETE each one.
@@ -29,6 +33,7 @@ import {
 } from '../services/mailbox-store';
 import type { TechSupportDurableStore } from '../services/techsupport-durable-store';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
+import { mailboxAckLockOf, opensMailboxAck } from '../../shared/mailbox-ack';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
 
 export type RegisterMailboxRoutesDeps = {
@@ -59,7 +64,9 @@ type MailboxLike = {
   store(params: { id: string; recipientId: string; ciphertext: string; ttlMs?: number }):
     | StoreEnvelopeResult
     | Promise<StoreEnvelopeResult>;
-  list(recipientId: string): MailboxEnvelope[] | Promise<MailboxEnvelope[]>;
+  list(recipientId: string, now?: Date, withHidden?: boolean): MailboxEnvelope[] | Promise<MailboxEnvelope[]>;
+  /** Without it (TechSupport's own store) a locked envelope is never deleted without a proof. */
+  hide?(recipientId: string, envelopeId: string): boolean;
   delete(recipientId: string, envelopeId: string): boolean | Promise<boolean>;
   getTotalCount(): number | Promise<number>;
   getQueueSizes(): Record<string, number> | Promise<Record<string, number>>;
@@ -186,7 +193,7 @@ export function registerMailboxRoutes(
         res.status(400).json({ error: 'recipientId is required' });
         return;
       }
-      let envelopes = await storeFor(recipientId).list(recipientId);
+      let envelopes = await storeFor(recipientId).list(recipientId, undefined, req.query.proves === '1');
       if (hubRelayClient) {
         try {
           const remote = await hubRelayClient.listMailboxEnvelopes(recipientId);
@@ -231,7 +238,7 @@ export function registerMailboxRoutes(
         ? Math.min(MAILBOX_WAIT_MAX_MS, requested)
         : MAILBOX_WAIT_DEFAULT_MS;
       const snapshot = async (): Promise<MailboxWaitResult> =>
-        mailboxWaitSnapshot(await storeFor(recipientId).list(recipientId), since);
+        mailboxWaitSnapshot(await storeFor(recipientId).list(recipientId, undefined, req.query.proves === '1'), since);
       const now = await snapshot();
       if (now.changed) {
         res.json(now);
@@ -308,7 +315,8 @@ export function registerMailboxRoutes(
   });
 
   // ── DELETE /api/mailbox/:recipientId/:envelopeId ──────────────────────────
-  // Acknowledge and delete a drained envelope.
+  // Acknowledge and delete a drained envelope. Anybody can ask for this, so a locked one goes only
+  // with the proof of its sender or receiver.
   app.delete('/api/mailbox/:recipientId/:envelopeId', async (req, res) => {
     try {
       const recipientId = String(req.params.recipientId || '').trim();
@@ -317,10 +325,17 @@ export function registerMailboxRoutes(
         res.status(400).json({ error: 'recipientId and envelopeId are required' });
         return;
       }
-      const deleted = await storeFor(recipientId).delete(recipientId, envelopeId);
+      const proof = typeof req.body?.proof === 'string' ? req.body.proof : undefined;
+      const store = storeFor(recipientId);
+      const lock = mailboxAckLockOf((await store.list(recipientId, undefined, true)).find((e) => e.id === envelopeId)?.ciphertext ?? '');
+      if (lock && !opensMailboxAck(lock, proof) && !store.hide?.(recipientId, envelopeId)) {
+        res.status(403).json({ error: 'only who can open this envelope can delete it' });
+        return;
+      }
+      const deleted = lock && !opensMailboxAck(lock, proof) ? false : await store.delete(recipientId, envelopeId);
       if (hubRelayClient?.deleteMailboxEnvelope) {
         try {
-          await hubRelayClient.deleteMailboxEnvelope(recipientId, envelopeId);
+          await hubRelayClient.deleteMailboxEnvelope(recipientId, envelopeId, ...(proof ? [proof] : []));
         } catch {
           // Do not lie about a completed drain: keep the local ack successful, while the remote
           // copy remains available for an idempotent retry after connectivity returns.

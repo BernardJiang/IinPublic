@@ -43,7 +43,8 @@ which is what makes B "the same user" after the crash.
    A's local Gun and queued to B's encrypted offline mailbox. (Sends run concurrently so the
    two 10s WebRTC connect timeouts overlap rather than serialize.) The test verifies A uses a
    SharedWorker, drops one success receipt after hub acceptance and checks the same envelope is
-   posted again and remains in the hub mailbox before B restarts. With
+   posted again and remains in the hub mailbox before B restarts, also after somebody else asked
+   the hub to delete it (`src/shared/mailbox-ack.ts`). With
    `E2E_FORCE_DEDICATED_WORKER=1`, the sender instead runs a dedicated Worker with Web Locks,
    exercising the elected-worker fallback against the same real mailbox.
    With `E2E_OWNER_REPLACEMENT_RECOVERY=1`, a second sender tab stays open, the first tab closes

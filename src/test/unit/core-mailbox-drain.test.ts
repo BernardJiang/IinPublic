@@ -25,7 +25,7 @@ function setup(
       const id = (JSON.parse(ciphertext) as { ct: string }).ct;
       return payloadByEnvelope[id];
     }),
-    deleteEnvelope: jest.fn(async (_recipientId: string, _envelopeId: string) => true),
+    deleteEnvelope: jest.fn(async (_recipientId: string, _envelopeId: string, _ciphertext: string) => true),
   };
   const handlers: jest.Mocked<MailboxPayloadHandlers> = {
     ingestConversationMessage: jest.fn(async (_payload: unknown) => undefined),
@@ -66,7 +66,7 @@ describe('mailbox drain core', () => {
       expect.objectContaining({ senderId: ' sender-1 ' }),
     );
     expect(rememberSenderKey).toHaveBeenCalledWith('sender-1', 'epub-e1');
-    expect(options.transport.deleteEnvelope).toHaveBeenCalledWith('recipient-1', 'e1');
+    expect(options.transport.deleteEnvelope).toHaveBeenCalledWith('recipient-1', 'e1', expect.any(String));
     expect(onEvent).toHaveBeenCalledWith({ type: 'acknowledged', envelopeId: 'e1' });
   });
 
@@ -96,7 +96,7 @@ describe('mailbox drain core', () => {
     });
 
     expect(options.transport.deleteEnvelope).toHaveBeenCalledTimes(1);
-    expect(options.transport.deleteEnvelope).toHaveBeenCalledWith('recipient-1', 'good');
+    expect(options.transport.deleteEnvelope).toHaveBeenCalledWith('recipient-1', 'good', expect.any(String));
   });
 
   it('reports a failed delete as retryable instead of claiming acknowledgement', async () => {

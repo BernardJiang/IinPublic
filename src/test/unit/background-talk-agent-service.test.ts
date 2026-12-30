@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import SEA from 'gun/sea';
 import { BackgroundTalkAgent } from '../../server/services/background-talk-agent';
+import { mailboxAckLock, mailboxAckLockOf, mailboxAckProof } from '../../shared/mailbox-ack';
 import { BACKGROUND_AGENT_MAX_EVENTS, type BackgroundTalkAgentConfig } from '../../shared/background-talk-agent';
 import type { P2PMeshTalkBodyPayload, P2PMeshTalkResponsePayload } from '../../shared/p2p-mesh-protocol';
 
@@ -106,6 +107,8 @@ describe('BackgroundTalkAgent encrypted mailbox cycle', () => {
     expect(calls.at(-1)?.init?.method).toBe('DELETE');
 
     const responseWrapper = JSON.parse(relayed[0]!.envelope.ciphertext);
+    expect(mailboxAckLockOf(relayed[0]!.envelope.ciphertext)).toBe(
+      mailboxAckLock(mailboxAckProof((await SEA.secret(responseWrapper.senderEpub, author))!, responseWrapper.ct)));
     const authorSecret = await SEA.secret(responseWrapper.senderEpub, author);
     const response = await SEA.decrypt(responseWrapper.ct, authorSecret!) as P2PMeshTalkResponsePayload;
     expect(response).toMatchObject({ talkId: 'talk-1', authorId: 'author', responderId: 'receiver', version: 1 });

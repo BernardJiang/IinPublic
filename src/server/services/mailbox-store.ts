@@ -41,6 +41,8 @@ export type StoreEnvelopeResult =
 export class MailboxStore {
   /** recipientId → ordered list of envelopes (oldest first). */
   private readonly queues = new Map<string, MailboxEnvelope[]>();
+  /** Deleted by somebody who could not prove that the mail is theirs: only shown to who can prove it. */
+  private readonly hidden = new WeakSet<MailboxEnvelope>();
   /** Total count across all recipients (fast global cap check). */
   private totalCount = 0;
 
@@ -84,7 +86,7 @@ export class MailboxStore {
       return { stored: true, envelope: existing };
     }
 
-    if (queue.length >= MAILBOX_MAX_PER_RECIPIENT) {
+    if (queue.filter((e) => !this.hidden.has(e)).length >= MAILBOX_MAX_PER_RECIPIENT) {
       return { stored: false, reason: 'per-recipient mailbox cap reached' };
     }
     if (this.totalCount >= MAILBOX_MAX_TOTAL_ENVELOPES) {
@@ -103,9 +105,23 @@ export class MailboxStore {
    * List all non-expired envelopes for a recipient.
    * Calls pruneExpired() first so the returned list is always fresh.
    */
-  list(recipientId: string, now?: Date): MailboxEnvelope[] {
+  list(recipientId: string, now?: Date, withHidden = false): MailboxEnvelope[] {
     this.pruneExpired(now);
-    return [...(this.queues.get(recipientId) ?? [])];
+    return (this.queues.get(recipientId) ?? []).filter((e) => withHidden || !this.hidden.has(e));
+  }
+
+  /**
+   * What a delete without a proof does to a locked envelope: apps before 1.0.514 cannot prove
+   * anything and must not get the same mail again and again, and a stranger must not delete it.
+   * False when so many are hidden already that hiding more would let a stranger fill the hub.
+   */
+  hide(recipientId: string, envelopeId: string): boolean {
+    const queue = this.queues.get(recipientId) ?? [];
+    const envelope = queue.find((e) => e.id === envelopeId);
+    if (!envelope || this.hidden.has(envelope)) return true;
+    if (queue.filter((e) => this.hidden.has(e)).length >= MAILBOX_MAX_PER_RECIPIENT) return false;
+    this.hidden.add(envelope);
+    return true;
   }
 
   /**

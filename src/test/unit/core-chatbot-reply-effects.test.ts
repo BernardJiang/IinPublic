@@ -51,19 +51,19 @@ describe('ChatbotReplyEffects', () => {
     const effects = new ChatbotReplyEffects(host, {
       fastRetries: 1,
       slowRetries: 1,
-      fastDelayMs: 10,
-      slowDelayMs: 20,
+      fastDelayMs: 10_000, // never waited for; it gives up after 1.1 times the sum, on the real clock
+      slowDelayMs: 20_000,
     });
 
     await expect(effects.reply(params)).resolves.toBe('waiting');
     await expect(effects.reply(params)).resolves.toBe('waiting');
     expect(host.schedule).toHaveBeenCalledTimes(1);
-    expect(host.schedule).toHaveBeenLastCalledWith(expect.any(Function), 10);
+    expect(host.schedule).toHaveBeenLastCalledWith(expect.any(Function), 10_000);
 
     scheduled.shift()!();
     await Promise.resolve();
     await Promise.resolve();
-    expect(host.schedule).toHaveBeenLastCalledWith(expect.any(Function), 20);
+    expect(host.schedule).toHaveBeenLastCalledWith(expect.any(Function), 20_000);
   });
 
   it('many waiting Talks are asked about one at a time, with rests, and no longer than one alone', async () => {

@@ -110,7 +110,7 @@ export interface EmbeddedHubRelayClientLike {
   postMailboxEnvelope(recipientId: string, envelope: { id: string; ciphertext: string; ttlMs?: number }): Promise<void>;
   listMailboxEnvelopes(recipientId: string): Promise<MailboxEnvelope[]>;
   /** Ack a hub envelope after this embedded node has durably processed it. */
-  deleteMailboxEnvelope?(recipientId: string, envelopeId: string): Promise<void>;
+  deleteMailboxEnvelope?(recipientId: string, envelopeId: string, proof?: string): Promise<void>;
   /** OPEN-44: the hub's mailbox long-poll (ids only). Optional for test doubles. */
   waitMailbox?(recipientId: string, since: string, timeoutMs: number, signal?: AbortSignal):
     Promise<{ changed: boolean; ids: string[]; latest: string }>;
@@ -438,17 +438,19 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
   }
 
   async listMailboxEnvelopes(recipientId: string): Promise<MailboxEnvelope[]> {
-    const response = await this.request(`/api/mailbox/${encodeURIComponent(recipientId)}`);
+    const response = await this.request(`/api/mailbox/${encodeURIComponent(recipientId)}?proves=1`);
     const body = (await response.json()) as { envelopes?: unknown[] };
     return Array.isArray(body.envelopes)
       ? (body.envelopes.filter((e): e is MailboxEnvelope => !!e && typeof e === 'object') as MailboxEnvelope[])
       : [];
   }
 
-  async deleteMailboxEnvelope(recipientId: string, envelopeId: string): Promise<void> {
+  async deleteMailboxEnvelope(recipientId: string, envelopeId: string, proof?: string): Promise<void> {
     await this.request(
       `/api/mailbox/${encodeURIComponent(recipientId)}/${encodeURIComponent(envelopeId)}`,
-      { method: 'DELETE' },
+      proof
+        ? { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) }
+        : { method: 'DELETE' },
     );
   }
 
@@ -458,7 +460,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     timeoutMs: number,
     signal?: AbortSignal,
   ): Promise<{ changed: boolean; ids: string[]; latest: string }> {
-    const params = new URLSearchParams({ since, timeoutMs: String(timeoutMs) });
+    const params = new URLSearchParams({ since, timeoutMs: String(timeoutMs), proves: '1' });
     // Not `request()`: its short timeout would cut the long-poll; the hub ends it at `timeoutMs`.
     const response = await fetch(
       `${this.baseUrl}/api/mailbox/${encodeURIComponent(recipientId)}/wait?${params.toString()}`,

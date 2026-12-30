@@ -4,7 +4,7 @@
  * Encryption model (reuses the existing pair-talk-response SEA ECDH pattern):
  *   Sender:    secret = SEA.secret(recipientEpub, senderPair)
  *              ct     = SEA.encrypt(JSON.stringify(payload), secret)
- *              stored = JSON.stringify({ senderEpub: senderPair.epub, ct })
+ *              stored = JSON.stringify({ senderEpub: senderPair.epub, ct, ack })
  *
  *   Recipient: wrapper = JSON.parse(stored)     // { senderEpub, ct }
  *              secret  = SEA.secret(wrapper.senderEpub, recipientPair)
@@ -17,12 +17,14 @@
  * Drain-then-delete contract:
  *   1. GET /api/mailbox/:recipientId  — fetch all envelopes
  *   2. Decrypt + dispatch each through the appropriate handler.
- *   3. DELETE /api/mailbox/:recipientId/:envelopeId — only after handler succeeds.
+ *   3. DELETE /api/mailbox/:recipientId/:envelopeId — only after handler succeeds, with the proof
+ *      that opens the envelope's `ack` lock (src/shared/mailbox-ack.ts).
  *   A crash between 2 and 3 causes re-delivery on next drain; handlers must be idempotent.
  */
 
 import { getSEA, type GunPair } from '../sea-gun';
 
+import { mailboxAckLock, mailboxAckLockOf, mailboxAckProof } from '../../shared/mailbox-ack';
 import { fetchWithTimeout } from './fetch-with-timeout';
 
 /** Every hub call here gives up after 15 s (docs/testing/gui-responsiveness-audit.md F16). */
@@ -39,9 +41,17 @@ export type MailboxEnvelopeRemote = {
 export type MailboxCiphertextWrapper = {
   senderEpub: string;
   ct: string;
+  /** Only who can open this envelope can take it out of the mailbox. */
+  ack?: string;
 };
 
+/** Proofs kept for envelopes opened and not deleted yet. */
+const MAX_PROOFS = 400;
+
 export class WebMailboxClient {
+  /** Lock → proof, from opening an envelope until it is deleted. */
+  private readonly proofs = new Map<string, string>();
+
   constructor(private readonly apiBase: string) {}
 
   // ── Encryption helpers ────────────────────────────────────────────────────
@@ -62,7 +72,7 @@ export class WebMailboxClient {
     if (!secret) throw new Error('SEA.secret returned null — check epub and pair');
     const ct: string = await getSEA().encrypt(JSON.stringify(payload), secret);
     // Thin JSON wrapper: senderEpub is a plaintext routing hint; ct is the encrypted body.
-    const wrapper: MailboxCiphertextWrapper = { senderEpub, ct };
+    const wrapper: MailboxCiphertextWrapper = { senderEpub, ct, ack: mailboxAckLock(mailboxAckProof(secret, ct)) };
     return JSON.stringify(wrapper);
   }
 
@@ -87,6 +97,10 @@ export class WebMailboxClient {
     const secret = await getSEA().secret(wrapper.senderEpub, recipientPair);
     if (!secret) throw new Error('SEA.secret returned null while decrypting mailbox envelope');
     const decrypted = await getSEA().decrypt(wrapper.ct, secret);
+    if (wrapper.ack) {
+      if (this.proofs.size >= MAX_PROOFS) this.proofs.delete(this.proofs.keys().next().value!);
+      this.proofs.set(wrapper.ack, mailboxAckProof(secret, wrapper.ct));
+    }
     if (!decrypted) throw new Error('Mailbox envelope decryption failed — wrong key or corrupted ct');
     return (typeof decrypted === 'string' ? JSON.parse(decrypted) : decrypted) as T;
   }
@@ -124,12 +138,13 @@ export class WebMailboxClient {
   }
 
   /**
-   * Fetch all non-expired envelopes for a recipient.
+   * Fetch all non-expired envelopes for a recipient. `proves`: this app can prove what it deletes, so it also gets
+   * what somebody without a proof deleted.
    */
   async fetchEnvelopes(recipientId: string): Promise<MailboxEnvelopeRemote[]> {
     try {
       const res = await boundedFetch(
-        `${this.apiBase}/api/mailbox/${encodeURIComponent(recipientId)}`,
+        `${this.apiBase}/api/mailbox/${encodeURIComponent(recipientId)}?proves=1`,
         { cache: 'no-store' },
       );
       if (!res.ok) return [];
@@ -141,15 +156,20 @@ export class WebMailboxClient {
   }
 
   /**
-   * Delete a drained envelope (ack after successful local processing).
-   * Idempotent — returns true even if the envelope was already gone.
+   * Delete a drained envelope (ack after successful local processing). Its ciphertext tells which
+   * proof to show. Idempotent — returns true even if the envelope was already gone.
    */
-  async deleteEnvelope(recipientId: string, envelopeId: string): Promise<boolean> {
+  async deleteEnvelope(recipientId: string, envelopeId: string, ciphertext = ''): Promise<boolean> {
     try {
+      const lock = mailboxAckLockOf(ciphertext);
+      const proof = lock ? this.proofs.get(lock) : undefined;
       const res = await boundedFetch(
         `${this.apiBase}/api/mailbox/${encodeURIComponent(recipientId)}/${encodeURIComponent(envelopeId)}`,
-        { method: 'DELETE' },
+        proof
+          ? { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) }
+          : { method: 'DELETE' },
       );
+      if (res.ok && lock) this.proofs.delete(lock);
       return res.ok;
     } catch {
       return false;

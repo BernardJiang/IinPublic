@@ -259,12 +259,15 @@ test.describe('Hard crash recovery: SIGKILL B, A sends offline, B relaunches fro
     }, { timeout: 60_000, message: 'the accepted mailbox envelope was not retried' }).toBe(true);
     const retriedEnvelopeId = mailboxPosts.find((id, index) => id && mailboxPosts.indexOf(id) !== index)!;
     const hasRetriedEnvelope = async () => {
-      const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}`);
+      const response = await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}?proves=1`);
       if (!response.ok) throw new Error(`mailbox lookup returned ${response.status}`);
       const body = await response.json() as { envelopes?: Array<{ id?: string }> };
       return (body.envelopes ?? []).some((envelope) => envelope.id === retriedEnvelopeId);
     };
     await expect.poll(hasRetriedEnvelope, { timeout: 15_000 }).toBe(true);
+    // Somebody else who knows B's id tries to delete it: only B (or A) can.
+    await fetch(`${gunBaseURL()}/api/mailbox/${encodeURIComponent(userIdB)}/${encodeURIComponent(retriedEnvelopeId)}`, { method: 'DELETE' });
+    expect(await hasRetriedEnvelope(), 'a stranger deleted the message').toBe(true);
     mark('A sent 2 offline messages');
 
     // ── 5. Relaunch B from the SAME on-disk profile (userDataDir) ─────────────

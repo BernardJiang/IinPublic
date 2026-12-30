@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { createHash } from 'crypto';
 import SEA from 'gun/sea';
+import { mailboxAckLock, mailboxAckProof } from '../../shared/mailbox-ack';
 import {
   appendBackgroundEvent,
   BACKGROUND_AGENT_MAX_EVENTS,
@@ -170,7 +171,7 @@ export class BackgroundTalkAgent {
     const config = this.config;
     const pair = this.pair;
     if (!config?.enabled || !pair || !config.activeRoomId) return { events: [], discardedIds: [] };
-    const response = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(config.userId)}`, { cache: 'no-store' });
+    const response = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(config.userId)}?proves=1`, { cache: 'no-store' });
     if (!response.ok) throw new Error(`mailbox fetch failed: HTTP ${response.status}`);
     const body = await response.json() as { envelopes?: RemoteEnvelope[] };
     this.requireSession(config, pair);
@@ -183,7 +184,7 @@ export class BackgroundTalkAgent {
       if (this.events.length >= BACKGROUND_AGENT_MAX_EVENTS
         && !this.events.some((event) => event.id === `background:${envelope.id}`)) continue;
       try {
-        const payload = await this.decryptOuter(envelope.ciphertext, pair);
+        const { payload, proof } = await this.decryptOuter(envelope.ciphertext, pair);
         this.requireSession(config, pair);
         const event = isP2PMeshTalkBodyPayload(payload as any)
           ? await this.processTalkBody(envelope.id, payload as any, config, pair)
@@ -192,7 +193,7 @@ export class BackgroundTalkAgent {
             : null;
         this.requireSession(config, pair);
         if (event === DISCARD_ENVELOPE) {
-          await this.deleteEnvelope(config.userId, envelope.id);
+          await this.deleteEnvelope(config.userId, envelope.id, proof);
           discardedIds.push(envelope.id);
           continue;
         }
@@ -200,7 +201,7 @@ export class BackgroundTalkAgent {
         this.events = appendBackgroundEvent(this.events, event);
         await this.saveJournal();
         this.requireSession(config, pair);
-        await this.deleteEnvelope(config.userId, envelope.id);
+        await this.deleteEnvelope(config.userId, envelope.id, proof);
         created.push(event);
       } catch (error) {
         if (error instanceof StaleBackgroundSessionError) break;
@@ -261,10 +262,10 @@ export class BackgroundTalkAgent {
         transportMode: 'mesh-p2p',
         responderEpub: pair.epub,
       };
-      const outerCiphertext = await SEA.encrypt(JSON.stringify(responsePayload), secret);
+      const outerCiphertext = String(await SEA.encrypt(JSON.stringify(responsePayload), secret));
       const envelope = {
         id: `mbx_${responseId}`,
-        ciphertext: JSON.stringify({ senderEpub: pair.epub, ct: outerCiphertext }),
+        ciphertext: JSON.stringify({ senderEpub: pair.epub, ct: outerCiphertext, ack: mailboxAckLock(mailboxAckProof(secret, outerCiphertext)) }),
       };
       this.requireSession(config, pair);
       const post = await fetch(`${this.apiBase}/api/mailbox/${encodeURIComponent(payload.authorId)}`, {
@@ -318,20 +319,21 @@ export class BackgroundTalkAgent {
     };
   }
 
-  private async decryptOuter(ciphertext: string, pair: SeaPair): Promise<unknown> {
+  /** The envelope's content, and the proof that it is this user's to delete. */
+  private async decryptOuter(ciphertext: string, pair: SeaPair): Promise<{ payload: unknown; proof: string }> {
     let wrapper: { senderEpub?: string; ct?: string };
     try { wrapper = JSON.parse(ciphertext); } catch { throw new UnsupportedEnvelopeError(); }
     if (!wrapper.senderEpub || !wrapper.ct) throw new UnsupportedEnvelopeError();
     const secret = await SEA.secret(wrapper.senderEpub, pair as any);
     const decrypted = secret ? await SEA.decrypt(wrapper.ct, secret) : null;
-    if (!decrypted) throw new Error('mailbox envelope decryption failed');
-    return typeof decrypted === 'string' ? JSON.parse(decrypted) : decrypted;
+    if (!secret || !decrypted) throw new Error('mailbox envelope decryption failed');
+    return { payload: typeof decrypted === 'string' ? JSON.parse(decrypted) : decrypted, proof: mailboxAckProof(secret, wrapper.ct) };
   }
 
-  private async deleteEnvelope(userId: string, envelopeId: string): Promise<void> {
+  private async deleteEnvelope(userId: string, envelopeId: string, proof: string): Promise<void> {
     const deleted = await fetch(
       `${this.apiBase}/api/mailbox/${encodeURIComponent(userId)}/${encodeURIComponent(envelopeId)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proof }) },
     );
     if (!deleted.ok) throw new Error(`mailbox delete failed: HTTP ${deleted.status}`);
   }

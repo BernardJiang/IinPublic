@@ -3164,7 +3164,7 @@ The website does **not** ship a pre-filled Gun database download. Users build lo
 **Withdrawn on 2026-12-29 (1.0.510, UI-45).** Until then this chat was the only one whose history was stored on `www.iinpublic.com`. It is now an ordinary chat between two devices:
 
 - **Storage:** each side keeps its own copy in its private store (`TechSupportConversationTransport`). An erase deletes one's own copy and not the other's.
-- **Transport:** letters of the kind `support-mail-v1` (`src/shared/support-mail.ts`) in the encrypted mailbox, signed by their writer. TechSupport's mailbox is durable; a user's keeps a letter for 48 hours at most
+- **Transport:** letters of the kind `support-mail-v1` (`src/shared/support-mail.ts`) in the encrypted mailbox, signed by their writer. Only writer and reader can take a letter out (`src/shared/mailbox-ack.ts`). TechSupport's mailbox is durable; a user's keeps a letter for 48 hours at most
   in memory, so a letter to a user is repeated until their app confirms it (`src/web/services/support-mail-service.ts`; first after 10 minutes, then less often, up to every 6 hours, for 30 days).
 - **Trust:** a user's app shows only what TechSupport's key or a helper with a grant in force has signed. TechSupport's app holds on to the first key a user wrote with.
 - **Privacy:** the server sees that encrypted mail waits for somebody, not the text, nor who asked what (`techsupport-inbox` stays on the devices that answer). The privacy notice says that we read what is written to
