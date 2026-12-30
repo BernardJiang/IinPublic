@@ -12,6 +12,7 @@ convinces those who see it, and hardly anybody finds it. So the search words cou
 offline, peer-to-peer, nearby, no account, introvert*. They are in the text where they say something true, never as a list.
 
 **Rules for changes**
+- Speak only about IinPublic and the reader; no comparison with other apps or networks (owner, 2026-12-30).
 - The sentence that begins "Also with the app closed" belongs to the approved location form
   ([PLAY_BACKGROUND_LOCATION.md](PLAY_BACKGROUND_LOCATION.md)). Keep it word for word.
 - Not "all data is local" without the line about the public card: the name, the photo and the rough area are on our server too, as the
@@ -38,7 +39,7 @@ A personal chatbot asks & answers for you: hundreds of people & topics at once
 Build your digital you.
 Ask once. Answer once. Never repeat yourself.
 
-IinPublic is not another social network. No feed to scroll, no followers to collect. It is a digital you that lives on your phone: your questions and your answers, in your own words. Your personal chatbot takes them to the people around you, and answers for you when the same question comes back.
+IinPublic builds your digital you: your mirror, your chatbot, your history, your network. It lives on your phone and speaks in your own words. Your personal chatbot takes your questions to the people around you, and answers for you when the same question comes back.
 
 Introvert? Shy? Let your digital you talk for you. At light speed: with hundreds of people, on hundreds of topics, at once.
 
@@ -90,7 +91,7 @@ IinPublic：数字化的你
 塑造数字化的你。
 问一次，答一次，再也不用重复。
 
-IinPublic 不是又一个社交网络。没有刷不完的动态，也不用积攒粉丝。它是住在你手机里的、数字化的你：你的问题、你的答案，都是你自己的话。你的专属聊天机器人把它们带给身边的人；同样的问题再来时，它替你回答。
+IinPublic 塑造数字化的你：你的镜子、你的聊天机器人、你的历史、你的圈子。它住在你的手机里，说的都是你自己的话。你的专属聊天机器人把你的问题带给身边的人；同样的问题再来时，它替你回答。
 
 内向？害羞？让数字化的你替你开口。光速交谈：同时和数百人聊数百个话题。
 
