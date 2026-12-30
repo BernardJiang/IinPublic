@@ -1,6 +1,6 @@
 {
   "name": "iinpublic",
-  "version": "1.0.517",
+  "version": "1.0.518",
   "description": "IinPublic - Location-Based Chatbot Matching & Talk System",
   "main": "dist/server/server/index.js",
   "scripts": {
@@ -185,6 +185,9 @@
     "test:android:core:host": "node scripts/run-android-core-sweep.mjs --host-only",
     "test:android:core": "node scripts/run-android-core-sweep.mjs",
     "test:android:core:plan": "node scripts/run-android-core-sweep.mjs --plan",
+    "test:ios:simulator": "bash platforms/ios/scripts/smoke-simulator.sh",
+    "test:ios:exchange": "node platforms/ios/scripts/test-simulator-exchange.mjs",
+    "test:ios:safari": "node platforms/ios/scripts/test-simulator-exchange.mjs",
     "test:android:full": "node scripts/run-android-full-sweep.mjs",
     "test:release": "node scripts/test-release.mjs",
     "test:android:full:plan": "node scripts/run-android-full-sweep.mjs --plan",
@@ -219,6 +222,7 @@
     "helmet": "^7.1.0",
     "maplibre-gl": "^6.6.0",
     "multiformats": "^14.0.0",
+    "node-fetch": "^2.7.0",
     "node-geocoder": "^4.4.0",
     "pmtiles": "^4.5.0",
     "qrcode": "^1.5.4",

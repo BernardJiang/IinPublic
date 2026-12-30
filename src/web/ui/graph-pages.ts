@@ -8,6 +8,7 @@ import { bindGraphOpen } from './graph-open';
 import { bindBackKey } from './back-key';
 import { activateModalAccessibility } from './modal-accessibility';
 import { watchSoftKeyboard } from './soft-keyboard';
+import { appBarIcon } from './app-bar-icons';
 
 export type GraphPageDeps = {
   showResults: (talkId: string) => void;
@@ -48,7 +49,7 @@ export function graphPageHtml(input: { titleHtml: string; subtitleHtml?: string;
   return `
     <div class="modal-content modal-fullscreen" role="dialog" aria-modal="true" aria-labelledby="${input.bodyId}-title">
       <div class="graph-page-header">
-        <button type="button" class="app-bar-back-btn" id="${input.backId}" data-testid="${input.backId}" title="${input.backText}" aria-label="${input.backText}">‹</button>
+        <button type="button" class="app-bar-back-btn" id="${input.backId}" data-testid="${input.backId}" title="${input.backText}" aria-label="${input.backText}">${appBarIcon('back')}</button>
         <div class="graph-page-title">
           <h2 class="modal-title" id="${input.bodyId}-title">${input.titleHtml}</h2>
           ${input.subtitleHtml ? `<p class="one-line">${input.subtitleHtml}</p>` : ''}

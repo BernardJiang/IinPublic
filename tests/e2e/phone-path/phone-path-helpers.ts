@@ -79,7 +79,7 @@ export type OpenUserOptions = {
   /** A touch-screen phone (finger gestures through CDP touch events, J-ROW-01). */
   touch?: boolean;
   /** Runs in the page before the app's own code. */
-  initScript?: (() => void) | Array<() => void>;
+  initScript?: (() => void) | string | Array<(() => void) | string>;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */

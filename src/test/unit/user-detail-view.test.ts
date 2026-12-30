@@ -76,12 +76,15 @@ describe('openPeerDetailView — linked-identity badge (TODO §I)', () => {
     }));
     const row = () => document.querySelector('[data-testid="dm-thread-entry"]') as HTMLElement;
     const pressed = row();
-    pressed.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    const pointer = (type: string) => Object.assign(new MouseEvent(type, { bubbles: true }), {
+      pointerId: 1, pointerType: 'mouse', isPrimary: true,
+    });
+    pressed.dispatchEvent(pointer('pointerdown'));
     lastMessage = 'second';
     refreshPeerThreadList();
     expect(row()).toBe(pressed);
-    pressed.dispatchEvent(new Event('pointerup', { bubbles: true }));
-    pressed.click();
+    pressed.dispatchEvent(pointer('pointerup'));
+    pressed.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
     expect(showConversationDetail).toHaveBeenCalledWith('c1', undefined);
     await flush();
     expect(row().textContent).toContain('second');

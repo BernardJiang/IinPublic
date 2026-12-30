@@ -4,6 +4,7 @@ import { checkIfMatch, getRouteRootChildQuestionIds } from '../../shared/talk-en
 import { pairTagRoles } from '../../shared/pair-tags';
 import { pairTagLabel } from './ui-formatters';
 import { autoManualButtonHtml } from './auto-manual-button';
+import { appBarIcon } from './app-bar-icons';
 import { answeringLearned, noteTalkAnswered, pairHalvesHtml } from './talk-type-look';
 import type { UiTranslationKey } from './ui-translations';
 import { settingsStorage } from '../services/core-storage';
@@ -345,7 +346,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
       <div class="modal-content" style="max-width: 600px;">
         <div class="modal-header response-header">
           <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
-          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
+          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">${appBarIcon('pass')}</button>
         </div>
         <p class="response-tag-help">${text('responseTagHelp', 'Tap the tag if it describes you, ✕ if it does not.')}</p>
         <div class="response-tag${roles ? ' is-pair' : ''}">
@@ -432,7 +433,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
               <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
               <p>${text('responseReviewPrompt', 'Review your answers before submitting')}</p>
             </div>
-            <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
+            <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">${appBarIcon('pass')}</button>
           </div>
           <div class="response-body">
             ${supersededBanner}
@@ -773,7 +774,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
     modal.innerHTML = `
       <div class="modal-content" style="max-width: 600px;">
         <div class="modal-header response-header">
-          ${showBackButton ? `<button type="button" class="icon-button response-back-button" data-testid="back-question-btn" title="${text('responsePrevious', 'Previous question')}" aria-label="${text('responsePrevious', 'Previous question')}">←</button>` : ''}
+          ${showBackButton ? `<button type="button" class="icon-button response-back-button" data-testid="back-question-btn" title="${text('responsePrevious', 'Previous question')}" aria-label="${text('responsePrevious', 'Previous question')}">${appBarIcon('back')}</button>` : ''}
           <div class="response-heading">
             <h2 class="modal-title">${options.escapeHtml(talk.title)}</h2>
             <div class="response-step-line">
@@ -781,7 +782,7 @@ export function showTalkResponseDialog(options: TalkResponseDialogOptions): void
               ${stepIndicator}
             </div>
           </div>
-          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">×</button>
+          <button type="button" class="icon-button response-close-button" data-testid="close-response-btn" aria-label="${text('responseClose', 'Close response')}">${appBarIcon('pass')}</button>
         </div>
         <div class="response-body">
           <div class="response-question-text">${options.escapeHtml(pairTagLabel(currentQuestion) ?? currentQuestion.text)}</div>

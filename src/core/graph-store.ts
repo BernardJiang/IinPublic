@@ -54,13 +54,17 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
   const onceWithin = (path: string, wait: number): Promise<any> => new Promise((resolve, reject) => {
     let done = false;
     let reask: ReturnType<typeof setTimeout> | undefined;
+    let lookAgain: ReturnType<typeof setTimeout> | undefined;
     // Every ask's listener comes off when the read ends, answered or not (src/core/gun-listeners.ts).
     // After this turn, not inside Gun's own callback loop.
     const listeners: Array<() => void> = [];
     let reading = true;
-    storage.begin(soul(path));
+    const key = soul(path);
+    storage.begin(key);
     const release = (): void => {
-      if (reading) { reading = false; storage.end(soul(path)); }
+      if (reading) { reading = false; storage.end(key); }
+      clearTimeout(reask);
+      clearTimeout(lookAgain);
       setTimeout(() => { for (const off of listeners.splice(0)) off(); }, 0);
     };
     // The limit is counted in short steps: time in which a busy phone stood still is one step, however
@@ -71,7 +75,6 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
       if (done) return;
       if ((steps += 1) < LIMIT_STEPS) { timer = setTimeout(tick, step); return; }
       done = true;
-      if (reask) clearTimeout(reask);
       release();
       reject(new Error(`storage did not answer for ${path}`));
     };
@@ -79,37 +82,46 @@ export function gunNodeReader(gun: any, options: GunReadOptions = {}): (soul: st
     // Each re-ask waits twice as long as the one before: a read lost by radisk is still asked again
     // soon, but a store that is only busy is not sent the same read every 500 ms, which made a slow
     // phone slower (five-phone starter tags, 2026-11-21: up to ~11 asks per read under load).
-    let every = options.reaskMs ?? GUN_READ_REASK_MS;
-    // Looking again at a record that is not whole yet asks Gun's memory, not storage: soon at first,
-    // then every PARTIAL_LOOK_MS. It leaves `every` alone, which doubled past any timer's range and
-    // made it a look per millisecond (2026-12-24).
+    const reaskMs = options.reaskMs ?? GUN_READ_REASK_MS;
+    // Check for newly merged fields between disk retries. An incomplete RAM copy cannot cancel
+    // the next disk retry, and these checks use their own capped delay.
     let look = wait;
-    const ask = (looking = false): void => {
-      const node = gun.get(soul(path));
+    let retried = false;
+    const ask = (): void => {
+      clearTimeout(lookAgain);
+      const node = gun.get(key);
+      // Gun can hold a callback behind an unrelated write batch after storage answers. A retry
+      // of an answered read skips that global wait. Gun still waits for writes to this chain,
+      // and whole() still requires the fields from the storage answer to be present.
+      const hatch = retried && storage.answered(key) ? 0 : undefined;
       listeners.push(listenersAddedBy(node, () => node.once((data: any) => {
         if (done) return;
         // Part of the record so far (`gun-storage-reads.ts`): look again shortly.
-        if (!storage.whole(soul(path), data)) {
-          if (reask) clearTimeout(reask);
-          reask = setTimeout(() => { if (!done) ask(true); }, look);
+        if (!storage.whole(key, data)) {
+          clearTimeout(lookAgain);
+          lookAgain = setTimeout(ask, look);
           look = Math.min(Math.max(look, 1) * 2, PARTIAL_LOOK_MS);
           return;
         }
         done = true;
         clearTimeout(timer);
-        if (reask) clearTimeout(reask);
         release();
         resolve(data ?? null);
-      }, { wait })));
+      }, { wait, hatch })));
       // Answered at once (cached): nothing will call release() again.
       if (done) release();
-      if (!done && every > 0) {
-        const delay = wait + every;
-        if (!looking) every *= 2;
-        reask = setTimeout(() => { if (!done) ask(); }, delay);
-      }
+    };
+    const scheduleReask = (delay: number): void => {
+      if (done || delay <= 0) return;
+      reask = setTimeout(() => {
+        retried = true;
+        storage.retry(key, reaskMs);
+        ask();
+        scheduleReask(delay * 2);
+      }, wait + delay);
     };
     ask();
+    scheduleReask(reaskMs);
   });
   // So a read waits briefly, which is enough for a node in storage. Only a miss waits longer: a
   // cold worker reading IndexedDB through radisk can report "not found" before the node loads,

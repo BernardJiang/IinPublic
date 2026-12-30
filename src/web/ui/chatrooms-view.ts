@@ -358,7 +358,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
   bindGraphLinks();
   chatroomList.innerHTML = `
     <div class="nearby-browser-list" data-testid="nearby-browser-list">
-    <section class="chatroom-flat-section nearby-browser-people" data-testid="nearby-people-section">
+    <section class="chatroom-flat-section nearby-browser-people" data-testid="nearby-people-section" tabindex="-1" aria-label="${deps.escapeHtml(deps.text('chatroomNearbyName'))}">
       ${renderSelfRow(deps)}
       <div id="nearby-browser-members">
         ${nearbyPeople.length

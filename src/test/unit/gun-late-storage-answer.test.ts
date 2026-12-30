@@ -5,6 +5,7 @@
 // for good: five received Talks were on disk, missing from the list and unreadable until the app was
 // restarted (tablet, 2026-12-24; scripts/patch-gun-radix.js `patchStoreAnswered`). The real reader over
 // real radisk, in a child process (Jest's module sandbox loads Gun's storage plugins differently).
+// A transient disk error can also leave only the newer fields in RAM. A retry must reach storage.
 
 import { execFileSync } from 'child_process';
 import fs from 'fs';
@@ -32,7 +33,17 @@ const options = { file: dir + '/radata', peers: [], multicast: false, axe: false
   const seen = [], started = Date.now();
   const note = (what) => { if (seen.length < 30) seen.push((Date.now() - started) + ' ms: ' + what); };
   // The first answers come 400 ms late; Gun gives up on them after 100 ms.
-  const store = { ...disk, get: (file, cb) => setTimeout(() => disk.get(file, (err, data) => { note('disk answers ' + file); cb(err, data); }), slow ? 400 : 0) };
+  const failOneRead = process.argv[4] === 'refused';
+  let refused = false;
+  const store = { ...disk, get: (file, cb) => setTimeout(() => disk.get(file, (err, data) => {
+    if (!refused && failOneRead && file === '!') {
+      refused = true;
+      note('first disk read fails');
+      cb(new Error('temporary storage read failure'));
+      return;
+    }
+    note('disk answers ' + file); cb(err, data);
+  }), slow ? (failOneRead ? 40 : 400) : 0) };
   const gun = Gun({ ...options, store, lack: 100 });
   gun._.on('get', function (msg) {
     if (msg && msg.get && msg.get['#'] === soul) {
@@ -43,11 +54,27 @@ const options = { file: dir + '/radata', peers: [], multicast: false, axe: false
     this.to.next(msg);
   });
   gun._.on('in', function (msg) { if (msg && msg._ && msg._.rad) note('Gun passes the storage answer on'); this.to.next(msg); });
-  const read = gunNodeReader(gun, { missWaitMs: 0, getTimeoutMs: 1500 });
+  const heldBatch = process.argv[4] === 'held-batch';
+  const read = gunNodeReader(gun, { missWaitMs: 0, getTimeoutMs: 1500, reaskMs: heldBatch ? 120 : undefined });
   const announce = gun._.opt.storageAnswered;
   if (announce) gun._.opt.storageAnswered = (id, put, more, err) => { note('store answers ' + Object.keys((put || {})[soul] || {}) + (more ? ' (more)' : '')); return announce(id, put, more, err); };
+  if (heldBatch) {
+    const warm = await read(soul);
+    const createdSoul = 'local/ev/just-created';
+    const before = await read(createdSoul);
+    gun.get(createdSoul).put({ title: 'New Talk' });
+    // A Gun merge elsewhere can leave the global batch gate waiting while exact-soul
+    // reads already have all their data or an explicit empty storage answer.
+    gun._.hatch = [];
+    const readOrError = (key) => read(key).catch((error) => error.message);
+    const cached = await readOrError(soul);
+    const absent = await readOrError('local/mine/talk/new');
+    const created = await readOrError(createdSoul);
+    process.stdout.write(JSON.stringify({ warm, cached, absent, before, created }));
+    process.exit(0);
+  }
   // An arriving Talk writes the record while its read is still waiting for the disk.
-  if (process.argv[4] === 'written') gun.get(soul).put({ third: 'event-3' });
+  if (process.argv[4] === 'written' || failOneRead) gun.get(soul).put({ third: 'event-3' });
   const first = await read(soul).then((d) => d, (e) => String(e));
   slow = false;
   const asksBefore = asks;
@@ -60,7 +87,9 @@ const options = { file: dir + '/radata', peers: [], multicast: false, axe: false
 it.each([
   ['only read', 'plain', ['_', 'other', 'sender']],
   ['written while it was read', 'written', ['_', 'other', 'sender', 'third']],
-])('a record whose storage answer came after Gun stopped waiting can still be read (%s)', (_name, mode, fields) => {
+  ['storage rejects one read while the record is in RAM', 'refused', ['_', 'other', 'sender', 'third']],
+  ['an unrelated write batch holds the read callbacks', 'held-batch', ['_', 'other', 'sender']],
+])('the reader recovers a complete record (%s)', (_name, mode, fields) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-late-answer-'));
   try {
     const script = path.join(dir, 'run.cjs');
@@ -70,6 +99,15 @@ it.each([
     });
     node('write');
     const result = JSON.parse(node('read'));
+    if (mode === 'held-batch') {
+      expect(Object.keys(result.warm).sort()).toEqual(fields);
+      expect(result.cached).toEqual(result.warm);
+      expect(result.absent).toBeNull();
+      expect(result.before).toBeNull();
+      expect(result.created).toMatchObject({ title: 'New Talk' });
+      return;
+    }
+    if (mode === 'refused') expect(result).toEqual(expect.objectContaining({ first: fields }));
     expect(result).toEqual(expect.objectContaining({ second: fields }));
     // Not one ask per millisecond while it waits.
     expect(result.asks).toBeLessThan(40);

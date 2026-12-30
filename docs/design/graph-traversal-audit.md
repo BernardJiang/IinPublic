@@ -102,8 +102,8 @@ page lead to the two or three things wanted next, does every total lead to what 
 several steps back? Method: a scripted walk in a phone-size browser window (390 × 844) with six sample people, three Talks of my
 own and one real incoming Talk. The map, Place pages, Settings and the phone's Back key were read in code only.
 
-**All of it is done since 1.0.457** (UI-18 to UI-21 and BUG-12, [completed](../completed.md#one-page-per-talk-2026-12-25)), except
-"2 people online", which is still not a link. The tables and the list below describe 1.0.453.
+UI-18 through UI-21 and BUG-12 were completed in 1.0.457. The global online count now opens Nearby, and Back returns to the source.
+The tables and list below describe 1.0.453. [Completion record](../completed.md#one-page-per-talk-2026-12-25).
 
 | Tab | Shown first | Next, and how many taps | Missing |
 |---|---|---|---|

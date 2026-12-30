@@ -2,6 +2,7 @@ import { answerTalksToDelete } from './talk-deletion';
 import type { FlatAnswerHistoryRecord } from './answer-history-storage';
 import type { UiTranslationKey } from './ui-translations';
 import { renderRowsKeyed } from './render-rows-keyed';
+import { redrawAfterPointerPress } from './pointer-redraw';
 import { avatarInnerHtml } from './profile-avatar';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { createRowSelection, type RowSelection } from './list-row-selection';
@@ -423,13 +424,19 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const groups = pinnedFirst(groupsByCurrentSort, 'answers', (group) => normalizeTagText(group.prompt));
   const pinnedAnswerIds = getPinnedIds('answers');
   if (groups.length === 0) {
-    container.innerHTML = `
-      ${identityHeaderHtml}
-      <div style="padding: 20px; text-align: center; color:var(--text-tertiary);">
-        <p>${deps.text('meNoAnswers')}</p>
-      </div>
-    `;
-    deps.onRowsRendered?.();
+    const drawEmpty = (): void => {
+      if (renderSeq !== answersRenderSeq) return;
+      container.innerHTML = `
+        ${identityHeaderHtml}
+        <div style="padding: 20px; text-align: center; color:var(--text-tertiary);">
+          <p>${deps.text('meNoAnswers')}</p>
+        </div>
+      `;
+      deps.onRowsRendered?.();
+    };
+    const list = container.querySelector<HTMLElement>('#answers-list');
+    if (list) redrawAfterPointerPress(list, drawEmpty);
+    else drawEmpty();
     return;
   }
 
@@ -440,7 +447,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   if (!container.querySelector('#answers-list')) {
     container.innerHTML = `
       <div id="answers-identity"></div>
-      <div class="answers-view-inner" style="padding: 16px; max-width: min(980px, 96%); margin: 0 auto;">
+      <div class="answers-view-inner">
         <div id="answers-list" class="answers-list" style="display: flex; flex-direction: column; gap: 10px;"></div>
       </div>`;
   }

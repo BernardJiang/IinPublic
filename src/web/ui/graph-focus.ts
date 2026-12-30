@@ -496,6 +496,21 @@ export function openMatchCollectionContacts(): void {
   openContactsTopic(label, { label, talkIds: [], isTag: false, peerIds: [...session.reachedPeerIds] });
 }
 
+/** The global count is aggregate-only. Nearby shows the people this device can discover. */
+export function openOnlinePeople(): void {
+  const list = document.getElementById('chatroom-list-container');
+  const tab = document.querySelector('.nav-btn[data-view="chatrooms"].active');
+  if (!tab || placeFocus || list?.style.display === 'none') {
+    rememberStep();
+    placeFocus = null;
+    openTab('chatrooms', { record: false });
+    if (list?.style.display === 'none') document.getElementById('back-to-chatrooms')?.click();
+  }
+  const map = document.getElementById('chatroom-map');
+  const destination = map && !map.hidden ? map : list?.querySelector<HTMLElement>('[data-testid="nearby-people-section"]');
+  destination?.focus();
+}
+
 export function clearContactsFocus(): void {
   const input = document.getElementById(TOPIC_INPUT_ID) as HTMLInputElement | null;
   if (input) input.value = '';

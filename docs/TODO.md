@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-29. All open work, in five categories:
+Last reviewed 2026-12-30. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -24,7 +24,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | iinpublic.com and the five test phones | **1.0.515 since 2026-12-30** (the site 08:17, the phones 08:20) (tag `v1.0.515`; [record](completed.md#release-1-0-515)). Android download: our own-key file of 1.0.515 (OPEN-115). People who still have 1.0.395 from Google Play and people here do not meet until they update ([version rule](completed.md#old-versions-2026-12-29)) |
 | New in 1.0.515 since 1.0.506, not on Google Play yet | [A waiting message is taken out of the mailbox only by its two people](completed.md#mailbox-lock-2026-12-29). A chat is linked directly again after a restart ([BUG-46](completed.md#bug-46)); the chat with TechSupport is encrypted like every other, with no copy on the server ([UI-45](completed.md#support-chat-2026-12-29)); until they update, people with 1.0.506 from Google Play do not see its answers; "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)) |
 | New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
-| `dev.claude`, not released | 1.0.516: [a user ID belongs to its keys](completed.md#user-id-keys-2026-12-30). 1.0.517: [only its owner looks into a mailbox](completed.md#mailbox-look-2026-12-30) |
+| `dev.claude`, not released | 1.0.516: [a user ID belongs to its keys](completed.md#user-id-keys-2026-12-30). 1.0.517: [only its owner looks into a mailbox](completed.md#mailbox-look-2026-12-30). 1.0.518: merge of `dev.codex` with [row presses, shared controls and the Nearby link](completed.md#shared-ui-controls-2026-12-30) and the iPhone app in the simulator (PLAT-1) |
 | Release gate for 1.0.515 | Passed 2026-12-30 with zero failures on the first run: `test:all` and the five-phone sweep (76 of 76 steps) at the same time in 35 minutes, and the check on two phones. A change to the app needs a new run before a release |
 
 ## 1. Bug fixes on existing features
@@ -74,10 +74,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 55 points in 33 minutes out of 7 hours, because of
     BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
 
-- [ ] **BUG-30 — A tap can still be lost on a row that changes at that moment (Contacts, Talks, Me).** These lists replace only the rows that changed, so
-  it takes a change of exactly the pressed row; seen in the code, not in use. The rest of [BUG-29](completed.md#tap-lost-in-redraw-2026-12-27). Let
-  `renderRowsKeyed` wait for the release as the list of chats does.
-
 ### Watch — not reproduced lately, act only if seen again
 
 - With 1,300 Talks the M10 once took 39 s to reopen after a cold start (December), and once 26 s to finish syncing while it was
@@ -116,21 +112,17 @@ deferred items wait until the owner promotes them. Inside a category the most im
   can do in that time. [History](TODO-HISTORY.md#open-129)
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
-- [ ] **TEST-12 — A lost tap in WebKit, seen once (2026-12-29).** `platform-smoke/00`: a tap on a chat row opened no chat. 508 tries did not repeat
-  it, nor did 12 runs before and the one after. The test now writes down where the tap went; look at that if it fails again.
+- [ ] **TEST-12 — Verify a chat tap during refresh in WebKit.** `platform-smoke/00` now checks that a refresh keeps the row under the press and that release opens the chat. A unit test covers a delayed touch click. The original WebKit loss happened once and was not reproduced in 508 attempts. The updated WebKit smoke run could not launch the browser in this session.
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
 
 ## 3. GUI and layout
 
-- [ ] **UI-8 — Layout review: what is left** ([done so far](completed.md#one-main-thing-2026-12-24)). Look at the wide layout on the
-  tablet lying on its side. The main app-bar menu now scrolls in a short viewport.
+- [ ] **UI-8 — Verify the landscape layout on a physical tablet.** The people, Talks, Me and chat layouts share a reading width. Short landscape windows use a compact tab bar. The new browser smoke test could not launch the browser in this session, and the M10 was reserved for a sweep.
 
 ### Walk the graph: every number leads on (owner review, 2026-12-25)
 
-The GUI is a way to walk the graph: each page shows one default list and leads to the two or three things wanted next; every
-total leads to what it counts; no page needs several steps back to leave. The links between the lists work, the statistics
-mostly lead nowhere ([the review, page by page](design/graph-traversal-audit.md#second-review-2026-12-25)).
-No new buttons inside views.
+Each page shows one default list and leads to the two or three things wanted next. Totals lead to their details where the data is available. The global online total leads to Nearby, which shows the people this device can discover.
+No new buttons inside views. [Review](design/graph-traversal-audit.md#second-review-2026-12-25).
 
 Done: UI-18 and BUG-12 ([completed](completed.md#no-dead-ends-2026-12-25)), UI-19 ([completed](completed.md#numbers-lead-on-2026-12-25)),
 UI-20 ([completed](completed.md#who-and-what-2026-12-25)), UI-21 ([completed](completed.md#one-page-per-talk-2026-12-25)).
@@ -143,15 +135,10 @@ numbers below are the numbers in that sheet.
 Done in 1.0.460: UI-22 to UI-33 ([completed](completed.md#view-review-2026-12-25)); in 1.0.461: UI-35 ([completed](completed.md#view-review-answers-2026-12-25));
 in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 
-- [ ] **UI-34 — The same shapes everywhere (view 16).** The colors are done in 1.0.463 ([completed](completed.md#violet-and-yellow-2026-12-25)).
-  The main app bar has line icons and a common button height. The [review](design/color-and-shape-review.md) still covers control sizing,
-  corners, type sizes, and icons in the other headers.
-
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
 UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
-- [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
-  (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
+- [ ] **UI-44 — Verify chat rotation with a real keyboard.** The native WebView now receives Android's keyboard visibility and the browser watches its visible viewport. Tests cover rotation and dismissal. Verify on the FRD and the M10 once they are free.
 
 ### Simpler screens — started (owner, 2026-12-23)
 
@@ -214,9 +201,7 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.
 
-- [ ] **PLAY-1 — "Edge-to-edge may not display for all users".** From Android 15 on, an app draws under the status bar and the navigation bar. `MainActivity` already keeps the page
-  out of them and of the camera cutout. Left: look at every kind of page on Android 15 or later (the M10 has 16), upright, sideways and with the keyboard open; then
-  decide on `enableEdgeToEdge()`, which makes older phones look the same. Belongs with UI-44.
+- [ ] **PLAY-1 — Verify edge-to-edge layout on Android 15 or newer.** `MainActivity` enables edge-to-edge and pads the WebView for the bars, cutout and keyboard. The debug APK builds. Check the main views on the M10 in portrait, landscape and with the keyboard open, together with UI-44.
 - [ ] **PLAY-2 — "Your app uses deprecated APIs or parameters for edge-to-edge".** `setStatusBarColor` and `setNavigationBarColor`, both called only by the date picker of Google's
   Material library. Our code uses nothing of that library (the theme is AppCompat's), so first try the app without `com.google.android.material:material`; the file gets smaller too.
 - [ ] **PLAY-3 — "Improve your app's memory and performance with R8 optimization".** Google asks for the Android Gradle plugin 9.0 or higher; we have 8.7.3, with Gradle 8.9 and Kotlin
@@ -239,15 +224,44 @@ See the [feature list](FEATURE-TODO.md#feature-list-by-status).
 
 ## 5. iOS and other platforms
 
-All deferred by the owner. The hardware and access they need are in the
+PLAT-1 has started in the simulator. The hardware and access for later work are in the
 [owner list](OWNER-TODO.md#access-hardware-and-external-review--deferred).
 
-- [ ] **PLAT-1 — iPhone app (OPEN-21).** Build an iOS shell with automated tests. It is the first step for the other iPhone items.
-  Deferred again by the owner 2026-12-25. When it starts: the website in the simulator's Safari, then the shell in the simulator
-  (its Node runtime is missing here, and it has no location permission text). Buy an iPhone (12 or newer, for Wi-Fi Aware) only once
-  the shell exchanges a Talk there.
-- [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The Keychain code passes its checks on a Mac; run it inside the iOS shell. Windows and
-  Linux need a reviewed key store. An external review follows.
+- [ ] **PLAT-1 — iPhone app (OPEN-21).** Simulator implementation started 2026-12-28.
+  The shell builds with Android's shared Node bundle and WebView UI. The
+  [simulator smoke command](../platforms/mobile/README.md#ios-simulator) passed from a fresh
+  iPhone 18 Pro profile on iOS 27.3. It verified the served UI and Gun assets and authenticated
+  WebView access to the native Node core. Node 18.20.4 passed 5 core contracts and 2,109 portable
+  unit tests with 1 skipped. All 4 Playwright iPhone-profile smoke checks passed.
+  The [two-peer simulator run](../platforms/mobile/README.md#ios-simulator) passed both directions
+  over the direct graph on two iPhone 18 Pro simulators. Each relaunched with the same Keychain
+  identity and both Talk bodies in its local Gun store after the relay and other peer were stopped.
+  [Simulator Safari journeys](../platforms/mobile/README.md#mobile-safari-journeys) passed on
+  iOS 26.5, including both directions of Talk exchange, matching answers, and chat with the
+  native app on iOS 27.3. Startup and local filters passed with the Places request held, and two
+  Safari simulators passed the same Talk and chat journey through a local TURN relay.
+  Some repeat runs on one Safari simulator hit Gun read timeouts during Talk authoring.
+  The production-bundle journey passed on a second Safari simulator. A Gun regression test
+  reproduced a transient storage error leaving a partial record in memory and blocking subsequent
+  disk reads. The reader now retries storage with backoff while the record is incomplete. The
+  simulator journey checks the stored collection and fails on a storage timeout. The fixed Safari
+  worker passed three consecutive runs on the previously affected iOS 26.5 simulator against the
+  existing iOS 27.3 Debug app. All 24 direct messages arrived within 1.164 s and no storage timeout
+  surfaced in the journey or captured logs. The mixed run also passed with the iOS Debug app
+  rebuilt with the fix. With the relay stopped, the native app recovered its Keychain identity and
+  both Talks after relaunch. Regular Safari recovered the same identity and both Talk bodies in a
+  fresh Gun worker after Safari was terminated and its simulator fully rebooted. The native peer
+  and relay were stopped, and only static files were served at the original Safari origin.
+  A regular Safari trace showed that IndexedDB answered reads that Gun still held behind a global
+  write batch. Retries now let those callbacks run once storage answers and reopen a cached read
+  when an earlier miss preceded a write. The reader still waits for the complete record. Four
+  sequential production-bundle exchanges and full Safari restarts passed after the change with no
+  storage timeouts. The final run also passed the native app's offline relaunch check. Three
+  regular Safari runs exceeded the separate two-second chat delivery target, with a worst arrival
+  of 3.078 seconds. Physical qualification is open.
+- [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The app restored the same Keychain identity on
+  both iOS simulators after relaunch. Physical iOS qualification and external review are open.
+  Windows and Linux need a reviewed key store.
 - [ ] **PLAT-3 — iPhone ↔ Android without internet (OPEN-22).** Test Apple Wi-Fi Aware on real phones.
 - [ ] **PLAT-4 — Official-app proof on iPhone (iOS part of [WP7](FEATURE-TODO.md#feature-wp7)).**
 - [ ] **PLAT-5 — Windows app (OPEN-07).** Sign the installer and the installed program.
@@ -258,6 +272,20 @@ All deferred by the owner. The hardware and access they need are in the
 - [ ] **PLAT-10 — React Native / Expo (DEFERRED-10).** Only with its own owner and budget.
 
 [Records](TODO-HISTORY.md#deferred-maintenance-release-and-infrastructure-issues)
+
+## Android and web adoption before native iOS
+
+[Pilot and iOS validation plan](guides/ios-adoption-plan.md)
+
+- [ ] Run a two-week pilot with 15–25 adults in one group. Invite everyone to try one existing Talk
+  around the same time, using Android or the website in Safari.
+- [ ] Review Play discovery and install numbers. Try a second group if at least five participants
+  complete a real peer exchange and at least three return on their own within seven days.
+- [ ] Revisit the native launch scope when engaged Safari users repeatedly hit a specific limitation or a
+  committed group needs the native app. Carry the pilot's audience, message, and onboarding into
+  the launch for both stores.
+- [ ] Buy the first test iPhone after the native simulator app exchanges a Talk with another peer
+  and retains it after relaunch.
 
 ## Release plan
 

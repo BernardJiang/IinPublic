@@ -11,6 +11,7 @@
  * `flow` lays runs of chip rows side by side in one wrapper (`flowTagChips`), reusing the wrappers.
  */
 import type { RenderListProgressivelyOptions } from './render-list-progressively';
+import { redrawAfterPointerPress } from './pointer-redraw';
 
 export interface FlowRuns {
   /** A top-level row element with this class joins the run of chips around it. */
@@ -135,6 +136,12 @@ export function drawRowsKeyed(container: HTMLElement, htmls: readonly string[], 
  * one step, keeping unchanged rows; a first draw writes the first chunk, then the rest after a paint.
  */
 export function renderRowsKeyed<T>(container: HTMLElement, items: readonly T[], options: RenderRowsKeyedOptions<T>): void {
+  redrawAfterPointerPress(container, () => {
+    if (!options.isStale?.()) renderRows(container, items, options);
+  });
+}
+
+function renderRows<T>(container: HTMLElement, items: readonly T[], options: RenderRowsKeyedOptions<T>): void {
   const { firstChunkSize, renderRow, prefixHtml = '', onFirstChunkRendered, onRemainderRendered, isStale, scheduleRemainder, flow } = options;
   const firstCount = Math.min(items.length, Math.max(0, firstChunkSize));
   const redraw = stillDrawn(container, drawn.get(container));
@@ -156,9 +163,12 @@ export function renderRowsKeyed<T>(container: HTMLElement, items: readonly T[], 
   });
   schedule(() => {
     if (isStale?.()) return;
-    const restHtml = items.slice(firstCount).map((item, index) => renderRow(item, firstCount + index));
-    // The first chunk was drawn a moment ago: a chip tapped since keeps its marks, as before.
-    drawRowsKeyed(container, [...firstHtml, ...restHtml], prefixHtml, flow, true);
-    onRemainderRendered?.(items.length);
+    redrawAfterPointerPress(container, () => {
+      if (isStale?.()) return;
+      const restHtml = items.slice(firstCount).map((item, index) => renderRow(item, firstCount + index));
+      // The first chunk was drawn a moment ago: a chip tapped since keeps its marks, as before.
+      drawRowsKeyed(container, [...firstHtml, ...restHtml], prefixHtml, flow, true);
+      onRemainderRendered?.(items.length);
+    });
   });
 }

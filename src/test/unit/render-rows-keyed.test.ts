@@ -97,6 +97,40 @@ describe('drawRowsKeyed', () => {
 });
 
 describe('renderRowsKeyed', () => {
+  it('keeps the pressed row for a delayed touch click and then draws the latest refresh', () => {
+    jest.useFakeTimers();
+    const list = document.body.appendChild(document.createElement('div'));
+    try {
+      const options = { firstChunkSize: 2, renderRow: (label: string) => chip('a', label) };
+      renderRowsKeyed(list, ['first'], options);
+      const row = byId(list, 'a');
+      const clicked = jest.fn();
+      row.addEventListener('click', clicked);
+      const pointer = (type: string, id = 7) => Object.assign(new MouseEvent(type, { bubbles: true }), {
+        pointerId: id, pointerType: 'touch', isPrimary: true,
+      });
+
+      row.dispatchEvent(pointer('pointerdown'));
+      renderRowsKeyed(list, ['next'], options);
+      renderRowsKeyed(list, ['latest'], options);
+      window.dispatchEvent(pointer('pointerup', 8));
+      jest.advanceTimersByTime(2_500);
+      expect(byId(list, 'a')).toBe(row);
+
+      row.dispatchEvent(pointer('pointerup'));
+      jest.advanceTimersByTime(300);
+      expect(byId(list, 'a')).toBe(row);
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      expect(clicked).toHaveBeenCalledTimes(1);
+      jest.runOnlyPendingTimers();
+      expect(byId(list, 'a').textContent).toBe('alatest');
+    } finally {
+      window.dispatchEvent(new Event('blur'));
+      list.remove();
+      jest.useRealTimers();
+    }
+  });
+
   it('draws a first chunk, then the rest after a paint; a later redraw is one step', () => {
     const el = document.createElement('div');
     let later: (() => void) | null = null;

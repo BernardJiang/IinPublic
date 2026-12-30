@@ -1,4 +1,5 @@
 import type { UiTranslationKey } from './ui-translations';
+import { appBarIcon } from './app-bar-icons';
 import { talkRadiusOptions } from './distance-units';
 import {
   createSeededTagOppositePairRegistryState,
@@ -159,7 +160,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           <div class="talk-editor-header-actions">
             ${!existingTalk ? `<button type="button" class="icon-button talk-editor-icon" id="browse-talk-templates-btn" title="${text('editorBrowseTemplates', 'Start from a template')}" aria-label="${text('editorBrowseTemplates', 'Start from a template')}">🎨</button>` : ''}
             <button type="button" class="icon-button talk-editor-icon talk-editor-help" id="talk-editor-help-btn" title="${text('editorExplain', 'Explain')}" aria-label="${text('editorExplain', 'Explain')}"><span aria-hidden="true">?</span></button>
-            <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">&times;</button>
+            <button type="button" class="close-button talk-editor-close" id="close-talk-editor-btn" aria-label="${text('close', 'Close')}">${appBarIcon('pass')}</button>
           </div>
         </div>
         <form id="talk-editor-form" class="talk-editor-form" data-editing-talk-id="${isOwnedEdit ? existingTalk.id : ''}" data-revise-source-talk="${!isOwnedEdit && existingTalk?.id ? options.escapeHtml(JSON.stringify(existingTalk)) : ''}">

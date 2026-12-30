@@ -4,6 +4,7 @@
  * waited 3 s in the browser before it even left. Both directions, because the two ids decide who dials.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { userWithId } from '../helpers/chosen-user-id';
 import type { TestActor } from '../helpers/test-actor';
 import { matchIntoConversation } from '../journeys/talk-match-chat-journey';
 import { closeUsers, openUser, resetPhonePath, type JourneyUser } from './phone-path-helpers';
@@ -45,17 +46,15 @@ test.describe('A chat after its connection broke', () => {
   test.beforeEach(async ({ request }) => resetPhonePath(request));
   test.afterEach(async () => { await closeUsers(web, bob); web = bob = undefined; });
 
-  for (const [dials, prefix] of [['the browser', '00000000'], ['the phone', 'ffffffff']] as const) {
+  for (const [dials, webId] of [['the browser', 'lowest'], ['the phone', 'highest']] as const) {
     test(`is connected again soon, and the message arrives once (${dials} dials)`, async ({ browser }) => {
       test.setTimeout(240_000);
       bob = await openUser(browser, 'Bob', 'phoneA');
       // The lower id dials.
-      web = await openUser(browser, 'Web', 'hub', { initScript: prefix === '00000000'
-        ? () => { const uuid = crypto.randomUUID.bind(crypto); crypto.randomUUID = () => `00000000${uuid().slice(8)}` as any; }
-        : () => { const uuid = crypto.randomUUID.bind(crypto); crypto.randomUUID = () => `ffffffff${uuid().slice(8)}` as any; } });
+      web = await openUser(browser, 'Web', 'hub', { initScript: userWithId(webId) });
       const [w, b] = [web, bob];
       const { conversationId, aliceId, bobId } = await matchIntoConversation(actor(w), actor(b));
-      expect(aliceId < bobId, 'the test chose who dials').toBe(prefix === '00000000');
+      expect(aliceId < bobId, 'the test chose who dials').toBe(webId === 'lowest');
       const chat: Chat = { conv: conversationId, me: aliceId, other: bobId };
 
       let posted: (() => void) | undefined;

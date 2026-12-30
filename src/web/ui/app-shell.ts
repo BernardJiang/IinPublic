@@ -98,7 +98,7 @@ export function renderAppShell(
               <div class="chatroom-list" id="chatroom-list">
                 <p style="text-align: center; padding: 20px; color:var(--text-tertiary);">Loading…</p>
               </div>
-              <div class="chatroom-map" id="chatroom-map" data-testid="chatroom-map" aria-label="${text('chatroomMapAriaLabel')}" hidden></div>
+              <div class="chatroom-map" id="chatroom-map" data-testid="chatroom-map" tabindex="-1" aria-label="${text('chatroomMapAriaLabel')}" hidden></div>
             </div>
 
             <!-- Chatroom Detail (Hidden by default) -->
@@ -300,7 +300,7 @@ export function renderAppShell(
           <div class="conversation-detail-overlay" id="conversation-detail-overlay" style="display: none;">
             <div class="conversation-detail-container">
               <div class="conversation-detail-header">
-                <button class="app-bar-back-btn" id="back-from-conversation" title="Back">‹</button>
+                <button class="app-bar-back-btn" id="back-from-conversation" title="${text('back')}" aria-label="${text('back')}">${appBarIcon('back')}</button>
                 <div class="conversation-detail-info" id="conversation-detail-info">
                   <div class="conversation-detail-name" id="conversation-user-name">User</div>
                   <div class="conversation-thread-scope" id="conversation-thread-scope" style="display:none;font-size:0.82em;color:var(--accent-text);font-weight:600;"></div>
@@ -313,14 +313,14 @@ export function renderAppShell(
                   <div class="conversation-fallback-status" id="conversation-fallback-status"></div>
                   <div class="conversation-health-status" id="conversation-health-status"></div>
                 </div>
-                <button class="conversation-media-btn" id="conversation-media-btn" type="button" title="Shared media" aria-label="Shared media">🖼</button>
+                <button class="conversation-media-btn" id="conversation-media-btn" type="button" title="Shared media" aria-label="Shared media">${appBarIcon('photo')}</button>
               </div>
               <div class="conversation-messages" id="conversation-messages">
                 <p style="text-align: center; padding: 20px; color:var(--text-tertiary);">Start your conversation!</p>
               </div>
               <div class="conversation-media-gallery" id="conversation-media-gallery" style="display:none;">
                 <div class="conversation-media-gallery-header">
-                  <button class="app-bar-back-btn" id="back-from-media" title="Back">‹</button>
+                  <button class="app-bar-back-btn" id="back-from-media" title="${text('back')}" aria-label="${text('back')}">${appBarIcon('back')}</button>
                   <div class="conversation-media-title" id="conversation-media-title">Shared media</div>
                 </div>
                 <div class="conversation-media-tabs" role="tablist">
@@ -332,8 +332,8 @@ export function renderAppShell(
               </div>
               <div class="conversation-input-container">
                 <input class="visually-hidden" type="file" id="conversation-attach-input" aria-hidden="true">
-                <button class="conversation-attach-btn" id="conversation-attach-btn" type="button" title="Share media link" aria-label="Share media link">📎</button>
-                <button class="conversation-attach-btn" id="conversation-location-btn" type="button" title="Share location" aria-label="Share location">📍</button>
+                <button class="conversation-attach-btn" id="conversation-attach-btn" type="button" title="Share media link" aria-label="Share media link">${appBarIcon('attachment')}</button>
+                <button class="conversation-attach-btn" id="conversation-location-btn" type="button" title="Share location" aria-label="Share location">${appBarIcon('place')}</button>
                 <textarea id="conversation-message-input" placeholder="Type a message..." rows="2"></textarea>
                 <button class="btn send-btn" id="send-conversation-message">Send</button>
               </div>
@@ -357,7 +357,7 @@ export function renderAppShell(
             <div class="peer-detail-container">
               <div class="app-bar peer-detail-header">
                 <div class="app-bar-left">
-                  <button class="app-bar-back-btn" id="back-from-peer-detail" data-testid="back-from-peer-detail" title="Back">‹</button>
+                  <button class="app-bar-back-btn" id="back-from-peer-detail" data-testid="back-from-peer-detail" title="${text('back')}" aria-label="${text('back')}">${appBarIcon('back')}</button>
                 </div>
                 <div class="app-bar-center peer-detail-info">
                   <div class="peer-detail-name" id="peer-detail-name">User</div>
@@ -365,12 +365,12 @@ export function renderAppShell(
                 </div>
                 <div class="app-bar-right">
                   <span class="app-bar-actions">
-                    <button class="header-btn app-bar-action-btn" id="peer-send-talks-btn" data-testid="peer-send-talks-btn" title="Send My Talks"><span class="app-bar-btn-icon">📤</span><span class="app-bar-btn-label">Send My Talks</span></button>
+                    <button class="header-btn app-bar-action-btn" id="peer-send-talks-btn" data-testid="peer-send-talks-btn" title="Send My Talks">${appBarIcon('broadcast')}<span class="app-bar-btn-label">Send My Talks</span></button>
                   </span>
                   <div class="app-bar-overflow-menu" style="display:flex;">
-                    <button class="header-btn app-bar-overflow-btn" id="peer-overflow-btn" data-testid="peer-overflow-btn" title="More">⋯</button>
+                    <button class="header-btn app-bar-overflow-btn" id="peer-overflow-btn" data-testid="peer-overflow-btn" title="${text('editorMoreOptions')}" aria-label="${text('editorMoreOptions')}">${appBarIcon('more')}</button>
                     <div class="app-bar-overflow-panel" id="peer-overflow-panel">
-                      <button class="app-bar-action-btn" id="peer-block-user-btn" data-testid="peer-block-user-btn"><span class="app-bar-btn-icon">🚫</span><span class="app-bar-btn-label">Block User</span></button>
+                      <button class="app-bar-action-btn" id="peer-block-user-btn" data-testid="peer-block-user-btn">${appBarIcon('block')}<span class="app-bar-btn-label">Block User</span></button>
                     </div>
                   </div>
                 </div>
@@ -579,9 +579,12 @@ export function applyAppShellTranslations(
       btn.setAttribute('aria-label', btn.title);
     }
   }
-  for (const id of ['back-to-chatrooms', 'back-to-contacts-list', 'back-to-settings-menu', 'back-from-conversation', 'back-from-media']) {
+  for (const id of ['back-to-chatrooms', 'back-to-contacts-list', 'back-to-settings-menu', 'back-from-conversation', 'back-from-media', 'back-from-peer-detail']) {
     const btn = root.getElementById(id);
-    if (btn) btn.title = text('back');
+    if (btn) {
+      btn.title = text('back');
+      btn.setAttribute('aria-label', btn.title);
+    }
   }
   root.querySelectorAll<HTMLElement>('.filter-bar-toggle').forEach((toggle) => {
     const open = toggle.getAttribute('aria-expanded') === 'true';

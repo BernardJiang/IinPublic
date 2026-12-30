@@ -247,6 +247,13 @@ export async function startEmbeddedNode(
     return { config };
   }
 
+  // The iOS NodeMobile build runs without WebAssembly. Node 18's built-in fetch
+  // uses a Wasm HTTP parser, so use the native Node HTTP client on that runtime.
+  if (config.platform === 'ios' && typeof WebAssembly === 'undefined') {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    globalThis.fetch = require('node-fetch') as typeof globalThis.fetch;
+  }
+
   // Before anything opens the store: a backup the person chose to restore takes its place.
   applyRestore(config.dataDir, (message) => console.warn(message));
   finishKeptErase(config.dataDir, (message) => console.warn(message));

@@ -1,6 +1,7 @@
 /** J-TALK-07 on real Android. The spec clears the explicitly selected phone's app data. */
 import { expect, test } from '@playwright/test';
 import { networkInterfaces } from 'node:os';
+import { userWithId } from '../helpers/chosen-user-id';
 import { hideBrowserHostAddress, hiddenBrowserAddressEvidence } from '../helpers/hidden-browser-address';
 import type { TestActor } from '../helpers/test-actor';
 import { WEBRTC_CHROMIUM_ARGS } from '../helpers/webrtc-chromium';
@@ -56,7 +57,7 @@ test.describe('J-TALK-07: real Android and a browser exchange Talks and DMs', ()
       // Get the browser ready before clearing the phone. Loopback gives Chromium a secure origin.
       web = await openUser(browser, 'Web', 'hub', {
         baseUrl: `http://127.0.0.1:${WEB_PORT}`,
-        ...(scenario.hidesAddress ? { initScript: hideBrowserHostAddress } : {}),
+        ...(scenario.hidesAddress ? { initScript: [userWithId('lowest'), hideBrowserHostAddress] } : {}),
       });
       await bootstrapNativeWindow(web.page, 'Browser peer', { waitForSupportGreeting: false, pinStableLocation: false });
       await resetAndroidAppData(SERIAL);

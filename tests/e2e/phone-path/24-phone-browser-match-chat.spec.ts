@@ -8,6 +8,7 @@
  * browser↔browser stage2/99-talk-match-chat-journey.
  */
 import { expect, test } from '@playwright/test';
+import { userWithId } from '../helpers/chosen-user-id';
 import { hideBrowserHostAddress, hiddenBrowserAddressEvidence } from '../helpers/hidden-browser-address';
 import type { TestActor } from '../helpers/test-actor';
 import { talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
@@ -51,7 +52,7 @@ test.describe('Phone and browser: Talk, match and chat both ways', () => {
   test('a browser that hides its address offers; the phone answers in time', async ({ browser }) => {
     test.setTimeout(300_000);
     phone = await openUser(browser, 'Alice', 'phoneA');
-    web = await openUser(browser, 'Web', 'hub', { initScript: hideBrowserHostAddress });
+    web = await openUser(browser, 'Web', 'hub', { initScript: [userWithId('lowest'), hideBrowserHostAddress] });
     expect(await userId(web.page) < await userId(phone.page), 'the browser must be the one who offers').toBe(true);
     const { timings } = await talkMatchChatJourney(actor(web), actor(phone));
     const { maskedHostCandidates, links } = await hiddenBrowserAddressEvidence(web.page);

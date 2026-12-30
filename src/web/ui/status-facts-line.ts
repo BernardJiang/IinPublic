@@ -5,7 +5,7 @@
  * screen reader reads it only when it is reached.
  */
 import type { StatusFact } from '../../core/status-facts';
-import { openMapPerson } from './graph-focus';
+import { openMapPerson, openOnlinePeople } from './graph-focus';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
@@ -34,7 +34,10 @@ export function statusFactHtml(fact: StatusFact, text: Text): string {
   // The match's Talk is the part to leave out when the bar is narrow (one-line.ts).
   const words = escapeHtml(statusFactText(fact, text)).replace(fact.id === 'last-match' ? / · .*$/su : /$^/, '<span data-drop="1">$&</span>');
   const own = `data-testid="status-fact" data-fact="${fact.id}" data-count="${fact.count}"`;
-  if (fact.id === 'online') return `<span class="status-fact" ${own}>${words}</span>`;
+  if (fact.id === 'online') {
+    const label = escapeHtml(text('factOnlineNearby').replace('{count}', String(fact.count)));
+    return `<span class="status-fact graph-link" ${own} role="link" tabindex="0" aria-label="${label}" title="${label}">${words}</span>`;
+  }
   const target = fact.talkIds
     ? ` data-topic="${escapeHtml(text('factNewAnswersTopic'))}" data-talk-ids="${escapeHtml(fact.talkIds.join(' '))}"`
     : fact.peerIds
@@ -80,6 +83,7 @@ function bind(element: HTMLElement): void {
     if (!link) return;
     if (link.dataset.personId) openMapPerson(link.dataset.personId, link.dataset.personName || '');
     else if (link.dataset.fact === 'waiting') document.querySelector<HTMLElement>('.nav-btn[data-view="talks"]')?.click();
+    else if (link.dataset.fact === 'online') openOnlinePeople();
   });
 }
 

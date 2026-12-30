@@ -58,7 +58,7 @@ means the numbered list of 2026-12-06.
 
 ### iOS and other platforms
 
-- **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Deferred.** Build and qualify an iOS shell with clean-profile automation when suitable devices are available.
+- **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Started in the simulator.** Build and qualify the iOS shell with clean-profile automation.
 - **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
 - **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
 
@@ -304,9 +304,9 @@ These issues remain deferred until explicitly promoted and their prerequisites a
   versioned identity format, more trust-anchor categories) that isn't worth taking on yet.
 
 <a id="feature-open-21"></a>
-- [ ] **OPEN-21 — Add iPhone native-shell coverage (deferred).** Build an iOS shell, add
-  clean-profile and automation support, and include it in the central matrix when suitable
-  hardware is available.
+- [ ] **OPEN-21 — Add iPhone native-shell coverage.** See [PLAT-1](TODO.md#5-ios-and-other-platforms)
+  for simulator progress. Add clean-profile coverage and include physical devices in the central
+  matrix when the hardware is available.
 
 <a id="feature-open-22"></a>
 - [ ] **OPEN-22 — Prototype and verify Apple Wi-Fi Aware (deferred).** On supported physical

@@ -101,7 +101,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 258E86FC6DDD4C28597ECE2D /* Build configuration list for PBXNativeTarget "IinPublic" */;
 			buildPhases = (
-				5519FA0DCED3AE33D206BB95 /* Run Script */,
+				5519FA0DCED3AE33D206BB95 /* Stage Shared Node Project */,
 				7371EF9D50DB027F87B2F084 /* Sources */,
 				426A6821AD69C0BD7E3F2D58 /* Resources */,
 				1E3CC32AC0F9316DEC1E3D62 /* Frameworks */,
@@ -163,8 +163,9 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		5519FA0DCED3AE33D206BB95 /* Run Script */ = {
+		5519FA0DCED3AE33D206BB95 /* Stage Shared Node Project */ = {
 			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
@@ -172,14 +173,15 @@
 			);
 			inputPaths = (
 			);
-			name = "Run Script";
+			name = "Stage Shared Node Project";
+			showEnvVarsInLog = 0;
 			outputFileListPaths = (
 			);
 			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Copy the shared nodejs-mobile entry and compiled app bundles into\n# the app resources. Run `npm run build:embedded` from repo root first.\nNODE_PROJECT=\"${PROJECT_DIR}/../mobile/nodejs-project\"\nDIST_DIR=\"${PROJECT_DIR}/../../dist\"\nDEST=\"${CONFIGURATION_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}\"\nmkdir -p \"${DEST}\"\nif [ -f \"${NODE_PROJECT}/main.js\" ] && [ -d \"${DIST_DIR}/server\" ] && [ -d \"${DIST_DIR}/web\" ]; then\n  cp -R \"${NODE_PROJECT}/main.js\" \"${DEST}/\"\n  cp -R \"${NODE_PROJECT}/package.json\" \"${DEST}/\"\n  rm -rf \"${DEST}/dist\"\n  mkdir -p \"${DEST}/dist\"\n  cp -R \"${DIST_DIR}/server\" \"${DEST}/dist/\"\n  cp -R \"${DIST_DIR}/web\" \"${DEST}/dist/\"\n  echo \"[pre-build] nodejs-mobile assets copied to ${DEST}\"\nelse\n  echo \"[pre-build] ERROR: missing ${NODE_PROJECT} or built ${DIST_DIR}; run npm run build:embedded\" >&2\n  exit 1\nfi\n";
+			shellScript = "/bin/sh \"${PROJECT_DIR}/scripts/stage-node-project.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -252,7 +254,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
 		};
@@ -368,7 +370,7 @@
 				SDKROOT = iphoneos;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.9;
+				SWIFT_VERSION = 5.0;
 			};
 			name = Debug;
 		};

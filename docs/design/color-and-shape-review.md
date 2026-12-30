@@ -5,9 +5,10 @@ Need review on this one. Suggestions are needed." And later that day: violet and
 colors of the whole app, not only of the icon; incoming and outgoing Talks have opposite colors; classic
 black and white text must be an option.
 
-Status: **C1 to C6 done in 1.0.463**. For C7, C8 and C10, the main app bar has 44 px high
-controls, shared corners and line icons. Its overflow scrolls in a short window and supports
-keyboard navigation. Other headers and view controls and the C9 type review are open.
+Status: **C1 to C6 done in 1.0.463**. The shared controls now use a 44 px minimum height,
+common corners and a shared type scale for main text and headings. Person, chat, graph, and
+Talk editor and response headers reuse the app bar's line icons. Compact badges and labels
+keep sizes suited to their content. [Completion record](../completed.md#shared-ui-controls-2026-12-30).
 
 ## The colors since 1.0.463
 

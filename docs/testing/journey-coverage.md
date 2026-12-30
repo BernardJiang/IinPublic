@@ -164,6 +164,10 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-WEBKIT-01 | WebKit user: first start, Talk, match and chat through the UI, writing and answering | ✅ `browser-matrix/04` (with a Chromium peer, and WebKit ↔ WebKit through the hub's TURN relay with a local TURN server, 2026-12-03; `npm run test:e2e:mixed-browsers`, not in test:all) | — | — |
 | J-WEBKIT-02 | WebKit opens and local controls respond while the hub is slow | ✅ `browser-matrix/05` (`npm run test:e2e:mixed-browsers`, 2026-12-26) | — | — |
 
+The [Mobile Safari simulator runs](../../platforms/mobile/README.md#mobile-safari-journeys)
+cover J-WEBKIT-01 with a native iOS peer and with a second Safari peer over TURN. They
+cover J-WEBKIT-02 with the Places request held until Safari responds to its local controls.
+
 ### Gaps worth filling next (in order; OPEN-121, 2026-11-26)
 
 The October list is done (J-START-04, J-PLACE-11/12, real-phone J-TALK-02/03, J-CHAT-01). Next,

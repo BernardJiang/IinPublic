@@ -192,7 +192,7 @@ describe('production/development topology contract', () => {
       // Test fixture proving debug-only overrides accept loopback while release builds reject it.
       'android/app/src/test/java/com/iinpublic/app/AndroidLaunchNetworkPolicyTest.kt',
       'platforms/desktop/main.js',
-      'platforms/ios/IinPublic/ViewController.swift',
+      'platforms/ios/IinPublic/NodeRunner.swift',
       'src/node-app/embedded-node.ts',
       'src/shared/config.ts',
       'src/shared/embedded-node-config.ts',

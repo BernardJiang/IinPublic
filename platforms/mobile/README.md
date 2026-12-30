@@ -100,12 +100,17 @@ npm run mobile:stage
 npm run android:build   # gradle stages nodejs-project + dist/embedded-mobile into assets
 ```
 
-## iOS
+## iOS simulator
 
 Xcode target sources live in `platforms/ios/IinPublic/`:
 - `AppDelegate.swift`, `ViewController.swift` (WKWebView), `NodeRunner.swift`
-  (nodejs-mobile bootstrap).
-- `platforms/ios/Info.plist` contains the ATS loopback exception.
+  (nodejs-mobile bootstrap). The shared project runs from the read-only app bundle, and the
+  local Gun store lives under Application Support in the simulator's app container.
+- The main WebView frame at the app's loopback URL authenticates to the Node device core
+  through a native WebKit message handler.
+- `platforms/ios/Info.plist` contains the loopback and foreground location settings.
+- The app opens its WebView in a single UIKit scene. Xcode 27 builds require the
+  [scene-based life cycle](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle).
 - `platforms/ios/IinPublic.xcodeproj`, `project.yml`, and
   `NodeMobile-Bridging-Header.h` define the app target.
 
@@ -126,22 +131,73 @@ cd platforms/ios
 ./scripts/copy-xcframework.sh
 ```
 
-Build the shared bundles first, then build in Xcode or with `xcodebuild`:
+The existing NodeMobile 18.20.4 framework provides arm64 and x86_64 simulator slices
+for this implementation milestone. On builds without WebAssembly, the embedded node uses
+`node-fetch` for HTTP requests. Track a maintained iOS runtime separately before qualifying a release.
+Build the shared bundle and the ad-hoc signed Debug simulator app from the repo root. Signing
+gives the simulator app its own Keychain access group.
+[Apple's Keychain access group documentation](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
 
 ```bash
 npm run mobile:stage
+npm --prefix platforms/mobile/nodejs-project ci --omit=dev --no-audit --no-fund
+node scripts/patch-gun-radix.js platforms/mobile/nodejs-project
 xcodebuild -project platforms/ios/IinPublic.xcodeproj -scheme IinPublic \
-  -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+  -destination 'generic/platform=iOS Simulator' -configuration Debug \
+  -derivedDataPath platforms/ios/build-simulator CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
 ```
 
-## Why this can't be compiled in CI here
+Use a dedicated iPhone simulator with an installed runtime. The smoke command installs and
+launches the app, checks the web and Gun assets on loopback, confirms the WebView connects
+to the Node device core, and runs Android's portable core contract and unit suites through the
+embedded Node process. It terminates the app after the check and keeps the console log on failure.
 
-Android/iOS native builds need the Android SDK + NDK/CMake, or Xcode, plus the
-nodejs-mobile release binaries — none of which are present in this
-environment, and the JNI/CMake (Android) and Xcode project (iOS) glue code
-needs a real toolchain to write and verify correctly rather than being
-authored blind. The TypeScript that the embedded node compiles to **is**
-type-checked and unit-tested in CI (`npm run smoke:embedded-node`); the native
-shells are verified on-device. `.github/workflows/build-apps.yml`'s `android`
-and `ios` jobs already encode the steps above and degrade gracefully
-(`::warning::`) where a step needs an artifact that isn't checked in yet.
+```bash
+xcrun simctl list devices available
+npm run test:ios:simulator -- <simulator-udid>
+```
+
+For the two-peer exchange, use two dedicated iPhone simulators. The runner starts a local
+relay for discovery and signaling and installs the app on both simulators. Each WebView authors
+and broadcasts a unique Talk. The runner checks the direct graph's sent record and the other
+peer's received Talk body. It stops both apps and the relay before relaunching each app on its
+original loopback port and checking its Keychain identity and both Talk bodies.
+
+```bash
+npm run test:ios:exchange -- <first-simulator-udid> <second-simulator-udid>
+```
+
+The app keeps the test Talks in the simulator profiles. The runner reports the local directory
+with app and relay logs and the final evidence.
+
+### Mobile Safari journeys
+
+The Safari runner uses Apple's `safaridriver` with each simulator's UDID and
+`safari:useSimulator`. On the Mac mini, Safari 27.2's driver accepted the iOS 26.5
+simulators and rejected the iOS 27.3 destination. The mixed run uses Mobile Safari on
+iOS 26.5 and the IinPublic app on iOS 27.3.
+[WebKit's simulator WebDriver documentation](https://webkit.org/blog/9395/webdriver-is-coming-to-safari-in-ios-13/)
+
+```bash
+npm run test:ios:safari -- --safari-native <safari-simulator-udid> <native-simulator-udid>
+npm run test:ios:safari -- --safari-native-restart <safari-simulator-udid> <native-simulator-udid>
+npm run test:ios:safari -- --safari-slow <safari-simulator-udid>
+DISABLE_HMR=true npm run build:web -- --output-path "$PWD/dist/ios-safari-turn"
+IINPUBLIC_SAFARI_WEB_ROOT="$PWD/dist/ios-safari-turn" \
+  npm run test:ios:safari -- --safari-turn <first-safari-udid> <second-safari-udid>
+```
+
+The mixed and TURN runs start fresh Safari identities, create and exchange Talks in both
+directions, answer for a match, and verify both peers can send directed messages. They check
+that Send stays available, including during a delayed local save, and that messages arrive
+once, in order. The mixed run also stops the relay and checks that the native app restores
+its Keychain identity and both Talks after relaunch. Safari reopens the page in the same
+automation session with a fresh Gun worker while a static server keeps the original origin.
+It checks the same identity and both Talks in IndexedDB. The slow-hub run verifies Safari
+starts, edits a Contacts filter, and opens Me while the relay holds the Places request.
+
+The `--safari-native-restart` run opens regular Safari with `simctl openurl`. After the exchange,
+it stops both peers and the relay. It checks the native app's stored identity and both Talks after
+relaunch, then stops the app again before rebooting Safari's simulator. A loopback static server
+keeps Safari's original origin. The runner requires a new Gun worker and compares the original
+identity and both Talk bodies with the records restored from local storage.
