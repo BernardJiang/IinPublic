@@ -10,16 +10,39 @@
 	<string>IinPublic uses Bluetooth to discover nearby peers, then upgrades to a faster connection.</string>
   <key>CFBundleDisplayName</key>
   <string>IinPublic</string>
+  <key>CFBundleExecutable</key>
+  <string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key>
   <string>com.iinpublic.app</string>
   <key>CFBundleName</key>
   <string>IinPublic</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>1.0.477</string>
   <key>CFBundleVersion</key>
   <string>1.0.477</string>
-  <key>UILaunchStoryboardName</key>
-  <string>LaunchScreen</string>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key>
+    <false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+      <key>UIWindowSceneSessionRoleApplication</key>
+      <array>
+        <dict>
+          <key>UISceneConfigurationName</key>
+          <string>Default Configuration</string>
+          <key>UISceneDelegateClassName</key>
+          <string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>
+        </dict>
+      </array>
+    </dict>
+  </dict>
+  <key>UILaunchScreen</key>
+  <dict/>
+  <key>NSLocationWhenInUseUsageDescription</key>
+  <string>IinPublic uses your location while the app is open to show you on the map and find nearby Talks.</string>
   <!-- Allow the WebView to reach the embedded node over loopback HTTP. -->
   <key>NSAppTransportSecurity</key>
   <dict>
@@ -34,10 +57,5 @@
       </dict>
     </dict>
   </dict>
-  <!-- iOS has no always-on background node; peer is foreground-scoped. -->
-  <key>UIBackgroundModes</key>
-  <array>
-    <string>processing</string>
-  </array>
 </dict>
 </plist>

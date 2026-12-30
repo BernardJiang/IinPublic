@@ -13,11 +13,15 @@ export type StorageReads = {
   /** A read of this soul begins; `end` when it is answered or given up. */
   begin(soul: string): void;
   end(soul: string): void;
+  /** Let the next Gun read reach storage again if the first read has not finished. */
+  retry(soul: string, intervalMs: number): void;
+  /** Storage finished answering this exact record, even if its fields are still merging. */
+  answered(soul: string): boolean;
   /** `data` holds everything storage has for this soul (or storage was not asked for it). */
   whole(soul: string, data: unknown): boolean;
 };
 
-const NO_STORAGE: StorageReads = { begin: () => undefined, end: () => undefined, whole: () => true };
+const NO_STORAGE: StorageReads = { begin: () => undefined, end: () => undefined, retry: () => undefined, answered: () => false, whole: () => true };
 const trackers = new WeakMap<object, StorageReads>();
 
 /** Gun merges an answer into its memory some time after announcing it: on a busy phone seconds
@@ -39,7 +43,7 @@ export function storageReads(gun: any): StorageReads {
   return tracker;
 }
 
-type Asked = { ids: Set<string>; fields: Set<string>; doneAt?: number; looks: number };
+type Asked = { ids: Set<string>; fields: Set<string>; doneAt?: number; retriedAt?: number; looks: number };
 
 function track(root: any): StorageReads {
   const soulOf = new Map<string, string>();
@@ -116,6 +120,24 @@ function track(root: any): StorageReads {
         const entry = asked.get(soul);
         if (entry) forgetMerged(soul, entry);
       }
+    },
+    retry(soul, intervalMs) {
+      const entry = asked.get(soul);
+      if (entry?.doneAt !== undefined) return;
+      const chain = root.next?.[soul];
+      if (!chain?.put || chain.rad || !chain.ask?.['']) return;
+      const now = Date.now();
+      if (entry?.retriedAt !== undefined && now - entry.retriedAt < intervalMs) return;
+      // Gun reuses its RAM copy once a whole-record GET has been sent. Reopen the GET if
+      // storage has not confirmed that copy, including a write after an earlier empty read.
+      delete chain.ask[''];
+      if (entry) entry.retriedAt = now;
+    },
+    answered(soul) {
+      const entry = asked.get(soul);
+      if (entry) return entry.doneAt !== undefined;
+      const chain = root.next?.[soul];
+      return !!(chain?.put && chain.rad);
     },
     whole(soul, data) {
       const entry = asked.get(soul);

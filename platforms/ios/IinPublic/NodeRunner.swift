@@ -5,8 +5,19 @@ import NodeMobile
 final class NodeRunner {
 
     static let shared = NodeRunner()
-    static let localPort = 8088
-    static let hubGunURL = "https://www.iinpublic.com/gun"
+    static let localPort: Int = {
+        #if DEBUG && targetEnvironment(simulator)
+        if let value = ProcessInfo.processInfo.environment["IINPUBLIC_LOCAL_PORT"],
+           let port = Int(value), (1024...65535).contains(port) {
+            return port
+        }
+        #endif
+        return 8088
+    }()
+    static let localURL = URL(string: "http://127.0.0.1:\(localPort)")!
+    static let localNodeToken = (0..<32).map { _ in
+        String(format: "%02x", UInt8.random(in: .min ... .max))
+    }.joined()
 
     private var started = false
 
@@ -25,37 +36,44 @@ final class NodeRunner {
     private func runNode() {
         let fm = FileManager.default
 
-        guard let mainJS = Bundle.main.url(forResource: "main", withExtension: "js"),
-              let packageJSON = Bundle.main.url(forResource: "package", withExtension: "json"),
-              let bundledDist = Bundle.main.url(forResource: "dist", withExtension: nil) else {
-            NSLog("[NodeRunner] bundled node assets missing; run npm run build:embedded before building iOS")
+        guard let projectDir = Bundle.main.resourceURL?.appendingPathComponent("nodejs-project") else {
+            NSLog("[NodeRunner] app bundle resource directory is missing")
+            return
+        }
+        let mainJS = projectDir.appendingPathComponent("main.js")
+        guard fm.isReadableFile(atPath: mainJS.path) else {
+            NSLog("[NodeRunner] bundled node project is missing")
             return
         }
 
         let supportDir = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let projectDir = supportDir.appendingPathComponent("nodejs-project")
-        try? fm.createDirectory(at: projectDir, withIntermediateDirectories: true)
+        // Keep the existing writable data path across installs and relaunches.
+        let dataDir = supportDir.appendingPathComponent("nodejs-project/node-data")
+        do {
+            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        } catch {
+            NSLog("[NodeRunner] could not create the node data directory: \(error)")
+            return
+        }
 
-        copyReplacing(mainJS, to: projectDir.appendingPathComponent("main.js"))
-        copyReplacing(packageJSON, to: projectDir.appendingPathComponent("package.json"))
-        copyReplacing(bundledDist, to: projectDir.appendingPathComponent("dist"))
+        var hub = "https://www.iinpublic.com/gun"
+        var portableCoreTests = false
+        #if DEBUG && targetEnvironment(simulator)
+        let environment = ProcessInfo.processInfo.environment
+        hub = environment["IINPUBLIC_HUB_GUN_URL"] ?? hub
+        portableCoreTests = environment["IINPUBLIC_E2E_PORTABLE_CORE"] == "1"
+        #endif
 
-        let dataDir = projectDir.appendingPathComponent("node-data")
-        try? fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
-
-        setenv("IINPUBLIC_EMBEDDED_NODE", "1", 1)
+        setenv("NODE_ENV", portableCoreTests ? "test" : "production", 1)
+        setenv("IINPUBLIC_E2E_PORTABLE_CORE", portableCoreTests ? "1" : "0", 1)
         setenv("IINPUBLIC_PLATFORM", "ios", 1)
         setenv("IINPUBLIC_LOCAL_PORT", "\(NodeRunner.localPort)", 1)
-        setenv("PORT", "\(NodeRunner.localPort)", 1)
-        setenv("IINPUBLIC_HUB_GUN_URL", NodeRunner.hubGunURL, 1)
+        setenv("IINPUBLIC_HUB_GUN_URL", hub, 1)
         setenv("IINPUBLIC_DATA_DIR", dataDir.path, 1)
-        setenv("IINPUBLIC_LOOPBACK_ONLY", "1", 1)
-        setenv("NODEJS_MOBILE_PLATFORM", "ios", 1)
+        setenv("IINPUBLIC_NODE_MODULES_ROOT", projectDir.appendingPathComponent("node_modules").path, 1)
+        setenv("IINPUBLIC_CORE_TOKEN", Self.localNodeToken, 1)
 
-        let oldCwd = fm.currentDirectoryPath
-        _ = fm.changeCurrentDirectoryPath(projectDir.path)
-
-        let args = ["node", "main.js"]
+        let args = ["node", mainJS.path]
         let cArgs = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: args.count + 1)
         for (i, arg) in args.enumerated() {
             cArgs[i] = strdup(arg)
@@ -68,18 +86,6 @@ final class NodeRunner {
             free(cArgs[i])
         }
         cArgs.deallocate()
-        _ = fm.changeCurrentDirectoryPath(oldCwd)
-    }
-
-    private func copyReplacing(_ source: URL, to destination: URL) {
-        let fm = FileManager.default
-        if fm.fileExists(atPath: destination.path) {
-            try? fm.removeItem(at: destination)
-        }
-        do {
-            try fm.copyItem(at: source, to: destination)
-        } catch {
-            NSLog("[NodeRunner] failed to copy \(source.lastPathComponent): \(error)")
-        }
+        NSLog("[NodeRunner] node_start returned")
     }
 }

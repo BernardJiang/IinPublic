@@ -44,12 +44,13 @@
  * require() calls esbuild leaves in the output are `aws-sdk` (Gun's optional
  * rs3.js S3 adapter, gated behind `opt.s3`/AWS_S3_BUCKET — never reached),
  * `bufferutil`/`utf-8-validate` (ws's optional native perf accelerators,
- * already wrapped in their own try/catch with a pure-JS fallback), and the
- * deliberately-external `gun`/`gun/sea` described above. The first three are
- * guarded by a try/catch in the ORIGINAL source, which is exactly the
+ * already wrapped in their own try/catch with a pure-JS fallback),
+ * `encoding` (node-fetch's optional textConverted support), and the
+ * deliberately-external Gun modules described above. The optional imports are
+ * guarded by a try/catch in the original source, which is exactly the
  * pattern esbuild requires before it will leave a require() unresolved
  * instead of failing the build — see the `[ignored-dynamic-import]` esbuild
- * diagnostic. None of the three are shipped, and none need to be.
+ * diagnostic. The optional packages are omitted from the mobile bundle.
  *
  * Output lands at dist/embedded-mobile/server/node-app/embedded-node.js —
  * the same relative path under `dist/` that
@@ -117,7 +118,9 @@ async function main() {
   // staged on the phone as nodejs-project/node_modules/gun/lib/radisk.js.
   // `gun/lib/rfs` (the write journal's file layer, src/node-app/radisk-write-journal.ts) likewise:
   // the module Gun's own store writes files with, staged beside it.
-  const expectedExternal = new Set(['aws-sdk', 'bufferutil', 'utf-8-validate', 'gun', 'gun/sea', 'gun/lib/radisk', 'gun/lib/rfs']);
+  // node-fetch's guarded encoding import is only needed for textConverted().
+  // The embedded node reads UTF-8 text and JSON through the standard methods.
+  const expectedExternal = new Set(['aws-sdk', 'bufferutil', 'utf-8-validate', 'encoding', 'gun', 'gun/sea', 'gun/lib/radisk', 'gun/lib/rfs']);
   const builtins = new Set(require('module').builtinModules);
   const isNodeBuiltin = (name) => builtins.has(name) || builtins.has(name.replace(/^node:/, ''));
   const seen = new Set();

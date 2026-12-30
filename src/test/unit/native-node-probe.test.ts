@@ -45,6 +45,20 @@ it('uses the page store when the shell gives no secret', async () => {
   expect(await resolve()).toBeNull();
 });
 
+it('gets the local node credential from the iOS WebKit bridge', async () => {
+  const token = 'x'.repeat(64);
+  const postMessage = jest.fn(async () => token);
+  (globalThis as any).window = { webkit: { messageHandlers: { iinpublicLocalNode: { postMessage } } } };
+  const fetch = jest.fn(async () => answer(200, { ok: true, value: {} }));
+  globalThis.fetch = fetch;
+
+  expect(await resolve()).not.toBeNull();
+  expect(postMessage).toHaveBeenCalledWith('token');
+  expect(fetch).toHaveBeenCalledWith('http://127.0.0.1:1/api/core', expect.objectContaining({
+    headers: expect.objectContaining({ authorization: `Bearer ${token}` }),
+  }));
+});
+
 it('opens its connection again when the page was there before the node', async () => {
   let up = false;
   const sockets: any[] = [];

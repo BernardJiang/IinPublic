@@ -35,6 +35,20 @@ const EVENT = { seq: 23, sig: 's', when: 1 };
 beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => { jest.useRealTimers(); });
 
+it('reports a storage answer only after the last part, separately from the merge', () => {
+  const root = fakeRoot();
+  const reads = storageReads(root.gun);
+  reads.begin('list');
+  const ask = root.ask('list');
+  root.answer(ask, 'list', { seq: 23 }, { more: true });
+  expect(reads.answered('list')).toBe(false);
+  root.answer(ask, 'list', { sig: 's' });
+  expect(reads.answered('list')).toBe(true);
+  expect(reads.whole('list', { seq: 23 })).toBe(false);
+  expect(reads.whole('list', { seq: 23, sig: 's' })).toBe(true);
+  reads.end('list');
+});
+
 it('a read after one that gave up before Gun merged the answer still waits for the merge', () => {
   const root = fakeRoot();
   const reads = storageReads(root.gun);

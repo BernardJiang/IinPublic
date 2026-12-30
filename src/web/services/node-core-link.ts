@@ -1,11 +1,11 @@
 /**
  * The device core hosted by the app's own embedded node (OPEN-91 P5), reached over loopback from
  * the WebView with the shell's per-install secret. Used whenever the shell provides that secret and
- * the server accepts it; otherwise the GUI keeps the web worker's core (browsers, iOS for now).
+ * the server accepts it; browser sessions use the web worker's core.
  *
  * The secret comes only from the shell — Android's `IinPublicBackground.localNodeToken()`, the
- * desktop preload's `iinpublicNative.localNodeToken()` — never from the page the node serves,
- * which any app on the device could fetch. `__IINPUBLIC_LOCAL_NODE_TOKEN__` is for e2e harnesses.
+ * desktop preload's `iinpublicNative.localNodeToken()`, or the iOS WebKit message handler.
+ * The page served over HTTP carries no secret. `__IINPUBLIC_LOCAL_NODE_TOKEN__` is for e2e harnesses.
  */
 import { nativeDeviceSessionGuard, retireNativeDeviceSession } from '../../shared/native-device-session';
 import { CORE_COLLECTIONS } from '../../core/collections';
@@ -21,6 +21,7 @@ async function shellToken(): Promise<string | null> {
     () => page.__IINPUBLIC_LOCAL_NODE_TOKEN__,
     () => page.IinPublicBackground?.localNodeToken?.(),
     () => page.iinpublicNative?.localNodeToken?.(),
+    () => page.webkit?.messageHandlers?.iinpublicLocalNode?.postMessage('token'),
   ];
   for (const read of candidates) {
     try {

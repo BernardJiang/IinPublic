@@ -169,6 +169,26 @@ function patchGunChainWarning() {
 
 patchGunChainWarning();
 
+/** Let exact-soul storage readers opt out of waiting for an unrelated Gun write batch. */
+function patchGunOnceHatch() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'gun.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): forward the once hatch option';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  const source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const find = "\t\t\t}, {on: 1});\n\t\t\treturn gun;\n\t\t}\n\t\tfunction none(gun,opt,chain){";
+  if (source.split(find).length !== 2) {
+    throw new Error('[patch-gun-radix] Gun once hatch anchor not found once; review the installed Gun version.');
+  }
+  fs.writeFileSync(target, source.replace(find, () => find.replace('{on: 1});', `{on: 1, hatch: opt.hatch}); // ${marker}`)));
+  console.log('[patch-gun-radix] forwarded the Gun once hatch option in', target);
+}
+
+patchGunOnceHatch();
+
 /**
  * Radisk keeps the names of its files in one directory file (`%1C`), rewritten for every new file.
  * Gun's disk store (rfs.js) writes a temporary file and renames it, with nothing keeping two writes

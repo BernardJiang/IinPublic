@@ -180,15 +180,44 @@ See the [feature list](FEATURE-TODO.md#feature-list-by-status).
 
 ## 5. iOS and other platforms
 
-All deferred by the owner. The hardware and access they need are in the
+PLAT-1 has started in the simulator. The hardware and access for later work are in the
 [owner list](OWNER-TODO.md#access-hardware-and-external-review--deferred).
 
-- [ ] **PLAT-1 — iPhone app (OPEN-21).** Build an iOS shell with automated tests. It is the first step for the other iPhone items.
-  Deferred again by the owner 2026-12-25. When it starts: the website in the simulator's Safari, then the shell in the simulator
-  (its Node runtime is missing here, and it has no location permission text). Buy an iPhone (12 or newer, for Wi-Fi Aware) only once
-  the shell exchanges a Talk there.
-- [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The Keychain code passes its checks on a Mac; run it inside the iOS shell. Windows and
-  Linux need a reviewed key store. An external review follows.
+- [ ] **PLAT-1 — iPhone app (OPEN-21).** Simulator implementation started 2026-12-28.
+  The shell builds with Android's shared Node bundle and WebView UI. The
+  [simulator smoke command](../platforms/mobile/README.md#ios-simulator) passed from a fresh
+  iPhone 18 Pro profile on iOS 27.3. It verified the served UI and Gun assets and authenticated
+  WebView access to the native Node core. Node 18.20.4 passed 5 core contracts and 2,109 portable
+  unit tests with 1 skipped. All 4 Playwright iPhone-profile smoke checks passed.
+  The [two-peer simulator run](../platforms/mobile/README.md#ios-simulator) passed both directions
+  over the direct graph on two iPhone 18 Pro simulators. Each relaunched with the same Keychain
+  identity and both Talk bodies in its local Gun store after the relay and other peer were stopped.
+  [Simulator Safari journeys](../platforms/mobile/README.md#mobile-safari-journeys) passed on
+  iOS 26.5, including both directions of Talk exchange, matching answers, and chat with the
+  native app on iOS 27.3. Startup and local filters passed with the Places request held, and two
+  Safari simulators passed the same Talk and chat journey through a local TURN relay.
+  Some repeat runs on one Safari simulator hit Gun read timeouts during Talk authoring.
+  The production-bundle journey passed on a second Safari simulator. A Gun regression test
+  reproduced a transient storage error leaving a partial record in memory and blocking subsequent
+  disk reads. The reader now retries storage with backoff while the record is incomplete. The
+  simulator journey checks the stored collection and fails on a storage timeout. The fixed Safari
+  worker passed three consecutive runs on the previously affected iOS 26.5 simulator against the
+  existing iOS 27.3 Debug app. All 24 direct messages arrived within 1.164 s and no storage timeout
+  surfaced in the journey or captured logs. The mixed run also passed with the iOS Debug app
+  rebuilt with the fix. With the relay stopped, the native app recovered its Keychain identity and
+  both Talks after relaunch. Regular Safari recovered the same identity and both Talk bodies in a
+  fresh Gun worker after Safari was terminated and its simulator fully rebooted. The native peer
+  and relay were stopped, and only static files were served at the original Safari origin.
+  A regular Safari trace showed that IndexedDB answered reads that Gun still held behind a global
+  write batch. Retries now let those callbacks run once storage answers and reopen a cached read
+  when an earlier miss preceded a write. The reader still waits for the complete record. Four
+  sequential production-bundle exchanges and full Safari restarts passed after the change with no
+  storage timeouts. The final run also passed the native app's offline relaunch check. Three
+  regular Safari runs exceeded the separate two-second chat delivery target, with a worst arrival
+  of 3.078 seconds. Physical qualification is open.
+- [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The app restored the same Keychain identity on
+  both iOS simulators after relaunch. Physical iOS qualification and external review are open.
+  Windows and Linux need a reviewed key store.
 - [ ] **PLAT-3 — iPhone ↔ Android without internet (OPEN-22).** Test Apple Wi-Fi Aware on real phones.
 - [ ] **PLAT-4 — Official-app proof on iPhone (iOS part of [WP7](FEATURE-TODO.md#feature-wp7)).**
 - [ ] **PLAT-5 — Windows app (OPEN-07).** Sign the installer and the installed program.
@@ -199,6 +228,20 @@ All deferred by the owner. The hardware and access they need are in the
 - [ ] **PLAT-10 — React Native / Expo (DEFERRED-10).** Only with its own owner and budget.
 
 [Records](TODO-HISTORY.md#deferred-maintenance-release-and-infrastructure-issues)
+
+## Android and web adoption before native iOS
+
+[Pilot and iOS validation plan](guides/ios-adoption-plan.md)
+
+- [ ] Run a two-week pilot with 15–25 adults in one group. Invite everyone to try one existing Talk
+  around the same time, using Android or the website in Safari.
+- [ ] Review Play discovery and install numbers. Try a second group if at least five participants
+  complete a real peer exchange and at least three return on their own within seven days.
+- [ ] Revisit the native launch scope when engaged Safari users repeatedly hit a specific limitation or a
+  committed group needs the native app. Carry the pilot's audience, message, and onboarding into
+  the launch for both stores.
+- [ ] Buy the first test iPhone after the native simulator app exchanges a Talk with another peer
+  and retains it after relaunch.
 
 ## Release plan
 
