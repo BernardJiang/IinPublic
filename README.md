@@ -34,7 +34,7 @@ The project is young. Expect rough edges, and few people online.
   encrypted message waits there for the other person. Public profile cards are readable by anyone. An end-to-end test
   ([spec 09](./tests/e2e/talks-matching/09-talk-content-not-on-hub-wire.spec.ts)) checks that no
   readable Talk text reaches it.
-- **One exception:** chats with the built-in TechSupport contact go through the server.
+- **TechSupport:** chats with the built-in TechSupport contact are encrypted the same way; the server keeps no readable copy.
 - **Location:** other people see an approximate area (about 400 m or larger), not your position.
 
 The rules are in [data sharing and privacy](./docs/design/data-sharing-privacy-rules.md).

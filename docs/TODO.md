@@ -197,6 +197,12 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - Account records from before 1.0.497 at the live hub still have a square of about 1 km. Each is replaced when that person starts the new version; those who never do keep it (owner's word needed).
   - The hub still listens to `update_location` over the socket; no app sends it any more.
 
+### Store page: "Build your digital you" (owner, 2026-12-30)
+
+- [ ] **STORE-1 — New texts and captioned screenshots for Google Play.** 29 visitors in 28 days, 45 % tapped Install: hardly anybody finds the page.
+  [Draft and captions](guides/STORE_LISTING_2026-12-30.md) wait for the owner's yes; then the screenshots in the current colors, the same first line on
+  the banner, and the Data safety answer "Data can't be deleted".
+
 ### Google Play's three recommended actions (owner, 2026-12-29)
 
 Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.

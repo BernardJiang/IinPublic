@@ -1,0 +1,143 @@
+# Store listing: "Build your digital you" (draft, 2026-12-30)
+
+**Not in Play Console yet.** The owner approves it first. It replaces the texts in
+[LAUNCH_DRAFTS_2026-12.md](LAUNCH_DRAFTS_2026-12.md) and [PLAY_PRODUCTION_LISTING.md](PLAY_PRODUCTION_LISTING.md).
+
+**The owner's direction (2026-12-30):** the text is about building your digital you. IinPublic is not another social network
+app. The data is local, and connections are local first.
+
+**What Play Console shows** (30 November to 27 December 2026): 29 visitors, 13 of them tapped Install (45 %). The page
+convinces those who see it, and hardly anybody finds it. So the search words count most: *chatbot, personal, private, local,
+offline, peer-to-peer, nearby, no account, introvert*. They are in the text where they say something true, never as a list.
+
+**Rules for changes**
+- The sentence that begins "Also with the app closed" belongs to the approved location form
+  ([PLAY_BACKGROUND_LOCATION.md](PLAY_BACKGROUND_LOCATION.md)). Keep it word for word.
+- Not "all data is local" without the line about the public card: the name, the photo and the rough area are on our server too, as the
+  privacy page and the Data safety form say.
+- No "AI" (the chatbot repeats, it is not a language model) and no promise of "no ads" (owner, 2026-12-19).
+
+## English (en-US)
+
+### Title (≤ 30)
+
+```text title-en
+IinPublic: Your Digital You
+```
+
+### Short description (≤ 80)
+
+```text short-en
+Build your digital you. A personal chatbot that answers for you, private & local
+```
+
+### Full description (≤ 4000)
+
+```text full-en
+Build your digital you.
+Ask once. Answer once. Never repeat yourself.
+
+IinPublic is not another social network. No feed to scroll, no followers to collect. It is a digital you that lives on your phone: your questions and your answers, in your own words. Your personal chatbot takes them to the people around you, and answers for you when the same question comes back.
+
+Introvert? Shy? Let your digital you talk for you. At light speed: with hundreds of people, on hundreds of topics, at once.
+
+BUILD YOUR DIGITAL YOU
+• Answer once. From "Coffee or tea?" to "Would you move abroad for love?", every answer adds to your digital you.
+• Ask once. Write a question in plain language, called a Talk, and your chatbot asks it for you.
+• Your chatbot repeats only what you said yourself. It never makes up an answer.
+• See yourself grow. The Me page shows your digital you, question by question.
+• When your answers fit someone else's, you both know. Then talk for real, one to one, phone to phone.
+
+YOUR DATA STAYS ON YOUR PHONE
+• Your questions, answers, contacts and chats are stored on your phone, not in a cloud.
+• Only your public card (name, photo, rough area) is shared, so that others can find you.
+• No account, no email, no phone number. You are a key on your phone.
+• Take it with you: save everything in a backup file, locked with a password you choose.
+• Nobody sees your exact location. You can share it with a match once, only when you choose.
+• No analytics. No data sold.
+• Open source (MIT): github.com/BernardJiang/IinPublic
+
+LOCAL FIRST
+• Phones connect directly, peer to peer (P2P): across the city or on the same Wi-Fi.
+• No internet? Android phones close to each other can still exchange Talks over Wi-Fi Direct.
+• Nearby: the people closest to you come first, on a list and a map.
+• Places: start a Place for an event, a venue or a campus, and see who's there.
+• Also with the app closed: if you allow location all the time, IinPublic keeps finding people near you while your phone is in your pocket. You can turn this off at any time.
+• IinPublic is brand new. Until it grows past a few hundred members, "nearby" can reach around the world.
+
+FOR ADULTS
+IinPublic is for people 18 and over. Dating-related Talks reach only members verified as adults. Block anyone from their profile; ask TechSupport in the app for help at any time.
+```
+
+## Simplified Chinese (zh-CN)
+
+### Title (≤ 30)
+
+```text title-zh-CN
+IinPublic：数字化的你
+```
+
+### Short description (≤ 80)
+
+```text short-zh-CN
+塑造数字化的你：专属聊天机器人替你回答。问一次，答一次，再也不用重复。数据留在手机上，无需账号。
+```
+
+### Full description (≤ 4000)
+
+```text full-zh-CN
+塑造数字化的你。
+问一次，答一次，再也不用重复。
+
+IinPublic 不是又一个社交网络。没有刷不完的动态，也不用积攒粉丝。它是住在你手机里的、数字化的你：你的问题、你的答案，都是你自己的话。你的专属聊天机器人把它们带给身边的人；同样的问题再来时，它替你回答。
+
+内向？害羞？让数字化的你替你开口。光速交谈：同时和数百人聊数百个话题。
+
+塑造数字化的你
+• 只答一次。从“咖啡还是茶？”到“你会为爱搬去国外吗？”，每个答案都让数字化的你更完整。
+• 只问一次。用日常语言写下一个问题（我们叫它“话题”），聊天机器人替你去问。
+• 聊天机器人只重复你亲口说过的话，绝不替你编造。
+• 看着自己成长。“我”页面逐题展示数字化的你。
+• 当你的答案与别人的相契合，双方都会知道。然后一对一、手机对手机，真正聊起来。
+
+数据留在你的手机上
+• 你的问题、答案、联系人和聊天都保存在你的手机上，不在云端。
+• 只有你的公开名片（名字、照片、大致区域）会被分享，好让别人找到你。
+• 无需账号、邮箱或手机号。你的身份就是手机上的一把密钥。
+• 随身带走：把一切存进一个备份文件，用你自己设的密码锁上。
+• 没有人能看到你的确切位置。只有在你愿意时，才会把位置一次性发给匹配的人。
+• 不做数据分析，不出售数据。
+• 开源（MIT）：github.com/BernardJiang/IinPublic
+
+本地优先
+• 手机之间点对点（P2P）直接连接：同城也好，同一个 Wi-Fi 也好。
+• 没有网络？相距不远的安卓手机仍可通过 Wi-Fi Direct 交换话题。
+• 附近：离你最近的人排在最前，列表和地图都能看。
+• 地点：为活动、场所或校园创建一个地点，看看谁在那里。
+• 应用关闭时也可以：如果你始终允许使用位置，手机放在口袋里时，IinPublic 也会继续寻找你附近的人。你可以随时关闭。
+• IinPublic 刚刚起步。在成员超过几百人之前，“附近”可能远到世界另一端。
+
+仅限成人
+IinPublic 面向 18 岁及以上的用户。与约会相关的话题只会发给已验证为成年人的成员。你可以在对方的资料页屏蔽任何人；如需帮助，随时在应用内联系 TechSupport。
+```
+
+Traditional Chinese (zh-TW) follows once the owner has approved the Simplified text; Google Play has no zh-TW listing yet.
+
+## Screenshots: captions for a new set
+
+Bold words above each picture, in the current violet and yellow. The first two carry the message, as most people see no more.
+
+| # | Picture | Caption (en) | Caption (zh) |
+|---|---|---|---|
+| 1 | Me, with questions and answers | Build your digital you | 塑造数字化的你 |
+| 2 | A Talk being answered | Answer once. Your chatbot repeats it | 只答一次，机器人替你重复 |
+| 3 | My Talks | Ask once. Hundreds hear it | 只问一次，数百人听到 |
+| 4 | Backup and "on this phone" in Settings | Your data stays on your phone | 数据留在你的手机上 |
+| 5 | Nearby, list and map | The people closest to you | 离你最近的人 |
+| 6 | A chat after a match | When answers fit, talk for real | 答案契合，真正聊起来 |
+
+## What else holds people back
+
+- The page says **"Data can't be deleted"** (Data safety), although the app has an erase function.
+- The category is **Social**, next to dating and chat-room apps. *Communication* would fit the new text better.
+- The banner (feature graphic) should carry the same first line.
