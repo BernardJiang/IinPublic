@@ -240,3 +240,36 @@ test('the plan uses the same rules and the expected minutes', async () => {
   assert.deepEqual(plan.timeline.map(({ id, start, end }) => [id, start, end]), [['pair-1', 0, 3], ['quiet', 0, 4], ['pair-2', 4, 6]]);
   assert.equal(plan.minutes, 6);
 });
+
+test('the search finds a shorter order than the rule of thumb, the same one every time, and loses no job', async () => {
+  const { improveAndroidOrder, orderAndroidJobs, planAndroidJobs } = await scheduler();
+  const jobs = orderAndroidJobs([
+    { id: 'three', choices: [['a', 'b', 'c']], minutes: 3, quiet: true },
+    { id: 'long', choices: [['c']], minutes: 5, quiet: true },
+    { id: 'pair', choices: [['a', 'b']], minutes: 4, quiet: true },
+    { id: 'short-1', choices: [['a']], minutes: 1, quiet: true },
+    { id: 'short-2', choices: [['b']], minutes: 1, quiet: true },
+  ]);
+  const before = (await planAndroidJobs(jobs)).minutes;
+  const better = await improveAndroidOrder(jobs, {}, { tries: 200 });
+  assert.ok((await planAndroidJobs(better)).minutes <= before);
+  assert.equal((await planAndroidJobs(better)).minutes, 8);
+  assert.deepEqual(better.map(({ id }) => id).sort(), jobs.map(({ id }) => id).sort());
+  assert.deepEqual((await improveAndroidOrder(jobs, {}, { tries: 200 })).map(({ id }) => id), better.map(({ id }) => id));
+});
+
+test('the search never picks an order in which jobs wait for each other for ever', async () => {
+  const { improveAndroidOrder, planAndroidJobs } = await scheduler();
+  // The offline group first: its phones wait for a fourth, and "install" may not take the last two that could be it.
+  const jobs = [
+    { id: 'install', choices: [['d', 'e']], minutes: 5 },
+    { id: 'offline', choices: [['a', 'b', 'c']], minutes: 1, nearbyGroup: true, holdFor: 'online' },
+    { id: 'online', choices: [['a', 'b', 'c', 'd'], ['a', 'b', 'c', 'e']], minutes: 1, nearbyGroup: true, after: ['offline'] },
+  ];
+  const options = { held: new Map([['d', 'install'], ['e', 'install']]) };
+  await assert.rejects(planAndroidJobs([jobs[1], jobs[0], jobs[2]], { ...options, pairsOneAtATime: true }), /cannot be satisfied/);
+  const best = await improveAndroidOrder(jobs, { ...options, pairsOneAtATime: true }, { tries: 100 });
+  const place = (id) => best.findIndex((job) => job.id === id);
+  assert.ok(place('install') < place('offline'));
+  assert.equal((await planAndroidJobs(best, { ...options, pairsOneAtATime: true })).minutes, 7);
+});

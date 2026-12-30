@@ -356,8 +356,11 @@ export async function bootstrapNativeWindow(
   await afterNav();
   if (options.pinStableLocation !== false) await pinStableE2eLocation(page);
   // Entering Chatrooms is what requests an encounter location on a new profile, so the picker can
-  // legitimately be created after the earlier first-run cleanup.
-  await dismissLocationPickerForBootstrap(page);
+  // legitimately be created after the earlier first-run cleanup. Not once the app has a position
+  // (`handleGpsFixUnavailable`): waiting for it then cost every phone start 3 s (2026-12-29).
+  const positionKnown = options.pinStableLocation !== false
+    && await page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.locationConfirmed === true);
+  await dismissLocationPickerForBootstrap(page, !positionKnown);
   if (options.waitForSupportGreeting !== false) {
     await expectTechSupportGreetingReceived(page, stageName);
   }

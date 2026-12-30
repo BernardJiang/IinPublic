@@ -256,6 +256,19 @@ Bluetooth discovery.
 - A job takes the phones that the waiting jobs need least, and nobody takes the last free phone that a
   waiting group needs. The permission test is each phone's last job.
 
+**One set-up of the app for several tests (owner, 2026-12-29).** Wiping the app and starting it as a new
+person takes 25 to 50 s on two phones. Specs that take their phones from the `phones` fixture
+(`tests/e2e/native-app/helpers/phone-pair.ts`) get the people, and with `openChat` also the chat, that the
+test before them left. A test that needs somebody nobody has met asks for `{ fresh: true }`. After a failure
+the next test starts from an empty app, so one failure cannot spoil another test. In the sweep, `together(...)`
+puts such specs into one job: profile rows with message recovery, the match alert with
+the interrupted file, the match while away with the Back key, and the two walks. Named alone in
+`ANDROID_SWEEP_ONLY`, each still runs by itself. Starter tags (43) stay alone: they count what two people have
+in common, so nobody may have met before.
+
+**The order** starts from the rules above; `improveAndroidOrder` then tries 600 changes on the plan and keeps
+what shortens it. The same phones always get the same order.
+
 A new two-phone test should be quiet unless it is about finding people by radio: pass
 `quietJourney, quiet` to `nativeJob`, and give its measured minutes in `JOB_MINUTES`. Its list of phone
 sets must leave out phones on which a part would skip itself: the FRD lets nobody switch its Wi-Fi, a

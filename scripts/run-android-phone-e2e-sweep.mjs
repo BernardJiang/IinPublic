@@ -9,7 +9,7 @@ import { beginSweepReport, finishSweepReport, listReporterArgs, recordStep } fro
 import { runParallel } from './lib/parallel-steps.mjs';
 import { useTestAbisFor } from './lib/android-test-abis.mjs';
 import { mixedReleasePair, androidPhoneCapabilities, clearStaleWifiDirectGroup, ensureAndroidWifiLan } from './lib/android-offline-wifi-direct.mjs';
-import { orderAndroidJobs, planAndroidJobs, scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
+import { improveAndroidOrder, orderAndroidJobs, planAndroidJobs, scheduleAndroidJobs } from './lib/android-job-scheduler.mjs';
 import { reserveAndroidPhones } from './lib/android-phone-reservation.mjs';
 import { androidSweepPortAvailable, freeAndroidLanePorts } from './lib/android-sweep-ports.mjs';
 
@@ -337,12 +337,12 @@ const commonEnv = {
 };
 // Minutes per job as measured in the sweep of 2026-12-29. They only decide the order and the expected time.
 const JOB_MINUTES = {
-  'mixed-release': 2.3, 'match-chat': 1.8, 'closed-phones': 5.3, 'cellular-wifi': 1, 'offline-nearby': 1.9, 'online-nearby': 1.5,
-  'cellular-both': 1.5, 'unattended-answer': 5.3, 'auto-exchange': 2.6, 'follows-location': 3, 'leaves-place': 2.9,
-  'screen-off-location': 2.3, 'dm-recovery': 4.6, 'back-key': 3.2, 'interrupted-file': 2.9, 'room-leave': 2.2, 'place-refusals': 2.3,
-  'starter-tags': 2.2, mismatch: 1.5, 'backup-file': 2.7, 'profile-rows': 2.1, 'unattended-match-share': 1.5, 'match-alert': 1.4,
-  sleep: 1, resync: 1, place: 1, deal: 1.2, 'stay-out': 0.8, x3: 1.9, custody: 3.4, lifecycle: 1.7, directional: 1, 'boot-talk': 0.9,
-  'wifi-reconnect': 0.7, camera: 0.5, location: 1.4, shell: 0.3, finish: 0.8, core: 1.5,
+  'mixed-release': 2.3, 'match-chat': 1.7, 'closed-phones': 4, 'cellular-wifi': 0.9, 'offline-nearby': 1.7, 'online-nearby': 1.6,
+  'cellular-both': 1.4, 'unattended-answer': 4, 'auto-exchange': 2.8, 'follows-location': 3, 'leaves-place': 2.6,
+  'screen-off-location': 2.1, 'dm-recovery': 4, 'back-key': 3.1, 'interrupted-file': 2.8, 'room-leave': 2, 'place-refusals': 2.1,
+  'starter-tags': 2.6, mismatch: 1.5, 'backup-file': 1.4, 'profile-rows': 1.5, 'unattended-match-share': 1.5, 'match-alert': 1.4,
+  sleep: 1.2, resync: 0.8, place: 1, deal: 1.1, 'stay-out': 0.7, x3: 1.9, custody: 1.4, lifecycle: 1.4, directional: 0.9, 'boot-talk': 0.4,
+  'wifi-reconnect': 0.7, camera: 0.8, location: 0.7, shell: 0.6, finish: 0.7, core: 1.4,
 };
 const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
 const includesJob = (id) => !only.length || only.some((selection) => selection === id || (selection.endsWith('-') && id.startsWith(selection)));
@@ -444,6 +444,10 @@ try {
       // A full sweep reuses the initial phone session in each compatible pair of journeys.
       const reuseSignedChain = only.length === 0 || (only.includes('match-chat') && only.includes('signed-chain'));
       const reuseMismatchBlock = only.length === 0 || (only.includes('mismatch') && only.includes('blocking'));
+      // Specs that take their phones from the `phones` fixture (helpers/phone-pair.ts) share one set-up inside one
+      // Playwright call. Named alone in ANDROID_SWEEP_ONLY, each still runs in a job of its own.
+      const together = (...ids) => only.length === 0 || ids.every((id) => only.includes(id));
+      const minutesTogether = (...ids) => ids.reduce((sum, id) => sum + JOB_MINUTES[id], 0) - 0.6 * (ids.length - 1);
       const reuseUnattendedAttachment = only.length === 0 || (only.includes('unattended-answer') && only.includes('unattended-attachment'));
       if (fixturePrepared) {
         // The release-1 phone must still be at sequence 1 when the gate starts; a current-version
@@ -495,7 +499,9 @@ try {
           E2E_REAL_ANDROID_FOUR_PHONE_NEARBY: '1', E2E_NEARBY_OFFLINE_WIFI_DIRECT: '1', E2E_NEARBY_OFFLINE_PHONE_COUNT: '3',
           NATIVE_APP_E2E_OWN_HUB: '1', // The offline gate dials an intentionally unreachable hub.
           E2E_NEARBY_RESTORE_LAN_ON_EXIT: devices.length < 4 ? '1' : '0',
-        }, { nearbyGroup: true, lan: true, ...(devices.length >= 4 ? { holdFor: 'online-nearby' } : {}) });
+        }, { nearbyGroup: true, lan: true, ...(devices.length >= 4 ? { holdFor: 'online-nearby' } : {}),
+          // Else its three phones wait for a fourth, which the mixed-release job holds and may not take from them.
+          ...(jobs.some((job) => job.id === 'mixed-release') ? { after: ['mixed-release'] } : {}) });
       } else {
         omissions.push(`three-phone offline Wi-Fi Direct gate (needs 3 Android 10+ Wi-Fi Direct phones; found ${modernSerials.length})`);
       }
@@ -531,12 +537,6 @@ try {
         nativeJob('cellular-wifi', 'cellular phone and Wi-Fi phone exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
           choices, cellularEnv, { beside: 'quiet singles' });
       } else omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
-
-      if (devices.length >= 3) {
-        nativeJob('resync', 'three-phone offline and resynchronization', ['13-android-three-phone-offline-resync'], trios(serials), {
-          ...silent, E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1',
-        }, quiet);
-      } else omissions.push('three-phone resync gate (needs 3 phones)');
 
       // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
       // its headcount assertions start without leftover presences.
@@ -589,12 +589,16 @@ try {
         nativeJob('signed-chain', 'two-person signed exchange chain', ['39-android-signed-exchange-chain'], journeyPairs, journey, { lan: true });
       }
       if (mockLocationSerials.length) {
-        // Three jobs, each on new installs: together they held one pair of phones for 11 minutes.
         const follows = ['54-android-closed-app-follows-location'];
-        nativeJob('follows-location', 'a closed app follows the phone to a quiet place and on', follows,
-          withPeer(mockLocationSerials, listenerListSerials.length ? listenerListSerials : serials), quietJourney, { ...quiet, flags: ['--grep', 'hides at her quiet place'] });
-        nativeJob('leaves-place', 'a closed app leaves the Place its phone walks away from', follows,
-          withPeer(mockLocationSerials), quietJourney, { ...quiet, flags: ['--grep', 'J-PLACE-13'] });
+        const oneWalk = together('follows-location', 'leaves-place');
+        nativeJob('follows-location', oneWalk ? 'a closed app follows the phone to a quiet place, and out of its Place' : 'a closed app follows the phone to a quiet place and on', follows,
+          withPeer(mockLocationSerials, listenerListSerials.length ? listenerListSerials : serials), quietJourney,
+          { ...quiet, flags: ['--grep', oneWalk ? 'hides at her quiet place|J-PLACE-13' : 'hides at her quiet place'],
+            ...(oneWalk ? { minutes: minutesTogether('follows-location', 'leaves-place') } : {}) });
+        if (!oneWalk) {
+          nativeJob('leaves-place', 'a closed app leaves the Place its phone walks away from', follows,
+            withPeer(mockLocationSerials), quietJourney, { ...quiet, flags: ['--grep', 'J-PLACE-13'] });
+        }
       } else {
         omissions.push('closed app follows the phone, 54 (needs an Android 12 or newer phone)');
       }
@@ -605,6 +609,11 @@ try {
         omissions.push('no location while the screen is off, 54 (needs a phone with Android 10)');
       }
       const closedActivityPairs = withPeer(closers);
+      // 60: Bob's phone loses its Wi-Fi and must not get the message over mobile data instead.
+      const wifiOnly = modernSerials.filter((serial) => !sims.includes(serial));
+      // 50 closes the first phone's app; the same phone, without a SIM, is Bob's in 60.
+      const shareThenBackPairs = closedActivityPairs.filter(([closer]) => wifiOnly.includes(closer));
+      const shareThenBack = together('unattended-match-share', 'back-key') && shareThenBackPairs.length > 0;
       // J-AUTO-03 likes the exact same seeded interest tag on each device. English and Chinese
       // catalogs have distinct Talk IDs; prefer a pair with a shared catalog without changing
       // either phone's UI language. Keep the available pairs for an explicitly limited matrix.
@@ -626,30 +635,50 @@ try {
         } else {
           omissions.push('closed phones find each other, 53 (needs two phones whose Android version is known, without a test version of WebView)');
         }
-        nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, quietJourney, quiet);
-        // Here the second person closes the app.
-        nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'],
-          closedActivityPairs.map(([closer, peer]) => [peer, closer]), quietJourney, quiet);
-        nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, quietJourney, quiet);
+        // In 50 and 55 the first phone's app is closed, in 56 the same phone plays the second person.
+        const closerIsBob = (phones) => ({ ...quietJourney, E2E_ANDROID_BOB: phones[0] });
+        if (!shareThenBack) {
+          nativeJob('unattended-match-share', 'two-person unattended match and share', ['50-android-unattended-match-share'], closedActivityPairs, quietJourney, quiet);
+        }
+        if (together('match-alert', 'interrupted-file')) {
+          nativeJob('match-alert', 'a tap on the match alert opens the match; a shared file cut off by a crash still arrives',
+            ['55-android-match-alert-opens-the-match', '56-android-interrupted-file'], closedActivityPairs, closerIsBob,
+            { ...quiet, minutes: minutesTogether('match-alert', 'interrupted-file') });
+        } else {
+          nativeJob('interrupted-file', 'a shared file cut off by a crash still arrives', ['56-android-interrupted-file'], closedActivityPairs, closerIsBob, quiet);
+          nativeJob('match-alert', 'a tap on the match alert opens the match', ['55-android-match-alert-opens-the-match'], closedActivityPairs, quietJourney, quiet);
+        }
       } else {
         nativeJob('auto-exchange', 'two-person automatic exchange and chatbot', ['42-android-auto-exchange-journey'], autoChoices, journey, { lan: true, flags: ['--grep', 'publish → received'] });
         omissions.push('closed-Activity sender and unattended-node gates 42/48/49/50/55/56 (needs a phone whose Android version is known)');
       }
       nativeJob('backup-file', 'moving to a new install with a backup file', ['59-android-backup-file'], journeyPairs, quietJourney, quiet);
-      // The second phone loses its Wi-Fi and must not get the message over mobile data instead.
-      const wifiOnly = modernSerials.filter((serial) => !sims.includes(serial));
-      nativeJob('back-key', 'notices, keyboard, Back key, late message, withdrawn file and map', ['60-android-back-key-keyboard-and-notices'],
-        wifiOnly.length ? withPeer(serials, wifiOnly) : journeyPairs, quietJourney, quiet);
+      if (shareThenBack) {
+        nativeJob('back-key', 'unattended match and share; notices, keyboard, Back key, late message, withdrawn file and map',
+          ['50-android-unattended-match-share', '60-android-back-key-keyboard-and-notices'], shareThenBackPairs, (phones) => ({ ...quietJourney, E2E_ANDROID_BOB: phones[0] }),
+          { ...quiet, minutes: minutesTogether('unattended-match-share', 'back-key') });
+      } else {
+        nativeJob('back-key', 'notices, keyboard, Back key, late message, withdrawn file and map', ['60-android-back-key-keyboard-and-notices'],
+          wifiOnly.length ? withPeer(serials, wifiOnly) : journeyPairs, quietJourney, quiet);
+      }
       // Same language only, like the other chatbot jobs.
       nativeJob('deal', 'a deal between two chatbots', ['61-android-deal-match'], sharedCatalogPairs.length ? sharedCatalogPairs : journeyPairs, quietJourney, quiet);
-      nativeJob('profile-rows', 'signed greeting, rename, deleted answer and row gestures', ['44-android-profile-rows-delete-answer'], journeyPairs, quietJourney, quiet);
+      const profileThenDm = together('profile-rows', 'dm-recovery');
+      if (!profileThenDm) {
+        nativeJob('profile-rows', 'signed greeting, rename, deleted answer and row gestures', ['44-android-profile-rows-delete-answer'], journeyPairs, quietJourney, quiet);
+      }
       // The first phone's Wi-Fi is switched off and on, which the FRD allows nobody.
-      nativeJob('dm-recovery', 'messages and Talks across stopped apps and lost Wi-Fi', ['45-android-dm-recovery'],
-        modernSerials.length ? withPeer(modernSerials) : journeyPairs, quietJourney, quiet);
+      nativeJob('dm-recovery', `${profileThenDm ? 'signed greeting, rename, deleted answer and row gestures; ' : ''}messages and Talks across stopped apps and lost Wi-Fi`,
+        [...(profileThenDm ? ['44-android-profile-rows-delete-answer'] : []), '45-android-dm-recovery'],
+        modernSerials.length ? withPeer(modernSerials) : journeyPairs, quietJourney,
+        { ...quiet, ...(profileThenDm ? { minutes: minutesTogether('profile-rows', 'dm-recovery') } : {}) });
       // The starter tags are another list in each language (a plan does not ask the phones for it).
       const sameLanguage = (phones) => !lookAtPhones || phones.every((serial) => uiLanguages.get(serial) && uiLanguages.get(serial) === uiLanguages.get(phones[0]));
       const starterChoices = [trios(serials).filter(sameLanguage), pairs.filter(sameLanguage)].find((choices) => choices.length);
+      if (devices.length < 3) omissions.push('three-phone resync gate (needs 3 phones)');
+      else nativeJob('resync', 'three-phone offline and resynchronization', ['13-android-three-phone-offline-resync'], trios(serials), { ...silent, E2E_REAL_ANDROID_THREE_PHONE_RESYNC: '1' }, quiet);
       if (starterChoices) {
+        // Not together with resync: it counts what two people have in common, so nobody may have met before.
         nativeJob('starter-tags', 'starter tags find the most similar person', ['43-android-starter-tags-phones'], starterChoices, { ...quietJourney, E2E_REAL_ANDROID_STARTER_TAGS: '1' }, quiet);
       } else omissions.push('starter-tag gate 43 (needs two phones in the same language)');
       // The Place gates use only their own hub: LAN discovery off. With it on, J-PLACE-09 never got
@@ -674,7 +703,7 @@ try {
         nativeJob('recovery', 'TechSupport recovery anchor catch-up', ['27-android-techsupport-recovery-anchor-catch-up'], singles, {}, { lan: true });
       } else omissions.push('TechSupport recovery-anchor gate 27 (no TECHSUPPORT_RECOVERY_KEY_FILE / _SEA_PAIR_JSON)');
 
-      for (const job of jobs) job.minutes = JOB_MINUTES[job.id] ?? 1.5;
+      for (const job of jobs) job.minutes ??= JOB_MINUTES[job.id] ?? 1.5;
       // Jobs that must run one after another decide how long the sweep takes. First of them the ones that
       // want no second pair beside them, before other pairs are under way; then the closed phones and the groups.
       const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
@@ -727,6 +756,7 @@ try {
         // These two still wait for the current APK, which the mixed-release job puts back.
         held: new Map(jobs.some((job) => job.id === 'mixed-release') ? upgradePair.map((serial) => [serial, 'mixed-release']) : []),
       };
+      jobs.splice(0, jobs.length, ...await improveAndroidOrder(jobs, schedulerOptions));
       if (planOnly) {
         // Print all possible assignments: a real sweep chooses among free phones at runtime.
         for (const job of jobs) {

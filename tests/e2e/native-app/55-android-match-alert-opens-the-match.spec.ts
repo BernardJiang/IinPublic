@@ -8,33 +8,22 @@
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/55-android-match-alert-opens-the-match.spec.ts
  */
 import { execFile } from 'node:child_process';
-import os from 'node:os';
 import { promisify } from 'node:util';
-import { expect, test } from '@playwright/test';
 import { createSimpleFlowTalk } from '../helpers/broadcast-cancellation-helpers';
 import { enableAuthoredTalkBroadcast, readCreatedTalkFromMyTalks } from '../helpers/talk-demo-ui';
 import { openIncomingTalkModalByTalkId, waitForResponseModalClosed } from '../helpers/talks-matching-flow';
 import { userId } from '../phone-path/phone-path-helpers';
-import { bootstrapNativeWindow } from './helpers/native-app';
 import {
-  ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow, attachAndroidFailureDiagnostics, attachAndroidProcess,
-  closeAndroidUser, closeAndroidWindow, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser,
+  ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow, attachAndroidProcess, closeAndroidWindow, type AndroidUser,
 } from './helpers/native-app-android';
+import { expect, needPhones, phoneSerials, test } from './helpers/phone-pair';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
-const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
-const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
+const SERIALS = phoneSerials();
 const YES = 'Yes, save me a seat';
 
-function lanIp(): string {
-  if (process.env.NATIVE_APP_ANDROID_HOST) return process.env.NATIVE_APP_ANDROID_HOST;
-  for (const addrs of Object.values(os.networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  }
-  throw new Error('Set NATIVE_APP_ANDROID_HOST');
-}
 const adb = async (serial: string, ...args: string[]): Promise<string> =>
   String((await execFileAsync('adb', ['-s', serial, ...args], { timeout: 20_000, maxBuffer: 32 * 1024 * 1024 })).stdout).trim();
 
@@ -77,21 +66,14 @@ async function tapMatchAlert(serial: string): Promise<void> {
 test.describe('Two real phones: the match alert', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
-  const users: AndroidUser[] = [];
-  test.afterAll(async () => { for (const user of users) await closeAndroidUser(user); });
-  test.afterEach(async ({ browserName: _browserName }, testInfo) => { await attachAndroidFailureDiagnostics(users, testInfo); });
+  test.afterEach(async ({ phones }, testInfo) => { await phones.attachFailure(testInfo); });
 
-  test('opens the conversation with the person who matched', async ({ browserName: _browserName }, testInfo) => {
+  test('opens the conversation with the person who matched', async ({ phones }, testInfo) => {
     test.setTimeout(600_000);
     const [alice, bob] = SERIALS as [string, string];
-    for (const serial of [alice, bob]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    await Promise.all([alice, bob].map((serial) => resetAndroidAppData(serial)));
-    const [aliceUser, bobUser] = await Promise.all([[alice, 'alert-alice'], [bob, 'alert-bob']].map(async ([serial, name]) => {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial! });
-      users.push(user);
-      await bootstrapNativeWindow(user.window, name!, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      return user;
-    })) as [AndroidUser, AndroidUser];
+    await needPhones([alice, bob]);
+    await phones.open([alice, bob]);
+    const [aliceUser, bobUser] = [phones.user(alice), phones.user(bob)];
     const bobId = await userId(bobUser.window);
     let page = aliceUser.window;
     const results: Array<Record<string, unknown>> = [];
@@ -126,12 +108,12 @@ test.describe('Two real phones: the match alert', () => {
         let user: AndroidUser | undefined;
         await expect.poll(async () => { user = await attachAndroidProcess(alice).catch(() => undefined); return !!user; },
           { timeout: 90_000, message: 'the new window could not be reached' }).toBe(true);
-        users.push(user!);
+        phones.replaceUser(alice, user!);
         page = user!.window;
       }
       await expect(page.locator('#conversation-detail-overlay')).toBeVisible({ timeout: 60_000 });
       await expect(page.locator('#conversation-thread-scope')).toHaveAttribute('data-talk-id', talkId);
-      await expect(page.locator('#conversation-user-name')).toHaveText(/alert-bob/, { timeout: 15_000 });
+      await expect(page.locator('#conversation-user-name')).toHaveText(/Bob Phone/, { timeout: 15_000 });
       results.push({ key, sameWindow, alertMs, tapToConversationMs: sameWindow ? Date.now() - tappedAt
         : await page.evaluate(() => Math.round(performance.getEntriesByName('iinpublic-opened-match')[0]?.startTime ?? -1)) });
       // It stays: nothing that start-up still does may put another page over it.

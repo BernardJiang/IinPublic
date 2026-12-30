@@ -146,3 +146,44 @@ export async function planAndroidJobs(jobs, options = {}) {
   await done;
   return { minutes: Math.max(0, ...timeline.map((entry) => entry.end)), timeline };
 }
+
+/** Small repeatable random numbers (mulberry32), so that the same phones get the same order. */
+function repeatableRandom(seed) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * A better order than the rule of thumb of `orderAndroidJobs`: move one job at a time and keep the move when the
+ * planned sweep gets no longer. No job takes exactly its minutes, so an order counts as good only when it is good
+ * on average over a few plans with times up to 15 % off.
+ */
+export async function improveAndroidOrder(jobs, options = {}, { tries = 600, seed = 1, variants = 3 } = {}) {
+  if (jobs.length < 3) return jobs;
+  const random = repeatableRandom(seed);
+  const times = Array.from({ length: variants }, (_, variant) =>
+    new Map(jobs.map((job) => [job.id, minutesOf(job) * (variant ? 0.85 + random() * 0.3 : 1)])));
+  const length = async (order) => {
+    let sum = 0;
+    for (const minutes of times) {
+      // In some orders jobs wait for each other's phones for ever: never one of those.
+      sum += await planAndroidJobs(order.map((job) => ({ ...job, minutes: minutes.get(job.id) })), options).then((plan) => plan.minutes, () => Infinity);
+    }
+    return sum / times.length;
+  };
+  let best = jobs;
+  let bestLength = await length(best);
+  for (let attempt = 0; attempt < tries; attempt += 1) {
+    const order = [...best];
+    const [job] = order.splice(Math.floor(random() * order.length), 1);
+    order.splice(Math.floor(random() * (order.length + 1)), 0, job);
+    const next = await length(order);
+    if (next <= bestLength) [best, bestLength] = [order, next];
+  }
+  return best;
+}

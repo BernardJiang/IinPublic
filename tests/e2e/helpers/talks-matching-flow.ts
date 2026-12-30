@@ -384,7 +384,7 @@ export async function clickIncomingTagDecision(
 }
 
 /** Default pin (San Diego) — kept as the parameterless behavior every existing caller relies on. */
-const DEFAULT_E2E_COORDS = { latitude: 32.7157, longitude: -117.1611 };
+export const DEFAULT_E2E_COORDS = { latitude: 32.7157, longitude: -117.1611 };
 
 export async function pinStableE2eLocation(
   page: Page,
