@@ -1,6 +1,7 @@
 # Store listing: "Build your digital you" (draft, 2026-12-30)
 
-**Not in Play Console yet.** The owner approves it first. It replaces the texts in
+**Saved as a draft in Play Console** (2026-12-30, English and Chinese, texts and pictures), **not sent for review**: the owner looks at it
+first. The pictures are in `assets/screenshots/play-store-2026-12-30/`. It replaces the texts in
 [LAUNCH_DRAFTS_2026-12.md](LAUNCH_DRAFTS_2026-12.md) and [PLAY_PRODUCTION_LISTING.md](PLAY_PRODUCTION_LISTING.md).
 
 **The owner's direction (2026-12-30):** the text is about building your digital you. IinPublic is not another social network
@@ -97,7 +98,7 @@ IinPublic 不是又一个社交网络。没有刷不完的动态，也不用积�
 • 只答一次。从“咖啡还是茶？”到“你会为爱搬去国外吗？”，每个答案都让数字化的你更完整。
 • 只问一次。用日常语言写下一个问题（我们叫它“话题”），聊天机器人替你去问。
 • 聊天机器人只重复你亲口说过的话，绝不替你编造。
-• 看着自己成长。“我”页面逐题展示数字化的你。
+• 看着自己成长。“我的”页面逐题展示数字化的你。
 • 当你的答案与别人的相契合，双方都会知道。然后一对一、手机对手机，真正聊起来。
 
 数据留在你的手机上
@@ -123,21 +124,37 @@ IinPublic 面向 18 岁及以上的用户。与约会相关的话题只会发给
 
 Traditional Chinese (zh-TW) follows once the owner has approved the Simplified text; Google Play has no zh-TW listing yet.
 
-## Screenshots: captions for a new set
+## Screenshots
 
-Bold words above each picture, in the current violet and yellow. The first two carry the message, as most people see no more.
+Six per language, 1080 × 1920, in `assets/screenshots/play-store-2026-12-30/`: a large line and a small line above each picture, in turn on
+violet and yellow. The first two carry the message, as most people see no more. The people are invented, the maps show public places.
 
 | # | Picture | Caption (en) | Caption (zh) |
 |---|---|---|---|
-| 1 | Me, with questions and answers | Build your digital you | 塑造数字化的你 |
-| 2 | A Talk being answered | Answer once. Your chatbot repeats it | 只答一次，机器人替你重复 |
-| 3 | My Talks | Ask once. Hundreds hear it | 只问一次，数百人听到 |
-| 4 | Backup and "on this phone" in Settings | Your data stays on your phone | 数据留在你的手机上 |
-| 5 | Nearby, list and map | The people closest to you | 离你最近的人 |
-| 6 | A chat after a match | When answers fit, talk for real | 答案契合，真正聊起来 |
+| 1 | Me, with questions and answers | Build your digital you / Your questions. Your answers. Your own words. | 塑造数字化的你 / 你的问题，你的答案，你自己的话 |
+| 2 | A Talk being answered | Answer once / Your chatbot repeats it for you | 只答一次 / 聊天机器人替你重复 |
+| 3 | My Talks | Ask once / Your chatbot asks the people around you | 只问一次 / 聊天机器人替你去问身边的人 |
+| 4 | Save a backup file | Your data stays on your phone / Take it with you in one locked file | 数据留在你的手机上 / 存进一个上锁的文件，随身带走 |
+| 5 | Nearby on the map | Local first / The people closest to you, on the map | 本地优先 / 在地图上看看离你最近的人 |
+| 6 | A chat after a match | When answers fit, talk for real / One to one, phone to phone | 答案契合，真正聊起来 / 一对一，手机对手机 |
+
+## Category and tags (Play Console → Store settings; the owner decides)
+
+Today: **Social**, and no tags. Google's own examples for the categories that come into question
+([Play Console Help](https://support.google.com/googleplay/android-developer/answer/9859673)):
+
+| Category | Google's examples | For IinPublic |
+|---|---|---|
+| Communication | messaging, chat, address books | fits what the app does, and the new text: recommended |
+| Social | social networking, check-in | what the new text says we are not |
+| Productivity | notepad, to-do list, calendar, backup | people expect something that works alone |
+| Lifestyle | style guides, party planning, how-to guides | "know yourself" fits a little |
+| Tools | tools for Android devices | holds the tag "Personal assistant", otherwise no |
+| Dating | matchmaking, meeting new people | against the owner's direction |
+
+Up to five tags, only those that are obvious to a newcomer: *Communication, Text messaging, Personal assistant, Meet new people* fit.
 
 ## What else holds people back
 
 - The page says **"Data can't be deleted"** (Data safety), although the app has an erase function.
-- The category is **Social**, next to dating and chat-room apps. *Communication* would fit the new text better.
-- The banner (feature graphic) should carry the same first line.
+- The category is **Social**, next to dating and chat-room apps (see above).
