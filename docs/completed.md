@@ -2,6 +2,17 @@
 
 Last updated 2026-12-29
 
+<a id="release-1-0-512"></a>
+## 2026-12-29 — 1.0.512 released to iinpublic.com
+
+- **Live since 21:41** (commit `f8323dd7`, tag `v1.0.512`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.506: a tap next to an open Pinyin keyboard counts (BUG-44), "Erase my data, keep my ID"
+  (FEAT-14, BUG-45), the chat with TechSupport is encrypted like every other and has no copy on the server (UI-45), and a chat is linked directly again after a restart (BUG-46).
+- **Release test:** second run. The first, on 1.0.510, had two failures in the web half: one was BUG-46, the other a test that expected the old support chat. The second, on 1.0.511: zero failures, web tests
+  17 minutes, 80 of 80 phone steps 38 minutes, both at the same time; then the check on two phones with the finished build.
+- **On the server:** no old support chat was left to delete, and the address that gave them out returns an empty list and keeps nothing. The relay for direct connections has a new secret; the old one is refused.
+- **Android download on the website:** our own-key file of 1.0.512.
+- **Not on Google Play yet** (owner, 2026-12-29). People with 1.0.506 from Google Play see an answer from TechSupport only after they update.
+
 <a id="bug-46"></a>
 ## 2026-12-29 — BUG-46: a chat stayed without a direct connection after a restart (1.0.511)
 
@@ -21,7 +32,7 @@ Found by the release test on 1.0.510, where one erase journey failed once. In re
   TechSupport chat, which ended with 1.0.510; it now replays an unchanged summary itself.
 
 <a id="support-chat-2026-12-29"></a>
-## 2026-12-29 — UI-45: the chat with TechSupport is an ordinary one (1.0.510, not released)
+## 2026-12-29 — UI-45: the chat with TechSupport is an ordinary one (1.0.510)
 
 - **The owner's rule:** "in p2p environment, one deletes his own data and can't delete his history on the other phones." This one chat was also kept by our server, readable there, and came back
   after "Erase my data, keep my ID".
@@ -51,7 +62,7 @@ Found by the release test on 1.0.510, where one erase journey failed once. In re
   The third run, on 1.0.509: zero failures, web tests 17 minutes, 80 of 80 phone steps 36 minutes, 37 minutes in all.
 
 <a id="bug-45-2026-12-29"></a>
-## 2026-12-29 — BUG-45: the others sent the erased chats back (1.0.509, FEAT-14 was not released)
+## 2026-12-29 — BUG-45: the others sent the erased chats back (1.0.509, before FEAT-14 was released)
 
 - **What went wrong:** after "Erase my data, keep my ID", as soon as the direct link to a friend opened, their old messages stood in the new chat again.
 - **Why:** on a direct link the two apps compare which messages of a chat they hold, and each sends what the other lacks. An erased device holds none, so it got the last 200 of each chat. A message still in
@@ -63,7 +74,7 @@ Found by the release test on 1.0.510, where one erase journey failed once. In re
 - **Not changed here:** the chat with TechSupport was kept by the server, so it was there again after an erase that keeps the ID. Done in 1.0.510 ([UI-45](#support-chat-2026-12-29)).
 
 <a id="bug-44-2026-12-29"></a>
-## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508, not released)
+## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508)
 
 - **What people saw:** with a Pinyin keyboard open, scroll down in a form and tap a box or a button: the page jumped back to the text field and nothing was pressed. The second tap worked. Released versions have it too.
 - **Why:** such a keyboard keeps a word open even when nothing is typed. A press elsewhere ends that word, and Chrome then scrolls to the field before the finger is lifted, 288 px in the Talk editor on the PH-1. The
@@ -73,7 +84,7 @@ Found by the release test on 1.0.510, where one erase journey failed once. In re
   failed without the fix; unit test in `graph-pages.test.ts`.
 
 <a id="feat-14-2026-12-29"></a>
-## 2026-12-29 — FEAT-14: erase my data but keep my ID (1.0.507, not released)
+## 2026-12-29 — FEAT-14: erase my data but keep my ID (1.0.507)
 
 - **The owner's wish:** "if user id can be kept, it would be better". "Erase this device" in Settings now asks which erase is meant, and chooses neither: **"Erase my data, keep my ID"** or **"Erase everything"**.
 - **Goes:** Talks, answers, chats, contacts, groups, track, attachments, and the public answers and tags on the profile. **Stays:** key, user ID, stage name, picture, languages, settings, quiet places, Talk
