@@ -287,7 +287,8 @@ export class WebUserService {
         const response = await fetch(`${apiBase}/api/users`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(signed ? { id: user.id, signed } : record),
+          // The plain fields are for a server before 1.0.519; the others take only what is signed.
+          body: JSON.stringify({ ...record, id: user.id, ...(signed ? { signed } : {}) }),
           signal: controller.signal,
         });
         if (response.ok) {

@@ -56,6 +56,29 @@ describe('a signed word on its way through a phone\'s node', () => {
     expect(await nameAtHub()).toBe('Bob');
   });
 
+  it('plain fields beside a signed record do not count', async () => {
+    for (const server of [node, hub]) {
+      await request(server).post('/api/users').send({ ...record('Evil'), pub: stranger.pub, ...await say('Bob') }).expect(200);
+    }
+    expect((await request(hub).get(`/api/users/${BOB}`)).body).toMatchObject({ stageName: 'Bob', pub: bob.pub, epub: bob.epub });
+  });
+
+  it('a hub from before 1.0.519, which reads only plain fields, gets the name and the keys through the node', async () => {
+    const old: any[] = [];
+    const oldHub = express().use(express.json());
+    oldHub.post('/api/users', (req, res) => { old.push(req.body); res.json(req.body); });
+    const server = await new Promise<Server>((resolve) => { const s: Server = oldHub.listen(0, '127.0.0.1', () => resolve(s)); });
+    try {
+      const phone = express().use(express.json());
+      const hubRelayClient = new EmbeddedHubRelayClient({ upstreamHubBaseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+      registerUserRoutes(phone, { userService: services(false), hubRelayClient, hubOutbox: new HubOutbox(hubRelayClient) });
+      await request(phone).post('/api/users').send(await say('Bob')).expect(200);
+      expect(old).toEqual([expect.objectContaining({ id: BOB, stageName: 'Bob', pub: bob.pub, epub: bob.epub, signed: expect.any(String) })]);
+    } finally {
+      await new Promise((resolve) => { server.close(resolve); });
+    }
+  });
+
   it('the app hears from the hub, through the node, that there is a newer word', async () => {
     const later = Date.now() + 3_600_000;
     await request(hub).post('/api/users').send(await say('Bob', bob, later)).expect(200);

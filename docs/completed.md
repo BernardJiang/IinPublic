@@ -2,6 +2,13 @@
 
 Last updated 2026-12-30
 
+<a id="bug-47"></a><a id="bug-48"></a>
+## 2026-12-30 — Found by the release test of 1.0.519 (BUG-47, BUG-48; 1.0.520, not released)
+
+- **BUG-47: on an older Android phone the bars covered what was to be tapped.** Since the merge in 1.0.518 the app's height was a calculation with `100dvh` and `var()`. A browser engine that does not know `dvh` (Chrome 101 on the FRD, Android 7) drops such a line only after it has forgotten the `100vh` line above it, so the app had no height and grew with its content. The height comes from `--viewport-height` now, which is `100dvh` only where that is known. The height limit of the ⋯ menu had the same fault before. `old-webview-styles.test.ts` refuses the pattern.
+- **BUG-48: a server from before 1.0.519 did not learn my name and keys,** so two new apps got no direct link there; the live server and an older phone that hosts a Wi-Fi Direct group are such servers. The app and a phone's service send the plain fields beside the signed record. A newer server counts only what is signed (`own-word-routes.test.ts`).
+- **Two tests:** the chat smoke test took hold of a row before its press, and a redraw could replace it in between. The Wi-Fi Direct unit test counted seconds while a busy computer had stopped it; it counts turns now. A pause of 3.3 seconds at one step gave exactly the failure of the release test, and none with the change.
+
 <a id="own-word-2026-12-30"></a>
 ## 2026-12-30 — My public record and my blocks carry my signature (1.0.519, not released)
 

@@ -4,7 +4,7 @@ import { compareVersions } from './semver-compare';
  * This build's version, the same in the browser, in the phone's node and on the hub. Written from
  * package.json by scripts/sync-app-version.mjs (`npm version`, checked by `npm run version:check`).
  */
-export const APP_VERSION = '1.0.519';
+export const APP_VERSION = '1.0.520';
 
 /**
  * Apps older than this are not talked to: no direct connection, no Talks, not on the Nearby list

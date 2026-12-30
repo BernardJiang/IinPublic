@@ -763,10 +763,12 @@ describe('WebUserService', () => {
     it('the record, whole, and a copy of it for the shared graph; a phone leaves that to its node', async () => {
       for (const node of [false, true]) {
         sent.length = 0;
-        const { service, gunService } = serviceFor(me(), { node });
-        await service.syncPublicUserForRelay(me());
+        const mine = { ...me(), pub: pair.pub, epub: pair.epub };
+        const { service, gunService } = serviceFor(mine, { node });
+        await service.syncPublicUserForRelay(mine);
         expect(sent).toHaveLength(1);
-        expect(Object.keys(sent[0]!.body)).toEqual(['id', 'signed']);
+        // Beside it in plain, for a hub that does not know signed records yet.
+        expect(sent[0]!.body).toMatchObject({ id: 'user-1', stageName: 'Alice', pub: pair.pub, epub: pair.epub });
         const said = await readOwnWord<any>('record', 'user-1', sent[0]!.body.signed);
         expect(said).toMatchObject({ content: { stageName: 'Alice', headshot: 'old.png' }, keys: { pub: pair.pub, epub: pair.epub } });
         const copies = gunService.put.mock.calls.filter(([, value]) => value.signed);

@@ -204,11 +204,10 @@ class FakeSession implements LinkableSession {
   }
   private async connectFresh(): Promise<void> {
     // A fresh connection needs the peer's fresh connection too (offer/answer between new pcs).
-    // Generous: under a full parallel Jest run the event loop stalls for hundreds of ms, and a
-    // 400 ms budget turned a slow peer into a spurious failure. No test relies on it running out.
-    const deadline = Date.now() + 3_000;
-    while (this.peer.reconnects < this.reconnects) {
-      if (Date.now() > deadline) { this.emit('failed'); throw new Error('WebRTC connection timeout'); }
+    // Counted in turns, not on the clock: a busy computer stops this process for seconds, and then the peer
+    // did not have its turn yet either (3 s on the clock failed a release test, 2026-12-30).
+    for (let turn = 0; this.peer.reconnects < this.reconnects; turn += 1) {
+      if (turn > 1_500) { this.emit('failed'); throw new Error('WebRTC connection timeout'); }
       await new Promise((resolve) => setTimeout(resolve, 2));
     }
     await new Promise((resolve) => setTimeout(resolve, 3));
@@ -287,19 +286,23 @@ function setup(options: { path?: PathRef['kind']; capsB?: { wifiDirect: boolean;
   // idleTeardownMs: at 20 ms a stalled normal-ICE reconnect let the group be removed and a second
   // one formed (production waits 60 s); 1 s still lets the teardown tests see 'leave' in time.
   const timing = { decisionDelayMs: 5, verifyDelayMs: 5, switchDelayMs: 5, switchTimeoutMs: 500, verifyAttempts: 3, idleTeardownMs: 1_000, upgradeTimeoutMs: 20_000, retryCooldownMs: 60_000 };
-  const serviceA = new WifiDirectLinkService({ localPub: 'pub-alice', native: radioA, localRelay: relayA, ...timing });
-  const serviceB = new WifiDirectLinkService({ localPub: 'pub-bob', native: radioB, localRelay: relayB, ...timing });
+  const steps: string[] = [];
+  const onEvent = (who: string) => (event: { type: string; phase?: string; reason?: string; path?: string }) => {
+    steps.push(`${who} ${event.phase ?? event.path ?? event.type}${event.reason ? ` (${event.reason})` : ''}`);
+  };
+  const serviceA = new WifiDirectLinkService({ localPub: 'pub-alice', native: radioA, localRelay: relayA, ...timing, onEvent: onEvent('A') });
+  const serviceB = new WifiDirectLinkService({ localPub: 'pub-bob', native: radioB, localRelay: relayB, ...timing, onEvent: onEvent('B') });
   serviceA.attach(sessionA);
   serviceB.attach(sessionB);
-  debugState = () => `${serviceA.getPhase('bob')}/${serviceB.getPhase('alice')} A=${sessionA.state} B=${sessionB.state}`;
+  debugState = () => `${serviceA.getPhase('bob')}/${serviceB.getPhase('alice')} A=${sessionA.state} B=${sessionB.state}: ${steps.join(', ')}`;
   return { path, radioA, radioB, sessionA, sessionB, serviceA, serviceB, relayA, relayB };
 }
 
 let debugState: (() => string) | null = null;
 async function waitFor(predicate: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error('condition not met' + (debugState ? ' ' + debugState() : ''));
+  // In turns of 5 ms, for the same reason as in FakeSession.connectFresh.
+  for (let turn = 0; !predicate(); turn += 1) {
+    if (turn > timeoutMs / 5) throw new Error('condition not met' + (debugState ? ' ' + debugState() : ''));
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }

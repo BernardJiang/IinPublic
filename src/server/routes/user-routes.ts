@@ -58,7 +58,8 @@ export function registerUserRoutes(
     }
   };
 
-  // The person's record: `{ id, signed }` (src/shared/own-word.ts); an app before 1.0.519 sends its plain fields.
+  // The person's record as they signed it (src/shared/own-word.ts). The plain fields beside it count only without a
+  // signature: they come from an app before 1.0.519, or are for a hub from before.
   app.post('/api/users', async (req, res) => {
     try {
       const signed = signedWord(req);
@@ -69,7 +70,7 @@ export function registerUserRoutes(
         // phones resolve this record through the hub to establish their direct P2P channel.
         // A 503 makes the browser's background publisher retry instead of silently losing it.
         try {
-          await hubRelayClient.upsertPublicUser(signed ? { id, signed } : user);
+          await hubRelayClient.upsertPublicUser(signed ? { ...user, id, signed } : user);
         } catch (error) {
           const refusal = fromHub(error);
           if (refusal) throw refusal;

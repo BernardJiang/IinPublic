@@ -127,9 +127,10 @@ test.describe('@smoke platform smoke set', () => {
         new MutationObserver(() => say(`${id} changed, display "${element.style.display}"`)).observe(element, { childList: true, attributes: true });
       }
     });
-    const pressed = await thread.elementHandle();
-    await pressed?.hover();
+    await thread.hover();
     await p.mouse.down();
+    // The row under the finger. Asked for only now: until the press a redraw may put a new one in its place.
+    const pressed = await thread.elementHandle();
     await p.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.refreshOpenPeerThreadList());
     expect(await pressed?.evaluate((row) => row.isConnected)).toBe(true);
     await p.mouse.up();

@@ -15,6 +15,16 @@ describe('styles on an old Android WebView', () => {
     expect(bare).toEqual([]);
   });
 
+  // A line with var() is not skipped but fails later, when the vh line above it is already forgotten: the app had no
+  // height on the FRD, and its bars covered what was to be tapped (release test of 1.0.519).
+  it('takes the height in a calculation with var() from --viewport-height', () => {
+    expect(lines.filter((line) => /\ddvh/.test(line) && line.includes('var('))).toEqual([]);
+    expect(lines.filter((line) => line.includes('--viewport-height:')).map((line) => line.trim())).toEqual([
+      '--viewport-height: 100vh;',
+      '@supports (height: 100dvh) { :root { --viewport-height: 100dvh; } }',
+    ]);
+  });
+
   it('uses :has() only where the fallback block covers it', () => {
     const uses = lines.filter((line) => line.includes(':has(') && !line.trim().startsWith('/*') && !line.startsWith('@supports not selector(:has'));
     // A new use needs its own rule under `@supports not selector(:has(a))`, or a class set in code.

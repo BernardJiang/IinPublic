@@ -94,6 +94,9 @@
   /* Shape */
   --control-size: 44px;
   --reading-width: 860px;
+  /* The height without a browser's address bar. In a calc() with var(), a browser that does not know dvh (Android 7's
+     WebView) drops the whole line and never falls back to the one above it: use this there, not 100dvh. */
+  --viewport-height: 100vh;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
@@ -105,6 +108,8 @@
   --shadow-md: 0 4px 12px rgba(33, 26, 15, 0.08);
   --shadow-lg: 0 12px 32px rgba(33, 26, 15, 0.16);
 }
+
+@supports (height: 100dvh) { :root { --viewport-height: 100dvh; } }
 
 /* Reset and Base Styles */
 * {
@@ -189,8 +194,7 @@ button:focus:not(:focus-visible) {
 .app-container {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  height: calc(100dvh - var(--keyboard-inset, 0px));
+  height: calc(var(--viewport-height) - var(--keyboard-inset, 0px));
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   overflow: hidden;
   background: var(--bg-muted);
@@ -403,8 +407,7 @@ button:focus:not(:focus-visible) {
 #app-bar-overflow-panel,
 #peer-overflow-panel {
   max-width: calc(100vw - 64px);
-  max-height: calc(100vh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px);
-  max-height: calc(100dvh - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px - env(safe-area-inset-bottom, 0px));
+  max-height: calc(var(--viewport-height) - var(--app-bar-overflow-top, var(--app-bar-height)) - 8px - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overscroll-behavior: contain;
 }
