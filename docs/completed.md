@@ -11,6 +11,7 @@ Last updated 2026-12-30
 - **One request instead of two:** a new profile, picture or "hide my credit" goes out with the record. `/public-profile-foundation` is only for apps before 1.0.519.
 - **Fixed on the way:** a record with parts of its own (languages, profile) that was new to a server without a disk store never got into the shared graph; `GunService.putFast` now writes the parts one by one.
 - **Tests:** `own-word.test.ts` (with a real Gun graph), `own-word-routes.test.ts` (app, phone's service and hub), `web-user-service.test.ts`, phone path 42 and 49. Tests speak for a user through `tests/e2e/helpers/own-word.ts`.
+- **Checked 2026-12-30:** `test:all` with no failure and no retry (17 minutes, the first full run since the merge in 1.0.518). The 1.0.515 app in a browser against the new server: new name, picture, privacy of the profile, block and unblock. Not yet on real phones.
 - Rule: spec §19.13.2.
 
 <a id="shared-ui-controls-2026-12-30"></a>
