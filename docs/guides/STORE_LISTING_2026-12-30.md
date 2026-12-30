@@ -4,8 +4,8 @@
 first. The pictures are in `assets/screenshots/play-store-2026-12-30/`. It replaces the texts in
 [LAUNCH_DRAFTS_2026-12.md](LAUNCH_DRAFTS_2026-12.md) and [PLAY_PRODUCTION_LISTING.md](PLAY_PRODUCTION_LISTING.md).
 
-**The owner's direction (2026-12-30):** the text is about building your digital you. IinPublic is not another social network
-app. The data is local, and connections are local first.
+**The owner's direction (2026-12-30):** the text is about building your digital you. The data is local, and connections are local
+first. "Social network" is not wrong, it is the same thing seen from another side; the text only puts the weight elsewhere.
 
 **What Play Console shows** (30 November to 27 December 2026): 29 visitors, 13 of them tapped Install (45 %). The page
 convinces those who see it, and hardly anybody finds it. So the search words count most: *chatbot, personal, private, local,
@@ -138,23 +138,23 @@ violet and yellow. The first two carry the message, as most people see no more. 
 | 5 | Nearby on the map | Local first / The people closest to you, on the map | 本地优先 / 在地图上看看离你最近的人 |
 | 6 | A chat after a match | When answers fit, talk for real / One to one, phone to phone | 答案契合，真正聊起来 / 一对一，手机对手机 |
 
-## Category and tags (Play Console → Store settings; the owner decides)
+## Category and tags (Play Console → Store settings)
 
-Today: **Social**, and no tags. Google's own examples for the categories that come into question
+Chosen by the owner on 2026-12-30: category **Communication** instead of Social (saved, waits in "Publishing overview", not sent for review);
+tags **Communication, Social, Personal assistant, Meet new people** (saved; there is no tag "Social network"). Google's own examples for the categories that come into question
 ([Play Console Help](https://support.google.com/googleplay/android-developer/answer/9859673)):
 
 | Category | Google's examples | For IinPublic |
 |---|---|---|
-| Communication | messaging, chat, address books | fits what the app does, and the new text: recommended |
-| Social | social networking, check-in | what the new text says we are not |
+| Communication | messaging, chat, address books | fits what the app does, and the new text: chosen |
+| Social | social networking, check-in | true as well, but not where the weight lies; kept as a tag |
 | Productivity | notepad, to-do list, calendar, backup | people expect something that works alone |
 | Lifestyle | style guides, party planning, how-to guides | "know yourself" fits a little |
 | Tools | tools for Android devices | holds the tag "Personal assistant", otherwise no |
 | Dating | matchmaking, meeting new people | against the owner's direction |
 
-Up to five tags, only those that are obvious to a newcomer: *Communication, Text messaging, Personal assistant, Meet new people* fit.
+Up to five tags are possible, only those that are obvious to a newcomer.
 
 ## What else holds people back
 
 - The page says **"Data can't be deleted"** (Data safety), although the app has an erase function.
-- The category is **Social**, next to dating and chat-room apps (see above).

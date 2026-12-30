@@ -200,8 +200,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 ### Store page: "Build your digital you" (owner, 2026-12-30)
 
 - [ ] **STORE-1 — New texts and captioned screenshots for Google Play.** 29 visitors in 28 days, 45 % tapped Install: hardly anybody finds the page.
-  [Texts and captions](guides/STORE_LISTING_2026-12-30.md) and six new pictures per language are saved as a draft in Play Console. Left: the owner looks
-  at them and sends them for review, chooses the category and up to five tags (none are set today), and decides on the Data safety answer "Data can't be deleted".
+  [Texts and captions](guides/STORE_LISTING_2026-12-30.md) and six new pictures per language are saved as a draft in Play Console. Category
+  Communication and four tags are saved too. Left: the owner looks at the page, then the listing and the category go to review together; and the Data safety answer "Data can't be deleted".
 
 ### Google Play's three recommended actions (owner, 2026-12-29)
 
