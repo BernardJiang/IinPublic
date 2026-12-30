@@ -28,8 +28,9 @@ export interface TechSupportRuntimePorts {
   locale(user: User): GreetingLocale;
   persistConversation(input: { conversationId: string; ordinaryUserId: string; createdAt: string }): void;
   addConversation(record: ConversationRecord): void;
-  upsertGreeting(conversationId: string, message: GreetingMessage, ordinaryUserId: string): Promise<unknown>;
-  conversationPreview(conversationId: string): string | undefined;
+  upsertGreeting(conversationId: string, message: GreetingMessage): Promise<unknown>;
+  /** What the list of chats knows of this one; `lastMessage` is empty until something was written in it. */
+  conversation(conversationId: string): { createdAt?: string; lastMessage?: string | null } | undefined;
   updatePreview(conversationId: string, text: string, timestamp: string): void;
   notificationsMuted(): boolean;
   notify(message: string): void;
@@ -39,7 +40,6 @@ export interface TechSupportRuntimePorts {
 /** Owns deterministic TechSupport contact materialization and verified welcome messages. */
 export class TechSupportRuntime {
   private bootstrapChecked = false;
-  private greetingTimestamp: string | null = null;
   private greetingRendered: string | null = null;
 
   constructor(private readonly ports: TechSupportRuntimePorts) {}
@@ -72,14 +72,17 @@ export class TechSupportRuntime {
     const user = this.ports.currentUser();
     if (!user || this.bootstrapChecked || isTechSupportUser(user)) return;
     this.bootstrapChecked = true;
-    this.greetingTimestamp = (this.ports.now?.() ?? new Date()).toISOString();
     await this.renderGreeting({ notify: true });
   }
 
   async renderGreeting(options: { notify: boolean }): Promise<void> {
     const user = this.ports.currentUser();
-    if (!user || isTechSupportUser(user) || !this.greetingTimestamp) return;
+    if (!user || isTechSupportUser(user) || !this.bootstrapChecked) return;
     const conversationId = this.ensureConversation();
+    // It opens the chat: timed anew at every start, it stood under the last answer and hid it in the list.
+    const chat = this.ports.conversation(conversationId);
+    const timestamp = chat?.createdAt ?? (this.ports.now?.() ?? new Date()).toISOString();
+    const first = !chat?.lastMessage;
     const bundle = techsupportGreetingBundle.greetings as SignedGreeting[];
     const locale = this.ports.locale(user);
     const entry = bundle.find((g) => g.locale === locale) ?? bundle.find((g) => g.locale === 'en');
@@ -90,18 +93,17 @@ export class TechSupportRuntime {
       id: `support_welcome_${user.id}`,
       senderId: TECHSUPPORT_ROOT_USER_ID,
       text: rendered,
-      timestamp: this.greetingTimestamp,
+      timestamp,
       channel: 'public',
       transport: 'star-gun',
       greetingLocale: verified.locale,
       greetingSignature: verified.signature,
       greetingAuthorPub: verified.authorPub,
-    }, user.id);
-    const preview = this.ports.conversationPreview(conversationId);
-    if (options.notify || !preview || preview === this.greetingRendered) {
-      this.ports.updatePreview(conversationId, rendered, this.greetingTimestamp);
+    });
+    if (first || this.ports.conversation(conversationId)?.lastMessage === this.greetingRendered) {
+      this.ports.updatePreview(conversationId, rendered, timestamp);
     }
     this.greetingRendered = rendered;
-    if (options.notify && !this.ports.notificationsMuted()) this.ports.notify(rendered);
+    if (options.notify && first && !this.ports.notificationsMuted()) this.ports.notify(rendered);
   }
 }

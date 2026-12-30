@@ -536,62 +536,11 @@ describe('system routes', () => {
       });
     expect(postMsg.status).toBe(200);
 
+    // Only apps before 1.0.510 still ask. The hub keeps nothing of this chat and hands nothing out (UI-45).
+    expect(postMsg.body).toEqual({ stored: false });
     const list = await request(app).get(`/api/support/messages/${convId}`);
     expect(list.status).toBe(200);
-    expect(list.body.messages).toEqual(
-      expect.arrayContaining([expect.objectContaining({ id: 'support_1', text: 'Welcome' })]),
-    );
-  });
-
-  it('forwards a posted TechSupport message to the explicit hub relay and merges remote messages on read', async () => {
-    // Regression coverage for the embedded-node gap found 2026-09-16: an embedded node's own
-    // techsupport-durable-store is isolated per-instance by design, so without this relay an
-    // embedded-node user's (Android/iOS/Electron) support messages never reached the real hub's
-    // store a human operator elsewhere actually reads from.
-    const hubRelayClient: EmbeddedHubRelayClientLike = {
-      listMembers: jest.fn().mockResolvedValue([]),
-      addMember: jest.fn().mockResolvedValue(undefined),
-      touchMember: jest.fn().mockResolvedValue(undefined),
-      removeMember: jest.fn().mockResolvedValue(undefined),
-      listSignalingFrames: jest.fn().mockResolvedValue([]),
-      postSignalingFrame: jest.fn().mockResolvedValue(undefined),
-      getPublicUser: jest.fn().mockResolvedValue(null),
-      upsertPublicUser: jest.fn().mockResolvedValue(undefined),
-      getTurnCredentials: jest.fn().mockResolvedValue({ username: '', credential: '', ttl: 0, urls: [] }),
-      listSupportMessages: jest.fn().mockResolvedValue([
-        { id: 'support_remote', conversationId: 'conv_support_root_bob', senderId: 'bob', text: 'From another device', timestamp: '2026-09-16T00:00:01.000Z', channel: 'public' },
-      ]),
-      postSupportMessage: jest.fn().mockResolvedValue(undefined),
-      postDelegateRequest: jest.fn().mockResolvedValue(undefined),
-      listDelegateGrants: jest.fn().mockResolvedValue([]),
-      getFaqBundle: jest.fn().mockResolvedValue(null),
-      postFaqBundle: jest.fn().mockResolvedValue(undefined),
-    postMailboxEnvelope: jest.fn().mockResolvedValue(undefined),
-    listMailboxEnvelopes: jest.fn().mockResolvedValue([]),
-    getGraphBlob: jest.fn().mockResolvedValue(null),
-    putGraphBlob: jest.fn().mockResolvedValue(undefined),
-    };
-    const { app } = buildApp('test', hubRelayClient);
-    const convId = 'conv_support_root_bob';
-
-    const posted = await request(app)
-      .post(`/api/support/messages/${convId}`)
-      .send({ id: 'support_local', senderId: 'bob', text: 'From this device', channel: 'public' });
-    expect(posted.status).toBe(200);
-    expect(hubRelayClient.postSupportMessage).toHaveBeenCalledWith(
-      convId,
-      expect.objectContaining({ id: 'support_local', senderId: 'bob', text: 'From this device' }),
-    );
-
-    const list = await request(app).get(`/api/support/messages/${convId}`);
-    expect(list.status).toBe(200);
-    expect(hubRelayClient.listSupportMessages).toHaveBeenCalledWith(convId);
-    expect(list.body.messages).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'support_local', text: 'From this device' }),
-        expect.objectContaining({ id: 'support_remote', text: 'From another device' }),
-      ]),
-    );
+    expect(list.body.messages).toEqual([]);
   });
 
   it('stores only a verified root-signed delegate grant submitted by the local operator tool (OPEN-27)', async () => {
@@ -1256,24 +1205,12 @@ describeWithRealTechSupportPair('per-entry FAQ routes (docs/TODO.md OPEN-31)', (
       postFaqEntry: jest.fn().mockResolvedValue(undefined),
       listFaqEntries: jest.fn().mockResolvedValue([]),
       listDelegateGrants: jest.fn().mockResolvedValue([]),
-      getFaqBundle: jest.fn().mockResolvedValue(null),
-      postFaqBundle: jest.fn(),
     } as unknown as EmbeddedHubRelayClientLike;
     const { app } = buildApp('test', hubRelayClient, { techSupportStore: fakeStore() });
     const got = await request(app).get(`/api/support/faq-entries/${signed.questionKey}`);
     expect(got.body.entry).toEqual(signed);
     expect((await request(app).post('/api/support/faq-entries').send(signed)).status).toBe(200);
     expect(hubRelayClient.postFaqEntry).toHaveBeenCalledWith(signed);
-  });
-
-  it('legacy faq-bundle routes now persist to the durable store, and still read a bundle from the old main graph', async () => {
-    const techSupportStore = fakeStore();
-    const gunService = { getPath: jest.fn().mockResolvedValue({ legacy: true, signature: 's', authorPub: 'p' }), putPath: jest.fn() };
-    const { app } = buildApp('test', undefined, { techSupportStore, gunService });
-    expect((await request(app).get('/api/support/faq-bundle')).body.bundle).toEqual({ legacy: true, signature: 's', authorPub: 'p' });
-    await request(app).post('/api/support/faq-bundle').send({ signature: 's2', authorPub: 'p2' });
-    expect(techSupportStore.putPath).toHaveBeenCalledWith(['techsupport-faq', 'bundle'], { signature: 's2', authorPub: 'p2' });
-    expect(gunService.putPath).not.toHaveBeenCalled();
   });
 });
 

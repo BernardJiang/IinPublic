@@ -117,7 +117,8 @@ export async function resetAndroidAppData(serial: string, options: { grantLocati
   const result = await execFileAsync(
     'adb',
     ['-s', serial, 'shell', 'pm', 'clear', ANDROID_PACKAGE],
-    { timeout: 15_000 },
+    // It waits while Android recompiles another app in the background: 52 s on PH-1 (2026-12-27).
+    { timeout: 120_000 },
   );
   if (String(result.stdout).trim() !== 'Success') {
     throw new Error(
@@ -441,7 +442,7 @@ export async function launchAndroidUserViaAdb(options: LaunchAndroidUserOptions 
     );
   }
   await wakeAndroidScreen(serial);
-  await closeLeftoverPermissionDialog(serial);
+  await closeLeftoverSystemScreen(serial);
   await execFileAsync('adb', [
     '-s', serial, 'shell', 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY,
     '--es', 'hub_gun_url', options.hubGunUrl,
@@ -700,17 +701,43 @@ export async function wakeAndroidScreen(serial: string): Promise<void> {
 /** Android's own permission question (its package differs by version and maker). */
 export const PERMISSION_DIALOG = /GrantPermissionsActivity|permissioncontroller|packageinstaller/i;
 
+/** Android's own settings pages; the app opens its page there inside its own task. */
+const SYSTEM_SETTINGS = /com\.android\.settings|InstalledAppDetails|AppInfo|AppDetails/i;
+
 /**
- * A permission question a failed test left open stays in the app's task, even after the app's data is
- * cleared; starting the app then only brings the question to the front, and the app never starts
- * (FRD, 2026-12-24: one failed spec failed the next one too).
+ * A permission question or a settings page a failed test left open stays in the app's task, even
+ * after the app's data is cleared; `am start -n` then only brings that screen to the front, and the
+ * app never starts (FRD, 2026-12-24, and C10, 2026-12-29: one failed spec failed the next one too).
  */
-async function closeLeftoverPermissionDialog(serial: string): Promise<void> {
+async function closeLeftoverSystemScreen(serial: string): Promise<void> {
   for (let i = 0; i < 4; i += 1) {
-    if (!PERMISSION_DIALOG.test(await androidFocusedWindow(serial).catch(() => ''))) return;
+    const focus = await androidFocusedWindow(serial).catch(() => '');
+    if (!PERMISSION_DIALOG.test(focus) && !SYSTEM_SETTINGS.test(focus)) return;
     await settleWithin(execFileAsync('adb', ['-s', serial, 'shell', 'input', 'keyevent', 'KEYCODE_BACK'], { timeout: 5_000 }), 6_000);
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
+}
+
+/** The process a "not responding" window is about, or '' when `focus` is any other window. */
+const notRespondingProcess = (focus: string): string => focus.match(/Application Not Responding: ([\w.:]+)/)?.[1] ?? '';
+
+/**
+ * Closes Android's "… isn't responding" window about ANOTHER app; it covers whatever our app shows
+ * (C10, 2026-12-29: the tablet's home screen hung in its own drawing code after the screen went off
+ * and on, while our app was not running). A window about our own app is a finding and stays: the
+ * test must fail on it. `own` exists so that this can be tried out on a frozen copy of our own app.
+ */
+export async function closeOtherAppNotResponding(serial: string, focus: string, own: string = ANDROID_PACKAGE): Promise<boolean> {
+  const process = notRespondingProcess(focus);
+  if (!process || process.split(':')[0] === own) return false;
+  const { stdout: xml } = await execFileAsync('adb', ['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], { timeout: 15_000 });
+  const bounds = xml.match(/resource-id="android:id\/aerr_close"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+  console.log(`[android] ${serial}: closing the "not responding" window of another app (${process})${bounds ? '' : ' failed: no button found'}`);
+  if (!bounds) return false;
+  const [x1, y1, x2, y2] = bounds as [number, number, number, number];
+  await execFileAsync('adb', ['-s', serial, 'shell', 'input', 'tap', String(Math.round((x1 + x2) / 2)), String(Math.round((y1 + y2) / 2))], { timeout: 5_000 });
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  return true;
 }
 
 /**
@@ -739,6 +766,12 @@ async function androidTask(serial: string): Promise<{ task: string; stack: strin
   return undefined;
 }
 
+/** What Android says the app's window is doing: RESUMED, PAUSED, STOPPED …; empty when it has none. */
+async function androidWindowState(serial: string): Promise<string> {
+  const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', `dumpsys activity activities | grep -A25 'ActivityRecord{[^}]*${ANDROID_PACKAGE}/'`], { timeout: 15_000 }).catch(() => ({ stdout: '' }));
+  return /\bstate=([A-Z_]+)/.exec(stdout)?.[1] ?? '';
+}
+
 /** Android 7 keeps all apps in one stack: the ✕ on the app's card in recents, as a person taps it. */
 async function dismissRecentsCard(serial: string): Promise<void> {
   const shell = (...args: string[]) => execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 15_000 });
@@ -758,7 +791,9 @@ async function dismissRecentsCard(serial: string): Promise<void> {
  * Close the app's window as a person does, by swiping it away from recents; the node must go on in the
  * same process, whose pid is returned. Not with BACK: since 1.0.454 it leaves the open page first, and
  * on a first page only puts the app in the back. `am stack remove` is the call the recents screen makes;
- * it takes the task's id since Android 12, before that the id of its stack.
+ * it takes the task's id since Android 12, before that the id of its stack. Only once Android has stopped
+ * the window: in the 0.5 s it takes to change to the home screen Android puts the removal off, and once
+ * forgot it although the window was gone (C10, 2026-12-27); nobody swipes a card away that fast.
  */
 export async function closeAndroidWindow(serial: string): Promise<string> {
   const run = async (...args: string[]): Promise<string> =>
@@ -770,7 +805,10 @@ export async function closeAndroidWindow(serial: string): Promise<string> {
   const open = await androidTask(serial);
   expect(open, `${serial}: the app has no task to swipe away`).toBeTruthy();
   if (sdk < 26) await dismissRecentsCard(serial);
-  else await run('am', 'stack', 'remove', sdk > 30 ? open!.task : open!.stack);
+  else {
+    await expect.poll(() => androidWindowState(serial), { timeout: 15_000, message: `${serial}: the home screen never took over` }).toBe('STOPPED');
+    await run('am', 'stack', 'remove', sdk > 30 ? open!.task : open!.stack);
+  }
   await expect.poll(() => androidTask(serial), { timeout: 15_000, message: `${serial}: the app is still in recents` }).toBeUndefined();
   await expect.poll(async () => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE), { timeout: 15_000, message: `${serial}: the app is still on screen` }).toBe(false);
   expect(await run('pidof', ANDROID_PACKAGE), `${serial}: the node must go on running`).toBe(pid);
@@ -783,9 +821,16 @@ export async function closeAndroidWindow(serial: string): Promise<string> {
  * `windows` instead), never the whole `dumpsys window`: after any app froze, that dump starts with
  * a "LAST ANR" section holding the focus from the moment of the freeze (C10, 2026-11-08: a launcher
  * ANR made a showing permission dialog read as the launcher). Some phones (Huawei P30) list a
- * virtual display first whose focus is always null, so the first non-null line wins.
+ * virtual display first whose focus is always null, so the first non-null line wins. Another app's
+ * "not responding" window is closed first (`closeOtherAppNotResponding`).
  */
 export async function androidFocusedWindow(serial: string): Promise<string> {
+  const focus = await readFocusedWindow(serial);
+  if (!notRespondingProcess(focus)) return focus;
+  return await closeOtherAppNotResponding(serial, focus).catch(() => false) ? readFocusedWindow(serial) : focus;
+}
+
+async function readFocusedWindow(serial: string): Promise<string> {
   for (const section of ['displays', 'windows']) {
     const { stdout } = await execFileAsync('adb', ['-s', serial, 'shell', 'dumpsys', 'window', section], { timeout: 15_000 });
     const lines = stdout.split('\n').filter((l) => /mCurrentFocus=/.test(l));

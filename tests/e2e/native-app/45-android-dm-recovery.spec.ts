@@ -12,36 +12,25 @@
  *   4. Receiver's network gone during delivery: A's Wi-Fi is off (adb over USB stays up) while B
  *      writes; Wi-Fi back on; A has the message once. Skipped where the phone denies `svc wifi`.
  *
- * Both phones first match and chat through the shared talk-match-chat journey. Clears both
- * phones' app data.
+ * Both phones first match into a chat, or keep the one the spec before them left (helpers/phone-pair.ts).
+ * Clears both phones' app data.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/45-android-dm-recovery.spec.ts
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { execFile } from 'child_process';
-import * as os from 'os';
 import { promisify } from 'util';
-import { bootstrapNativeWindow } from './helpers/native-app';
-import { closeAndroidUser, isAndroidDeviceReady, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
-import { reopenConversationFromContacts, talkMatchChatJourney } from '../journeys/talk-match-chat-journey';
+import { expect, needPhones, phoneSerials, test, type PhoneGroup } from './helpers/phone-pair';
+import { reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
 import type { TestActor } from '../helpers/test-actor';
-import { waitForAppReady } from '../helpers/timing';
 
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
-const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
-const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
+const SERIALS = phoneSerials();
 /** How long a stopped phone stays off: well past the sender's 5 s DM ack wait, so the mailbox has it. */
 const OFF_FOR_MS = 20_000;
 
-function lanIp(): string {
-  if (process.env.NATIVE_APP_ANDROID_HOST) return process.env.NATIVE_APP_ANDROID_HOST;
-  for (const addrs of Object.values(os.networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  }
-  throw new Error('Set NATIVE_APP_ANDROID_HOST');
-}
 
 const userId = (page: Page): Promise<string> =>
   page.evaluate(() => String((window as any).__iinpublic_app?.getApp?.()?.currentUser?.id || ''));
@@ -89,45 +78,32 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
   test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
-  const hubGunUrl = () => `http://${lanIp()}:${HUB_GUN_PORT}/gun`;
-  const users: Array<AndroidUser | undefined> = [];
   const actors: TestActor[] = [];
   let aliceId = '';
   let bobId = '';
 
-  async function relaunch(index: 0 | 1): Promise<Page> {
-    const serial = SERIALS[index]!;
-    const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl(), deviceSerial: serial });
-    users[index] = user;
-    await waitForAppReady(user.window, 150_000);
-    actors[index] = { ...actors[index]!, page: user.window };
-    return user.window;
+  async function relaunch(phones: PhoneGroup, index: 0 | 1): Promise<Page> {
+    const { window } = await phones.reopen(SERIALS[index]!);
+    actors[index] = { ...actors[index]!, page: window };
+    return window;
   }
 
-  test.beforeAll(async () => {
+  test.beforeAll(async ({ phones }) => {
     test.setTimeout(600_000);
-    for (const serial of SERIALS.slice(0, 2)) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    await Promise.all(SERIALS.slice(0, 2).map((serial) => resetAndroidAppData(serial)));
-    for (const [index, name] of (['Alice', 'Bob'] as const).entries()) {
-      const serial = SERIALS[index]!;
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: hubGunUrl(), deviceSerial: serial });
-      users[index] = user;
-      await bootstrapNativeWindow(user.window, `dm-recovery-${name.toLowerCase()}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      actors[index] = { id: `${name} (${serial})`, runtime: 'android-webview', page: user.window };
-    }
-    await talkMatchChatJourney(actors[0]!, actors[1]!);
+    const pair = SERIALS.slice(0, 2) as [string, string];
+    await needPhones(pair);
+    actors.push(...await phones.openChat(pair));
     [aliceId, bobId] = [await userId(actors[0]!.page), await userId(actors[1]!.page)];
   });
 
+  test.afterEach(async ({ phones }, testInfo) => { await phones.attachFailure(testInfo); });
   test.afterAll(async () => {
     for (const serial of SERIALS.slice(0, 2)) await setWifi(serial, true).catch(() => undefined);
-    for (const user of users) await closeAndroidUser(user);
   });
 
-  test('J-CHAT-02: a message to a force-stopped phone is there once it starts again', async () => {
+  test('J-CHAT-02: a message to a force-stopped phone is there once it starts again', async ({ phones }) => {
     test.setTimeout(600_000);
-    await closeAndroidUser(users[0]);
-    users[0] = undefined;
+    await phones.stop(SERIALS[0]!);
 
     const text = `while your phone was stopped ${Date.now()}`;
     await reopenConversationFromContacts(actors[1]!.page, aliceId);
@@ -136,30 +112,29 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
     await actors[1]!.page.waitForTimeout(OFF_FOR_MS);
 
     const startedAt = Date.now();
-    const alice = await relaunch(0);
+    const alice = await relaunch(phones, 0);
     expect(await userId(alice), 'Alice came back as someone else').toBe(aliceId);
     await expectEachOnce(alice, bobId, [text], 180_000, actors[0]!.id);
     test.info().annotations.push({ type: 'timing', description: `arrived ${Math.round((Date.now() - startedAt) / 1000)} s after Alice's app started again` });
 
     // The sender keeps it across its own restart.
-    await closeAndroidUser(users[1]);
-    const bob = await relaunch(1);
+    await phones.stop(SERIALS[1]!);
+    const bob = await relaunch(phones, 1);
     expect(await userId(bob)).toBe(bobId);
     await expectEachOnce(bob, aliceId, [text], 60_000, actors[1]!.id);
   });
 
-  test('a sender killed during a burst delivers every message once after it starts again', async () => {
+  test('a sender killed during a burst delivers every message once after it starts again', async ({ phones }) => {
     test.setTimeout(600_000);
     const run = Date.now();
     const burst = Array.from({ length: 5 }, (_, i) => `burst ${i + 1} of 5 (${run})`);
     await reopenConversationFromContacts(actors[1]!.page, aliceId);
     for (const text of burst) await sendInOpenConversation(actors[1]!.page, text);
     // Killed right away: some of them are still waiting for an ack or the mailbox.
-    await closeAndroidUser(users[1]);
-    users[1] = undefined;
+    await phones.stop(SERIALS[1]!);
     await actors[0]!.page.waitForTimeout(3_000);
 
-    const bob = await relaunch(1);
+    const bob = await relaunch(phones, 1);
     expect(await userId(bob)).toBe(bobId);
     // What B kept: stopped at once, the last message or two may not have been stored yet (a save
     // takes ~1.5 s); those never showed as delivered. Every message B kept must reach A once, sent
@@ -175,7 +150,7 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
     await expectEachOnce(bob, aliceId, kept, 60_000, actors[1]!.id);
   });
 
-  test('a sender killed while sending ten Talks delivers every Talk it kept, each once', async () => {
+  test('a sender killed while sending ten Talks delivers every Talk it kept, each once', async ({ phones }) => {
     test.setTimeout(600_000);
     const run = Date.now();
     const titles = Array.from({ length: 10 }, (_, i) => `Talk burst ${i + 1}/10 ${run}`);
@@ -198,15 +173,14 @@ test.describe.serial('Two real phones: DMs survive a stopped app, a killed sende
     // A Talk shows at once and is saved behind it. Killed at once, PH-1 kept none of ten on 1.0.392;
     // since the node's write journal (D10, 2026-12-23) a second is enough.
     await actors[1]!.page.waitForTimeout(1_000);
-    await closeAndroidUser(users[1]);
-    users[1] = undefined;
+    await phones.stop(SERIALS[1]!);
     const received = (): Promise<string[]> => actors[0]!.page.evaluate(async (stamp) => {
       const rows = (await (window as any).__iinpublic_app?.getApp?.()?.getLocalIncomingClustersForE2e?.()) ?? [];
       return rows.map((row: any) => String(row?.title ?? '')).filter((title: string) => title.includes(stamp));
     }, String(run));
     await actors[0]!.page.waitForTimeout(3_000);
     const early = await received();
-    const bob = await relaunch(1);
+    const bob = await relaunch(phones, 1);
     expect(await userId(bob)).toBe(bobId);
     let kept: string[] = [];
     await expect.poll(async () => (kept = await mine(bob)).length, { timeout: 30_000, message: 'the sender kept no Talk' }).toBeGreaterThan(0);

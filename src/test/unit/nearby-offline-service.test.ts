@@ -1,6 +1,7 @@
 import { deriveOfflineGroupCredentials, encodeBlePresence, encodeNearbyTxt, rotatingNearbyId } from '../../shared/nearby-offline';
 import { activeRoomScope, BASELINE_ROOM_PROTOCOL_CHECKPOINT } from '../../shared/active-exchange-room';
 import { NearbyOfflineService, type NearbyOfflineBridge } from '../../node-app/nearby-offline-service';
+import type { NearbySightings } from '../../node-app/nearby-close-people';
 import type { NearbyReadinessGap } from '../../shared/nearby-local-search';
 import type { WifiDirectNative, WifiDirectNativeState } from '../../shared/wifi-direct-link';
 import type { WifiDirectGroupCredentials } from '../../shared/wifi-direct-link';
@@ -76,6 +77,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
   const iceServers: Array<RTCIceServer | null> = [];
   const relayStarts: string[] = [];
   const gaps: NearbyReadinessGap[] = [];
+  const sightings: NearbySightings[] = [];
   let now = 1_000_000;
   let hubReachable = options.hubReachable ?? false;
   let hubChecks = 0;
@@ -94,6 +96,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
     wifiDirectAllowed: options.wifiDirectAllowed ?? true,
     ...(options.roomPeers !== undefined ? { getRoomPeers: () => roomPeers ?? null } : {}),
     onReadinessGap: (gap) => gaps.push(gap),
+    onSightings: (heard) => sightings.push(heard),
     events,
     now: () => now,
     tickMs: options.tickMs ?? 60_000_000,
@@ -101,7 +104,7 @@ function setup(options: { hubReachable?: boolean; readiness?: Readiness; wifiDir
   });
   liveServices.add(service);
   return {
-    service, events, native, calls, advertised, gunPeers, iceServers, relayStarts, gaps,
+    service, events, native, calls, advertised, gunPeers, iceServers, relayStarts, gaps, sightings,
     hubChecks: () => hubChecks,
     setHub: (value: boolean) => { hubReachable = value; },
     setRoomPeers: (value: { count: number; pubs: string[] } | null) => { roomPeers = value; },
@@ -176,6 +179,28 @@ describe('NearbyOfflineService', () => {
     t.emitLan('dddddddddddd', 'http://8.8.8.8:8088/gun');
     t.emitLan('eeeeeeeeeeee', 'http://192.168.10.72:8088/gun', 'ffffffff');
     expect(t.gunPeers).toEqual(['http://192.168.10.71:8088/gun']);
+    t.service.dispose();
+  });
+
+  it('says who is close by: phones on this Wi-Fi to call, and people heard over Bluetooth by name (NEAR-1)', async () => {
+    const t = setup({ hubReachable: true, roomPeers: { count: 1, pubs: ['bob-pub'] } });
+    await t.service.start();
+    const bobId = await rotatingNearbyId('bob-pub', 1_000_000, TEST_ROOM_SCOPE.roomToken);
+    t.emitLan('cccccccccccc', 'http://192.168.10.71:8088/gun');
+    expect(t.sightings.at(-1)).toEqual({ pubs: [], phones: [{ url: 'http://192.168.10.71:8088/gun' }] });
+    t.emitBle(scopedBle({ id: bobId, canHost: true, joinByCredential: true, hostScore: 1, hosting: false, online: true }));
+    await t.tick();
+    expect(t.sightings.at(-1)).toEqual({ pubs: ['bob-pub'], phones: [{ url: 'http://192.168.10.71:8088/gun' }] });
+    // Known by name on this Wi-Fi: the call carries it, so nobody asks for a card they have.
+    t.emitLan(bobId, 'http://192.168.10.72:8088/gun');
+    expect(t.sightings.at(-1)!.phones).toContainEqual({ url: 'http://192.168.10.72:8088/gun', pub: 'bob-pub' });
+    // The Wi-Fi switch off: phones on the Wi-Fi no longer count; Bluetooth still does.
+    t.service.updateSettings({ wifiDirect: true, bluetooth: true, lan: false });
+    for (let i = 0; i < 100 && t.sightings.at(-1)!.phones.length; i += 1) { await new Promise((resolve) => setTimeout(resolve, 5)); await t.tick(); }
+    expect(t.sightings.at(-1)).toEqual({ pubs: ['bob-pub'], phones: [] });
+    t.advance(2 * 60_000);
+    await t.tick();
+    expect(t.sightings.at(-1)!.pubs).toEqual([]);
     t.service.dispose();
   });
 

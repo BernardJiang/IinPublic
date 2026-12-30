@@ -1,11 +1,4 @@
 import { answerTalksToDelete } from './talk-deletion';
-import {
-  LOCAL_EXACT_CHATBOT_USER_ID,
-  makeAnswerId,
-  makeQuestionId,
-  readHistory,
-  type ExactChatbotMemoryState,
-} from '../../shared/exact-chatbot-memory';
 import type { FlatAnswerHistoryRecord } from './answer-history-storage';
 import type { UiTranslationKey } from './ui-translations';
 import { renderRowsKeyed } from './render-rows-keyed';
@@ -18,7 +11,7 @@ import { syncFilterSummary } from './filter-summary';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { refreshGraphAnswerHistory } from './graph-answer-history';
-import { answerModeOf, refreshRememberedAnswers, type AnswerMode } from './remembered-answers';
+import { answerModeOf, refreshRememberedAnswers, refreshRememberedAnswersAfterChange, type AnswerMode } from './remembered-answers';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
 const ANSWERS_FIRST_CHUNK_SIZE = 25;
@@ -31,7 +24,6 @@ type AnswersViewDeps = {
   getCurrentIdentity?: () => { stageName: string; headshot?: string } | null | undefined;
   getMyTalks: () => Record<string, any>;
   getFlatAnswerHistory?: () => Record<string, FlatAnswerHistoryRecord>;
-  getExactChatbotMemory?: () => ExactChatbotMemoryState;
   escapeHtml: (text: string) => string;
   /** questionId scrolls/highlights that specific question when the talk opens as a
    *  multi-question review, instead of only landing on the talk as a whole. */
@@ -64,7 +56,6 @@ type AnswersViewDeps = {
   onRowsRendered?: () => void;
 };
 
-type AnswerEntry = { questionId: string; answerId: string; answerText?: string; mode?: string };
 
 /** One instance of an answered question — one talk-completion event contributing to a
  *  merged group. Several variants (from different talks, possibly different talk types)
@@ -95,11 +86,8 @@ type AnswerVariant = {
   language: string;
   locationRadiusMiles?: number;
   answerCounter?: number;
-  chatbotGenerated: boolean;
   /** The receiver's chatbot answered this talk with no user action (FlatAnswerHistoryRecord.answeredBy). */
   answeredByChatbot?: boolean;
-  autoUseCount: number;
-  latestAutoUseAt?: number;
 };
 
 /** One row: a question and one answer of mine to it, with every Talk in which I gave it (owner,
@@ -114,18 +102,6 @@ type AnswerQuestionGroup = {
   /** Newest first. */
   variants: AnswerVariant[];
 };
-
-function getQuestionMemory(
-  exactMemory: ExactChatbotMemoryState | undefined,
-  prompt: string,
-  languageValue: unknown,
-) {
-  const userMemory = exactMemory?.users?.[LOCAL_EXACT_CHATBOT_USER_ID];
-  const language = String(languageValue || 'en').toLowerCase();
-  const scoped = userMemory?.[makeQuestionId(prompt, { language })];
-  // Records saved before language scoping are English-only for compatibility.
-  return scoped || (language === 'en' ? userMemory?.[makeQuestionId(prompt)] : undefined);
-}
 
 function formatContextPathFromTalk(talk: any, contextPath: any[]): string[] {
   const questions = Array.isArray(talk?.questions) ? talk.questions : [];
@@ -192,98 +168,6 @@ function deriveContextLabelFromFlatRecord(
   return '';
 }
 
-export function getAnswerDisplayText(
-  talk: any,
-  entry: { questionId: string; answerId: string; answerText?: string },
-): string {
-  const rawText = String(entry.answerText || '').trim();
-  if (rawText && rawText.toLowerCase() !== 'ignore') return rawText;
-  const questions = Array.isArray(talk?.questions) ? talk.questions : [];
-  const question = questions.find((item: any) => String(item?.id || '') === entry.questionId);
-  const answer = Array.isArray(question?.answers)
-    ? question.answers.find((item: any) => String(item?.id || '') === entry.answerId)
-    : null;
-  return String(answer?.text || '').trim() || 'Ignored';
-}
-
-function formatQuestionContext(talk: any, question: any): string[] {
-  const questions = Array.isArray(talk?.questions) ? talk.questions : [];
-  const contextPath = Array.isArray(question?.contextPath) ? question.contextPath : [];
-  return formatContextPathFromTalk({ questions }, contextPath);
-}
-
-/** Builds variants for the legacy myTalks-derived fallback path (used only when no flat
- *  answer-history records exist at all — see `buildQuestionGroups`). */
-export function buildAnswerItemModels(
-  talk: any,
-  completedAnswers: AnswerEntry[],
-  talkId: string,
-  talkTitle: string,
-  outcome: 'match' | 'mismatch',
-  answeredAt: number,
-  senderIds: string[],
-  locationRadiusMiles: number | undefined,
-  exactMemory?: ExactChatbotMemoryState,
-): AnswerVariant[] {
-  if (!Array.isArray(completedAnswers) || completedAnswers.length === 0) return [];
-  const questions = Array.isArray(talk?.questions) ? talk.questions : [];
-  const talkType = String(talk?.type || 'flow').toLowerCase();
-  const language = String(talk?.language || 'en').toLowerCase();
-  return completedAnswers.map((entry, index) => {
-    const question = questions.find((item: any) => String(item?.id || '') === entry.questionId) || {};
-    const answer = Array.isArray(question?.answers)
-      ? question.answers.find((item: any) => String(item?.id || '') === entry.answerId)
-      : null;
-    // docs/TODO.md §LL.2 follow-up: see the identical computation's doc comment in
-    // ui-manager.ts's saveFlatAnswerHistoryRecord (the primary write path this legacy fallback
-    // mirrors for talks answered before flat history existed).
-    const isTag = talkType === 'tag' || question?.tagKind === 'simple' || !!question?.pairTag;
-    const booleanTag = isTag && !question?.pairTag;
-    const choice = isTag
-      ? booleanTag
-        ? answer?.isMatch
-          ? 'Checked'
-          : 'Unchecked'
-        : String(answer?.text || '').trim() || 'Ignored'
-      : getAnswerDisplayText(talk, entry);
-    const answerId = makeAnswerId(choice);
-    const prompt = String(question?.text || talk?.title || `Question ${index + 1}`).trim();
-    const questionMemory = getQuestionMemory(exactMemory, prompt, language);
-    const matchingHistory = readHistory(questionMemory || null).filter((event) => event.answerId === answerId);
-    const autoUseCount = matchingHistory.reduce((total, event) => total + (event.autoUseCount || 0), 0);
-    const latestAutoUseAt = matchingHistory.reduce<number | undefined>((latest, event) => {
-      if (event.lastAutoUsedAt == null) return latest;
-      return latest == null ? event.lastAutoUsedAt : Math.max(latest, event.lastAutoUsedAt);
-    }, undefined);
-    const contextPath = formatQuestionContext(talk, question);
-    const contextLabel = contextPath.join(' · ');
-    const contextKey = talkType === 'tag' || talkType === 'survey' ? '' : contextLabel;
-    const questionContentId = String(question?.cidId || '').trim();
-    return {
-      questionId: entry.questionId,
-      ...(questionContentId ? { questionContentId } : {}),
-      contextKey,
-      contextLabel: talkType === 'tag' || talkType === 'survey' ? '' : contextLabel,
-      talkId,
-      talkTitle,
-      talkType,
-      ...(isTag ? { booleanTag } : {}),
-      choice,
-      answerId: entry.answerId,
-      ...(entry.mode ? { mode: entry.mode } : {}),
-      answeredAt,
-      outcome,
-      senderIds,
-      language,
-      ...(locationRadiusMiles != null ? { locationRadiusMiles } : {}),
-      ...(typeof answer?.counter === 'number' ? { answerCounter: answer.counter } : {}),
-      chatbotGenerated: entry.mode === 'auto' || entry.mode === 'permanent',
-      autoUseCount,
-      ...(latestAutoUseAt != null ? { latestAutoUseAt } : {}),
-    };
-  });
-}
-
 export function answerTalkMatchesQuery(model: { searchText: string }, rawQuery: string): boolean {
   const query = rawQuery.trim().toLowerCase();
   if (!query) return true;
@@ -296,7 +180,6 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
   // OPEN-106: the history already takes each Talk the device graph has from the graph, without
   // the Talks whose answers I deleted (answer-history-storage.ts `getFlatAnswerHistory`).
   const flatHistory = deps.getFlatAnswerHistory?.() || {};
-  const exactMemory = deps.getExactChatbotMemory?.();
   // Answered again, a Talk keeps its newest answer to each question (in each context).
   const latest = new Map<string, { prompt: string; variant: AnswerVariant }>();
   const pushVariant = (prompt: string, variant: AnswerVariant): void => {
@@ -305,76 +188,37 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
     if (!known || variant.answeredAt > known.variant.answeredAt) latest.set(key, { prompt, variant });
   };
 
-  const flatRecords = Object.entries(flatHistory)
-    .filter(([, record]) => record.supportMessage !== true && record.supportChannel !== true)
-    .map(([, record]) => record);
+  const flatRecords = Object.values(flatHistory)
+    .filter((record) => record.supportMessage !== true && record.supportChannel !== true);
 
-  if (flatRecords.length > 0) {
-    for (const record of flatRecords) {
-      const language = String(record.language || 'en').toLowerCase();
-      const parsedTime = record.answeredAt ? new Date(record.answeredAt).getTime() : NaN;
-      const answeredAt = Number.isFinite(parsedTime) ? parsedTime : 0;
-      (record.items || []).forEach((item, itemIndex) => {
-        const questionMemory = getQuestionMemory(exactMemory, item.prompt, language);
-        const matchingHistory = readHistory(questionMemory || null).filter(
-          (event) => event.answerId === makeAnswerId(item.choice),
-        );
-        const autoUseCount = matchingHistory.reduce((total, event) => total + (event.autoUseCount || 0), 0);
-        const latestAutoUseAt = matchingHistory.reduce<number | undefined>((latest, event) => {
-          if (event.lastAutoUsedAt == null) return latest;
-          return latest == null ? event.lastAutoUsedAt : Math.max(latest, event.lastAutoUsedAt);
-        }, undefined);
-        const contextLabel = deriveContextLabelFromFlatRecord(record, item, itemIndex, myTalks);
-        const contextKey = contextLabel || '';
-        pushVariant(item.prompt, {
-          questionId: item.questionId,
-          ...(item.questionContentId ? { questionContentId: item.questionContentId } : {}),
-          contextKey,
-          contextLabel,
-          talkId: record.talkId,
-          talkTitle: record.title,
-          talkType: String(record.type || 'flow').toLowerCase(),
-          ...(item.booleanTag !== undefined ? { booleanTag: item.booleanTag } : {}),
-          choice: item.choice,
-          answerId: item.answerId,
-          ...(item.mode ? { mode: item.mode } : {}),
-          answeredAt,
-          outcome: record.outcome === 'match' ? 'match' : 'mismatch',
-          // Answers saved before starter tags lost their sender still name the starter source.
-          senderIds: (record.senderIds || []).filter((id) => id !== STARTER_TAGS_SOURCE_ID),
-          language,
-          ...(record.locationRadiusMiles != null ? { locationRadiusMiles: record.locationRadiusMiles } : {}),
-          chatbotGenerated: item.mode === 'auto' || item.mode === 'permanent',
-          ...(record.answeredBy === 'chatbot' ? { answeredByChatbot: true } : {}),
-          autoUseCount,
-          ...(latestAutoUseAt != null ? { latestAutoUseAt } : {}),
-        });
+  for (const record of flatRecords) {
+    const language = String(record.language || 'en').toLowerCase();
+    const parsedTime = record.answeredAt ? new Date(record.answeredAt).getTime() : NaN;
+    const answeredAt = Number.isFinite(parsedTime) ? parsedTime : 0;
+    (record.items || []).forEach((item, itemIndex) => {
+      const contextLabel = deriveContextLabelFromFlatRecord(record, item, itemIndex, myTalks);
+      const contextKey = contextLabel || '';
+      pushVariant(item.prompt, {
+        questionId: item.questionId,
+        ...(item.questionContentId ? { questionContentId: item.questionContentId } : {}),
+        contextKey,
+        contextLabel,
+        talkId: record.talkId,
+        talkTitle: record.title,
+        talkType: String(record.type || 'flow').toLowerCase(),
+        ...(item.booleanTag !== undefined ? { booleanTag: item.booleanTag } : {}),
+        choice: item.choice,
+        answerId: item.answerId,
+        ...(item.mode ? { mode: item.mode } : {}),
+        answeredAt,
+        outcome: record.outcome === 'match' ? 'match' : 'mismatch',
+        // Answers saved before starter tags lost their sender still name the starter source.
+        senderIds: (record.senderIds || []).filter((id) => id !== STARTER_TAGS_SOURCE_ID),
+        language,
+        ...(record.locationRadiusMiles != null ? { locationRadiusMiles: record.locationRadiusMiles } : {}),
+        ...(record.answeredBy === 'chatbot' ? { answeredByChatbot: true } : {}),
       });
-    }
-  } else {
-    // Legacy fallback: no flat history at all yet — derive groups from myTalks entries.
-    Object.entries(myTalks)
-      .filter(([, talk]) => talk?.role === 'answered' || talk?.role === 'copied')
-      .forEach(([talkId, talk]) => {
-        const completedAnswers = Array.isArray(talk.completedAnswers) ? talk.completedAnswers : [];
-        // Legacy row timestamps describe the Talk, not necessarily when this answer was given.
-        const answeredAt = 0;
-        const variants = buildAnswerItemModels(
-          talk.fullTalk,
-          completedAnswers,
-          talkId,
-          talk.title,
-          talk.outcome === 'match' ? 'match' : 'mismatch',
-          answeredAt,
-          talk.senders || [],
-          talk.locationRadiusMiles,
-          exactMemory,
-        );
-        variants.forEach((variant, index) => {
-          const question = (talk.fullTalk?.questions || [])[index];
-          pushVariant(String(question?.text || talk.title), variant);
-        });
-      });
+    });
   }
 
   const groups = new Map<string, AnswerQuestionGroup>();
@@ -529,7 +373,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
     if (changed) answersChanged = true;
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
-  void refreshRememberedAnswers(answersChanged ? 2_000 : 30_000).then((changed) => {
+  void (answersChanged ? refreshRememberedAnswersAfterChange(2_000) : refreshRememberedAnswers(30_000)).then((changed) => {
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   });
   answersChanged = false;
@@ -652,8 +496,10 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
         ? `<div class="qa-line answer-line qa-question"><span class="answer-main one-line">${tagFaceHtml({ state: tagState === 'checked' ? 'liked' : 'passed', text: tagText(primary.talkTitle, group.prompt), topic: group.prompt, people: 0 }, deps)}${marks}</span>${endHtml}</div>`
         : `<div class="qa-question">${deps.escapeHtml(group.prompt)}</div>
           <div class="qa-line answer-line is-answer"><span class="answer-main answer-text">→ ${deps.escapeHtml(answerText)}${marks}${contextHtml}</span>${endHtml}</div>`;
+      // For the two chatbot sort orders: the Talks in which the chatbot gave this answer for me.
+      const byChatbot = group.variants.filter((variant) => variant.answeredByChatbot);
       return `
-        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}" data-row-key="${deps.escapeHtml(group.key)}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${group.variants.reduce((t, v) => t + v.autoUseCount, 0)}" data-chatbot-last-used-at="${Math.max(0, ...group.variants.map((v) => v.latestAutoUseAt || 0))}" data-answer="${deps.escapeHtml(primary.choice)}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${contexts.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}"${people.length > 0 ? ' style="cursor:pointer;"' : ''}>
+        <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}" data-row-key="${deps.escapeHtml(group.key)}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${byChatbot.length}" data-chatbot-last-used-at="${Math.max(0, ...byChatbot.map((variant) => variant.answeredAt))}" data-answer="${deps.escapeHtml(primary.choice)}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${contexts.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}"${people.length > 0 ? ' style="cursor:pointer;"' : ''}>
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
         </div>

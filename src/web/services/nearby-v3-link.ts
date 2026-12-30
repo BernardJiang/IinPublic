@@ -5,6 +5,7 @@ import {
   NEARBY_KNOCK_LIFETIME_MS,
   type NearbyKnock,
 } from '../../shared/nearby-v3-knock';
+import { isAcceptedPeerVersion } from '../../shared/app-version';
 import type { NearbyCard } from '../../shared/nearby-v3-card';
 import { nearbyLocalPostChannel, nearbyLocalReadChannels } from '../../shared/nearby-v3-local';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
@@ -77,6 +78,7 @@ export class NearbyKnockGate {
     const verification = await verifyNearbyKnock(value, { localPub, now: new Date(nowMs) });
     if (!verification.ok) return 'rejected';
     const knock = verification.knock;
+    if (knock.card && !isAcceptedPeerVersion(knock.card.appVersion)) return 'rejected';
     const nonce = `${knock.fromPub}:${knock.proof.nonce}`;
     if (this.seenNonces.has(nonce)) return 'rejected';
     this.seenNonces.add(nonce);

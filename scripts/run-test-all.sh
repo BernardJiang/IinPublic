@@ -150,6 +150,9 @@ export E2E_BLOB=1
 export E2E_STATIC_WEB=1
 export E2E_STATIC_WEB_ROOT=dist/web-dev
 export E2E_GUN_MEMORY_ONLY=1
+# No test window on the screen: keys typed on this computer went into them and restarted two pages in
+# the middle of a test (2026-12-29). PW_HEADLESS=0 shows them again.
+export PW_HEADLESS="${PW_HEADLESS:-1}"
 export DISABLE_HMR=true
 export PLAYWRIGHT_HTML_OPEN=never
 
@@ -253,6 +256,8 @@ preflight_ports() {
   exit 1
 }
 preflight_ports
+# test:release asks this first, before it starts the phones, which would go on for half an hour.
+[ "${TEST_ALL_PREFLIGHT_ONLY:-0}" = "1" ] && exit 0
 
 mkdir -p "$ROOT/test-logs"
 LOG_DIR="$(mktemp -d "$ROOT/test-logs/$E2E_RUN_ID.XXXXXX")" || exit 1

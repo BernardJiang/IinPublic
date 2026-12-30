@@ -7,6 +7,8 @@ import { appStorage } from '../services/core-storage';
 export type EraseDeviceFlowDeps = {
   t: (key: string) => string;
   identityLinkUnlinker?: ((pub: string) => Promise<'removed' | 'revocation-pending'>) | undefined;
+  /** Erases everything but who I am (FEAT-14); absent while there is no identity to keep. */
+  eraseKeepingId?: ((revokeLinks: () => Promise<void>) => Promise<void>) | undefined;
   deviceHandoffSync?: ((toPub: string, progress: (category: HandoffCategory) => void) => Promise<void>) | undefined;
 };
 
@@ -22,6 +24,11 @@ export function openEraseDeviceDialog(deps: EraseDeviceFlowDeps): void {
   } catch {
     linked = [];
   }
+  const revokeLinks = async (): Promise<void> => {
+    if (deps.identityLinkUnlinker) {
+      for (const r of linked) await deps.identityLinkUnlinker(r.pub).catch(() => {});
+    }
+  };
   showEraseDeviceDialog({
     text: (key: string, fallback?: string) => {
       const value = deps.t(key);
@@ -29,15 +36,8 @@ export function openEraseDeviceDialog(deps: EraseDeviceFlowDeps): void {
     },
     hasLinkedDevice: linked.length > 0,
     ...(givenDeviceName(linked[0]) ? { linkedDeviceName: givenDeviceName(linked[0]) } : {}),
-    onErase: async () => {
-      await eraseDevice({
-        revokeLinks: async () => {
-          if (deps.identityLinkUnlinker) {
-            for (const r of linked) await deps.identityLinkUnlinker(r.pub).catch(() => {});
-          }
-        },
-      });
-    },
+    onErase: async () => { await eraseDevice({ revokeLinks }); },
+    ...(deps.eraseKeepingId ? { onEraseKeepingId: () => deps.eraseKeepingId!(revokeLinks) } : {}),
     ...(deps.deviceHandoffSync && linked[0]?.pub
       ? { onSyncFirst: (progress: (category: HandoffCategory) => void) =>
           deps.deviceHandoffSync!(linked[0].pub, progress) }

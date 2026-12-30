@@ -3,13 +3,13 @@ import { Message, type InteractionEvent } from '../../shared/types';
 import type { ConversationTransportMode, P2PRuntimeFlags } from '../../shared/p2p-runtime';
 import type { LedgerState } from '../../shared/types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
-import { StarGunConversationTransport } from './star-gun-conversation-transport';
 import type { ConversationMessageWire } from './star-gun-conversation-transport';
 import {
   DirectP2PConversationTransport,
   type ConversationMessageLogHooks,
+  hadBeforeErase,
 } from './direct-p2p-conversation-transport';
-import { TechSupportConversationTransport } from './techsupport-conversation-transport';
+import { TechSupportConversationTransport, type SupportMailbox } from './techsupport-conversation-transport';
 import { RemoteDmTransport } from '../../peer-host/remote-dm-transport';
 import type { DmNodePort } from '../../peer-host/client';
 import { getSEA, type GunPair } from '../sea-gun';
@@ -155,11 +155,6 @@ export function mergeRemoteDealConfirmations(
 export class WebConversationService {
   private transport: ConversationTransport;
   private readonly supportTransport: TechSupportConversationTransport;
-  /**
-   * Support/synthetic-message store plus the one-time ordinary-DM cutover reader. The direct
-   * transport never writes or reads ordinary history here after OPEN-110.
-   */
-  private readonly gunMessageStore: StarGunConversationTransport;
   private readonly metadataRepository: LocalPrivateConversationMetadataRepository;
   private localUserId = '';
   private localUserName = '';
@@ -178,7 +173,6 @@ export class WebConversationService {
   private nodeHost: (() => DmNodePort | null) | null = null;
 
   constructor(private gunService: WebGunService, transport?: ConversationTransport) {
-    this.gunMessageStore = new StarGunConversationTransport(gunService);
     this.supportTransport = new TechSupportConversationTransport(gunService);
     this.metadataRepository = new LocalPrivateConversationMetadataRepository(gunService);
     // Ordinary-peer DMs use direct-p2p ONLY (spec §19.4): WebRTC + Gun-on-device.
@@ -364,11 +358,19 @@ export class WebConversationService {
   }
 
   /** Send again the DMs saved as still to deliver (now, then every minute); see the transport. */
-  resendOutbox(): Promise<number> {
-    return (this.transport as DirectCapableTransport).resendOutbox?.() ?? Promise.resolve(0);
+  async resendOutbox(): Promise<number> {
+    const [ordinary, support] = await Promise.all([
+      (this.transport as DirectCapableTransport).resendOutbox?.() ?? 0,
+      this.supportTransport.resend(),
+    ]);
+    return ordinary + support;
   }
 
+  /** How messages of the chat with TechSupport travel (`support-mail-service.ts`). */
+  setSupportMailbox(mailbox: SupportMailbox): void { this.supportTransport.setMailbox(mailbox); }
+
   stopOutboxResend(): void {
+    this.supportTransport.stop();
     (this.transport as DirectCapableTransport).stopOutboxResend?.();
   }
 
@@ -376,6 +378,11 @@ export class WebConversationService {
   setMessageLogHooks(hooks: ConversationMessageLogHooks): void {
     this.messageLogHooks = hooks;
     (this.transport as DirectCapableTransport).setMessageLogHooks?.(hooks);
+  }
+
+  /** A message from before "Erase my data, keep my ID", sent again by someone who does not know. */
+  hadBeforeErase(conversationId: string, messageId: string): Promise<boolean> {
+    return hadBeforeErase(this.messageLogHooks, conversationId, messageId);
   }
 
   /** Apply a live or mailbox ordinary-DM wire to the graph-owned message log. */
@@ -791,13 +798,16 @@ export class WebConversationService {
     );
   }
 
-  /** Idempotent write of one support message (TechSupport's greeting) to the private store. */
-  upsertMessageRecord(
+  /**
+   * Save one message of the chat with TechSupport on this device only: the greeting, an instant answer, one
+   * that arrived. Without a time it comes after everything shown there.
+   */
+  keepSupportMessage(
     conversationId: string,
-    wire: ConversationMessageWire,
-    opts?: { otherUserId?: string },
+    wire: Omit<ConversationMessageWire, 'timestamp' | 'channel'> & { timestamp?: string },
   ): Promise<void> {
-    return this.gunMessageStore.putMessageRecord(conversationId, wire, opts);
+    const timestamp = wire.timestamp ?? this.supportTransport.nextTime(conversationId).toISOString();
+    return this.supportTransport.keep(conversationId, { ...wire, timestamp, channel: 'public' });
   }
 
   /** One-shot snapshot of the user's conversations from the local encrypted metadata store. */

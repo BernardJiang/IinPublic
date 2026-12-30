@@ -10,16 +10,9 @@ import path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../..');
 
-const SCRIPT = `
-const Radisk = require('gun/lib/radisk');
-const say = console.log; console.log = () => {}; console.warn = () => {};
-let x = Number(process.argv.pop()) * 7919 + 1;
-const rnd = () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x / 0x7fffffff; };
-const pick = (list) => list[Math.floor(rnd() * list.length)];
-
-// A slow disk with one write per file at a time, as rfs.js is patched to do. A read that began
+const DISK = `// A slow disk with one write per file at a time, as rfs.js is patched to do. A read that began
 // before a write ends with the old content.
-const disk = (files) => {
+const disk = (files, written) => {
   const newest = {}, busy = {};
   const later = (run) => setTimeout(run, rnd() < 0.2 ? 20 + rnd() * 40 : 1 + rnd() * 6);
   const put = (name, text, cb) => {
@@ -31,6 +24,7 @@ const disk = (files) => {
       delete busy[name];
       if (mine.cbs.length) put(name, mine.text, (...a) => mine.cbs.forEach((done) => done(...a))); else delete newest[name];
       cb(undefined, 1);
+      written();
     });
   };
   return {
@@ -39,7 +33,16 @@ const disk = (files) => {
     list: (cb) => { Object.keys(files).forEach((name) => cb(name)); cb(); },
   };
 };
-const open = (name, files) => Radisk({ file: name, store: disk(files), log() {}, chunk: 3000, until: 3 });
+`;
+
+const SCRIPT = `
+const Radisk = require('gun/lib/radisk');
+const say = console.log; console.log = () => {}; console.warn = () => {};
+let x = Number(process.argv.pop()) * 7919 + 1;
+const rnd = () => { x = (x * 1103515245 + 12345) & 0x7fffffff; return x / 0x7fffffff; };
+const pick = (list) => list[Math.floor(rnd() * list.length)];
+
+${DISK}const open = (name, files) => Radisk({ file: name, store: disk(files, () => {}), log() {}, chunk: 3000, until: 3 });
 const read = (rad, key) => new Promise((done) => { rad(key, (err, data) => done(data && data['>'])); setTimeout(() => done('no answer'), 5000).unref(); });
 const newestLost = async (name, files, saved) => {
   const rad = open(name, files);
@@ -72,16 +75,54 @@ const newestLost = async (name, files, saved) => {
 })();
 `;
 
-const run = (seed: number): Promise<any> => new Promise((resolve, reject) => {
-  execFile(process.execPath, ['-e', SCRIPT, '--', String(seed)], { cwd: ROOT, timeout: 50_000 }, (error, stdout, stderr) => {
+const run = (seed: number, script = SCRIPT): Promise<any> => new Promise((resolve, reject) => {
+  execFile(process.execPath, ['-e', script, '--', String(seed)], { cwd: ROOT, timeout: 50_000 }, (error, stdout, stderr) => {
     if (error) reject(new Error(`${error.message}\n${stderr}`)); else resolve(JSON.parse(stdout.trim().split('\n').pop()!));
   });
 });
 
 it('keeps every record it confirmed, also when killed or read meanwhile', async () => {
-  const results = await Promise.all([1, 2, 3, 4].map(run));
+  const results = await Promise.all([1, 2, 3, 4].map((seed) => run(seed)));
   for (const result of results) {
     expect(result.files).toBeGreaterThan(15);
     expect(result).toMatchObject({ lost: 0, afterKill: [0, 0, 0, 0], staleReads: 0 });
   }
+}, 60_000);
+
+// One file that must split into several at once (many Talks arriving together): a lower half on disk before the one
+// above it hid the confirmed records between them from an app killed right then (2026-12-28). Every write that ends is
+// a possible last one.
+const SPLIT_SCRIPT = `
+const Radisk = require('gun/lib/radisk');
+const say = console.log; console.log = () => {}; console.warn = () => {};
+const rnd = Math.random;
+${DISK}const open = (file, store) => Radisk({ file, store, log() {}, chunk: 1500, until: 1 });
+const read = (rad, key) => new Promise((done) => rad(key, (err, data) => done(data && data['>'])));
+const name = (i) => 'ev/' + (i * 7919 % 1000).toString(36).padStart(4, '0') + '\\x1bv';
+const round = async (n) => {
+  const files = {}, saved = {}, moments = [];
+  const rad = open('live' + n, disk(files, () => moments.push([{ ...files }, { ...saved }])));
+  const save = (from, to) => Promise.all(Array.from({ length: to - from }, (_, k) => new Promise((done) => {
+    const key = name(from + k); rad(key, { ':': 'value', '>': 1 }, () => { saved[key] = 1; done(); });
+  })));
+  await save(0, 30);
+  await save(30, 200);
+  let hidden = 0;
+  for (const [i, [then, had]] of moments.entries()) {
+    const after = open('kill' + n + '-' + i, { put: (file, text, cb) => cb(undefined, 1), get: (file, cb) => cb(undefined, then[file]), list: (cb) => { Object.keys(then).forEach((file) => cb(file)); cb(); } });
+    for (const key of Object.keys(had)) if (await read(after, key) !== 1) hidden += 1;
+  }
+  return { hidden, files: Object.keys(files).length };
+};
+(async () => {
+  const rounds = await Promise.all(Array.from({ length: 12 }, (_, n) => round(n)));
+  say(JSON.stringify({ hidden: rounds.reduce((sum, r) => sum + r.hidden, 0), files: Math.min(...rounds.map((r) => r.files)) }));
+  process.exit(0);
+})();
+`;
+
+it('a file that splits into several never hides a confirmed record in between', async () => {
+  const result = await run(1, SPLIT_SCRIPT);
+  expect(result.files).toBeGreaterThan(4);
+  expect(result.hidden).toBe(0);
 }, 60_000);

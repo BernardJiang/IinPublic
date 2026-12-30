@@ -44,27 +44,36 @@ the user chooses to meet people, never as verified physical presence. BLE/LAN ob
 useful proximity evidence but do not turn the location into an identity or truth claim.
 
 Initial publication precisions are approximately 400 metres for **Close nearby**, 1 km for
-**Neighborhood**, 10 km for **Citywide**, and 50 km for **Regional**. These control how precisely a
+**Neighborhood**, 3 km for **Part of town** (the default), 10 km for **Citywide**, and 50 km for **Regional**. These control how precisely a
 device may place the user, not a promise about physical radio range. The selected precision defines
 the user's blurred cell; the sparse-population fallback may search beyond it for the first `C`
 people, but it must never publish a location more precise than the user's choice.
 
-Every user has exactly one public location (product decision 2026-10-11). There are two kinds:
+Every user has exactly one public location (product decision 2026-10-11). There are two kinds
+(owner rule 2026-12-28, to be tuned later):
 
-- **Resident:** the device's GPS, blurred to the selected area size. This is the default on phones.
-- **Traveler ✈:** a cyber traveler — anyone who does not appear at their own real GPS location
-  (product definition 2026-10-24). That is a point chosen on the map (the website has no GPS, so
-  web users are always Travelers), a Resident who travels to a map point, and anyone in a Place
-  whose pin is not in the same blurred area as their real GPS fix. Physical distance from home
-  does not matter: someone with a real fix who stays at it is at home wherever they are.
+- **Normal user (Resident):** the device has real GPS, switched on, and the user stays at it. The point
+  is that fix, blurred to the selected area size. This is the default on phones.
+- **Traveler ✈:** everybody else. A point chosen on the map, a Place whose pin is not in the same
+  blurred area as the real GPS fix, a phone with GPS switched off, a tablet without GPS (its place is
+  an estimate from Wi-Fi), and every user of the website or the desktop app. Physical distance from
+  home does not matter: someone with a real fix who stays at it is at home wherever they are.
 
-The Traveler marker is room-roster and map-presence metadata, and it is self-declared. A person
-row shows it only as a small ✈ on the top-right corner of the avatar, never as a "✈ Traveler" label.
+The marker says how sure the place is, not where somebody is: a device without GPS still publishes the
+square it stands in. How people were found does not matter either: a phone with GPS reached over
+Wi-Fi or Bluetooth is a normal user, a tablet without it is a Traveler.
+
+The marker is part of the person's own signed card, so it is self-declared. It is shown as a tiny ✈ on
+the top-right corner of the avatar, partly over it, never as a separate icon or a "✈ Traveler" label.
+The bottom-right corner belongs to the 🤖, only in the lists a Talk's numbers open: that person's
+chatbot answered that Talk (`src/web/ui/avatar-marks.ts`).
 
 The **area size** applies to either kind and defines the actual published blurred cell used for
 Nearby counting:
 - **Close nearby:** about 400 m.
 - **Neighborhood:** about 1 km.
+- **Part of town:** about 3 km, the default since 1.0.497 (owner 2026-12-28): the smallest size that Android and Google Play
+  call an approximate location (3 km² or more; a 3 km square has 9 km²).
 - **Citywide:** about 10 km.
 - **Regional:** about 50 km.
 
@@ -118,7 +127,7 @@ Enabling discovery does not mean eagerly forming every possible connection. All 
 are deduplicated to the same verified peer identity and active-audience capability. The route selector
 chooses LAN, direct Internet, Wi-Fi Direct, or relay without changing eligibility. Wi-Fi Direct must
 never form an empty group and should form a group only when an eligible peer needs that route.
-Scanning and advertising never pause (product owner, 2026-12-23).
+Scanning and advertising never pause (product owner, 2026-12-23); off screen they will adapt ([planned](#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned)).
 
 **Implemented policy (2026-10-10, `src/shared/nearby-discovery-policy.ts`).**
 - **Network-free principle (product owner, 2026-10-11).** Every provider works with whatever
@@ -161,6 +170,98 @@ Scanning and advertising never pause (product owner, 2026-12-23).
   Nearby card admissible to the receiver's personal candidate page/local board. Nearby eligibility
   may be asymmetric. Compact BLE/DNS-SD values are only prefilters bound to rotating identifiers;
   a bare token prefix never qualifies. Talk exchange still requires full signed verification.
+  Whoever a phone reaches directly over its radios is eligible for that phone's Nearby list from any
+  published point (§3.7 "Close by").
+
+### How often the radios work: adaptive, within Android's rules (owner decision 2026-12-27, planned)
+
+Tracked as [FEAT-12](../TODO.md). Not built yet; until then the policy above applies, on and off screen.
+
+**Decision.** With the app on screen the search goes on as today. Off screen, every radio (Wi-Fi, Wi-Fi Direct,
+Bluetooth, mobile data, GPS) works **as often as the moment is worth it**: no fixed interval, and never against an Android
+limit. This replaces "never from looking less" (2026-12-23) for the time the app is off screen. The rest of that
+rule stays: search never ends by itself, all of it runs in the node, and nobody is contacted twice for nothing.
+
+**Rules.**
+
+1. **Android's allowance is the ceiling, not something to get around.** If Android slows, delays or ends something, the app
+   accepts it. No restart of a scan to escape its time limit, no wake-up by a sensor to replace a refused alarm, no request to be
+   exempt from battery saving, no new permission for this.
+2. **No single formula (owner, 2026-12-27).** Each radio has its own rule, because each costs, reaches and fails differently. A second set of rules says
+   how they affect each other (below). Both sit in one place beside `decideDiscovery`, as pure functions fed by the signals
+   below, so that one rule can be changed and tested without touching the rest. No radio and no service keeps a timer of its own.
+3. **Ride along first.** When the phone is awake anyway (a message came in, the owner unlocked it, a network changed),
+   everything due soon is done then, together. Only what cannot wait asks Android for a wake-up.
+4. **The cheap wakes the costly.** The open request to the hub and Bluetooth at its lowest power are the ears. Wi-Fi Direct,
+   local Wi-Fi search and GPS start when those hear something, or when they are the only way to find anyone.
+5. **Being reachable does not slow down.** Messages and contact requests come through one open request to the hub, as soon as
+   Android lets them. Only looking for people on our own initiative adapts.
+
+**How the radios affect each other.** What is known so far; the list will grow with the measurements.
+
+| Between | Effect |
+|---|---|
+| Wi-Fi Direct search and Wi-Fi | The search takes the radio off the channel that carries the internet: not while something is being sent |
+| Bluetooth and Wi-Fi | They often share one antenna and the 2.4 GHz band; a strong scan can slow a transfer |
+| Bluetooth and Wi-Fi Direct | Bluetooth finds the phone for little, Wi-Fi Direct then carries the data. Without Bluetooth, Wi-Fi Direct has to search by itself |
+| Local Wi-Fi and Wi-Fi Direct | Someone reachable on the same Wi-Fi needs no group |
+| Internet and all local radios | With the hub, it introduces people, and local search adds only those who are offline; without it, the radios are the only way |
+| Mobile data | Each short exchange keeps the radio powered for some seconds afterwards: gather, do not trickle |
+| GPS and the networks | A new Wi-Fi or cell says "moved" for free; GPS is asked only when that is not enough |
+
+**It gets better step by step.** The first rules are a starting point, not the answer. The phone counts, for each radio, how often it
+looked, why, what it found and what that cost (on the phone only; in the diagnostics a tester can save). Each change of a rule is tried
+against the same recorded days and the same unplugged phones as the version before, and kept only if it finds as many people for less, or
+more for the same. The measurements stay in `docs/testing/`, so that later changes can be compared.
+
+**What it decides with.** All of it stays on the phone.
+
+| Signal | Known to the node today | Effect |
+|---|---|---|
+| App on screen | yes | full pace |
+| Charging | read for hosting a group, not for the pace | close to full pace; Android lifts its limits on a charger |
+| Battery level, battery saver | level only | lower: slower, first Wi-Fi Direct and GPS |
+| Android's own state: standby group of the app, deep sleep (`getAppStandbyBucket`, `isDeviceIdleMode`) | no | how many wake-ups there are to spend |
+| What the last looks found | partly | someone new: look again soon; nothing, again and again: longer each time |
+| A new place or network | network yes; place only while it is followed | look now; the same Wi-Fi for hours: rarely |
+| How many people are around, and how fast that changes | yes | a crowd that changes: more often; a stable list: less |
+| Someone is waiting (a Talk, message or file not delivered) | yes | sooner, on the route that reaches them |
+| Which connection there is | yes | none: the phone's radios matter more; mobile data: fewer, larger exchanges |
+| Quiet hours and places | yes | hidden: no search at all, as today |
+| When and where I met people before (my own graph) | not used | later step: look more at such times and places |
+
+**Android's limits it has to fit** (read 2026-12-26):
+
+- Alarms on battery: [10 an hour in the "working set" group, 2 in "frequent", 1 in "rare"](https://developer.android.com/topic/performance/power/power-details); no limit on a charger.
+- [Deep sleep](https://developer.android.com/training/monitoring-device-state/doze-standby) stops network access and Wi-Fi scans between short windows; alarms allowed in it
+  come at most every nine minutes.
+- Bluetooth: [lowest power is the default and enforced for an app that is not in front](https://developer.android.com/reference/android/bluetooth/le/ScanSettings); own [periodic scans are discouraged](https://developer.android.com/develop/connectivity/bluetooth/ble/background). Android's own way is a filtered
+  scan that it reports through a `PendingIntent`; to be tried on the test phones.
+
+**Where the app works against this today** (found 2026-12-26, version 1.0.478):
+
+- The mail check asks for an alarm every minute (`MailboxWatcher`), 60 an hour. On the P30 it came every
+  minute on the cable; unplugged, at minutes 0, 1 and 21. The allowance was used up, with nothing left for anything else.
+- The Bluetooth scan runs at medium power and is started over every 8 minutes, to escape Android's time limit (`BLE_SCAN_RENEW_MS`).
+- A visible phone keeps two requests open, one for mail (4 minutes) and one for contact requests (20 seconds), and has separate timers for
+  its card (3 minutes), the check who is still there (5 minutes) and each link's signals (15 seconds).
+- Without the internet, Wi-Fi Direct searches every 9 to 15 seconds for as long as the phone is awake.
+
+**What has to change with it.** The hub drops a phone it has not heard from for 6 minutes (two card periods), and a card is valid for at
+most 15. A resting phone must be able to say when it will report next, in coarse steps, and the hub and the other phones keep it that
+long. The price: someone who left stays listed longer. People who are on screen keep today's short times.
+
+**Order of work.** (1) Measure first: two unplugged phones that see each other, screens off, on our own hub: wake-ups, requests, who is found,
+who is still listed. (2) End the four points above. (3) The counts, then the first
+rule for each radio, one radio at a time, with its signals. (4) Longer listing on the hub. (5) The rules between radios. (6) Go on: measure, change one rule,
+compare.
+
+**The first version is done when:**
+
+- an unplugged phone never uses up Android's allowance, and a message reaches it no later than before;
+- the same code looks often in a changing crowd and hardly ever on a night table, shown by unit tests that play through whole
+  days (at home, commute, crowd, hike without a network) and by a journey with one phone off screen;
+- the phones' battery records before and after are in the test notes.
 
 ### One active-audience definition across every provider
 
@@ -222,7 +323,7 @@ APIs.
 
 A web user must choose **Set encounter location on map** before participating in stranger discovery.
 The selection is intentionally self-defined and may be fictional. The client previews and snaps it
-to the selected Neighborhood or Close-nearby publication precision, stores it locally, and publishes
+to the selected publication precision, stores it locally, and publishes
 only the signed blurred encounter presence. **Use my current location** may center the choice when
 browser geolocation is available, but requires confirmation. **Clear encounter location** leaves
 Nearby stranger discovery. Choosing an encounter location is distinct from entering a named Place.
@@ -484,7 +585,7 @@ The map shows people so users can see where the crowd is:
 
 **Public point.** The public point (`src/shared/public-location.ts`) is the only form in which a
 location leaves the device. It is the centre of a grid square sized by the user's setting: about
-400 m for Close nearby, 1 km for Neighborhood, 10 km for Citywide, and 50 km for Regional. A poor
+400 m for Close nearby, 1 km for Neighborhood, 3 km for Part of town, 10 km for Citywide, and 50 km for Regional. A poor
 GPS fix moves to a coarser square. Only a quiet place set to Hide me (§3.5) publishes nothing.
 
 Everyone in a square publishes the identical point, so the exact fix cannot be recovered from a
@@ -524,15 +625,18 @@ such as home or work.
   5 minutes, and once more when the app returns to the foreground. That is how arriving at a quiet
   place is noticed. Nobody else pays the battery cost.
 - **With the window closed** the node follows the schedule and the places itself (owner, 2026-12-23): it
-  hides or blurs when one begins and looks for people again when it ends. The Android service follows
-  the phone while no window does (`LocationFollower.kt`) and puts the newest fix in its report to the
-  node, which also moves my Nearby card (never at a travel point or in a Place) and records the daily
-  track if it is on (`PeerHostService.takeFix`). It listens to Android's network/fused fixes every
-  two minutes and looks with GPS only when those stay silent; for the daily track it takes one short
-  GPS look a minute (a few seconds) while the phone moves, never steady GPS (1.0.477: Huawei stopped the app for that). It needs Android's "Allow all the time", asked for after our own
-  explanation (`background-location-dialog.ts`); without it, places are noticed while the app is open.
-- **The daily track** is on by default (owner, 2026-12-23) and recorded by the node, window open or not;
-  the window only draws it. It stops when switched off in Settings or without location permission.
+  hides or blurs when one begins and looks for people again when it ends. Where the phone is, a closed app
+  does not ask (1.0.478, owner 2026-12-26: obey Android's limits, do not work around them): quiet places
+  are noticed while the app is open, and my card stays where the app was last open.
+- **"Follow my location while the app is closed"** (Settings → Location, off until switched on; so far only in
+  builds that name Android's permission): the Android service (`LocationFollower.kt`) takes a fix from Android
+  every 10 minutes and looks with GPS only after 15 minutes of silence. The node then hides at a quiet place,
+  moves my Nearby card (never at a travel point or in a Place) and records the daily track if it is on
+  (`PeerHostService.takeFix`). Switching it on, or saving a quiet
+  place while it is off, brings up what it is for; only "Agree" switches it on, then Android asks for "Allow all the time" (`background-location-dialog.ts`, 1.0.491).
+- **The daily track** is on by default (owner, 2026-12-23) and recorded by the node while the app is open: one short
+  GPS look a minute (a few seconds) while the phone moves, never steady GPS. The window only draws it. It stops when
+  switched off in Settings or without location permission.
 - **How soon others notice:** the phone hides at once and tells the hub, which introduces it to nobody any more (before 1.0.474 it went on for up
   to 6 minutes). Someone who already had my card keeps it until their next check, up to about 5 minutes; it shows the area I was in
   before, never the quiet place.
@@ -819,6 +923,38 @@ one victim. Two rules stop that:
 An attacker then has to register fake accounts before knowing where they will rank, which brings
 them back to their population share.
 
+#### Close by: whoever my phone reaches directly (NEAR-1, owner decision 2026-12-28)
+
+The squares say where people say they are. A tablet without a GPS chip, a phone with its location
+switched off or somebody with a 50 km square can stand next to me and rank far down, or outside a
+crowded area. So the people this phone reaches **directly** over the local Wi-Fi, Wi-Fi Direct or
+Bluetooth belong on its list whatever point they publish, and their links open first when Talks go
+out. In a full list they take the places of whoever ranks last.
+
+This is internal to the phone:
+
+- **Nothing on the screen.** No mark, no label, and no other place in the list: they stand where
+  their square puts them.
+- **No position is made of it.** The app declares these radios `neverForLocation`.
+- **Nobody is told.** The rank key, the group boundary and the counts do not know it. Whoever is
+  listed only for being close by (`NearbyList.onlyBecauseClose`) is left out of digests, gossip
+  offers, rumours and the hub's alive check; the phone asks them itself for their next card.
+- **"Hide me" ends it,** as it ends the search: my radios stop and my phone answers no visit.
+
+Same scope only: somebody in a Place is not close by for somebody in Nearby.
+
+A radio signal is a rotating id, which names only people whose key the phone knows already. With a
+phone it can call but not name (same Wi-Fi, or the owner of its Wi-Fi Direct group) it therefore
+swaps cards **directly, phone to phone** (`NearbyClosePeople`, `POST /api/local/card`): the same
+signed card everybody in Nearby gets, over private addresses only, never through the hub or the
+shared Gun. A node takes only cards signed by their owner, from its own scope, at most six visits a
+minute from one phone. Known people are not visited; the others again after 4 minutes, silent
+phones after 30 s and then less and less often. Somebody not heard for 6 minutes is no longer
+close by.
+
+Limits: somebody heard only over Bluetooth can be named only once their card came another way; a
+browser has no radios; one Wi-Fi can be a whole building.
+
 #### The hub: counts and introductions, not lists
 
 The hub never stores or serves anyone's nearby list. It keeps:
@@ -910,7 +1046,9 @@ a Gun channel per level-10 map cell (about 39 km) under `p2p-signal`, which ever
 memory only. Offline its Gun is peered only with the phones it found over LAN or Wi-Fi Direct, so
 only they read it; each reads its own cell and the eight around it, merges the cards like
 introductions and swaps with anyone new at once. Back online it stops posting
-(`nearby-v3-local.ts`, `GunNearbyLocalBoard`).
+(`nearby-v3-local.ts`, `GunNearbyLocalBoard`). Phones that reach each other directly also swap their
+cards without the board, so they list each other from any distance between their points ("Close by"
+above).
 
 #### Spreading news and staying listed (OPEN-124, revised 2026-12-13)
 
@@ -1108,8 +1246,8 @@ only the existing core-backed exchange and answer views.
   At most `C` squares, in memory only; a restart forgets them, a Place visit leaves none. A mark is never
   a person: a tap brings the legend. No mark where someone is online or an icon stands. With `C` people
   online the hub sends none. The view is fitted to the marks only while my list is empty.
-  A Resident sees their
-  own star at their device’s actual GPS fix; a Traveler sees their star, with a ✈ on it, at the shared center.
+  Whoever appears where their device is sees their
+  own star at the device’s actual fix (with a ✈ at its corner if the device has no GPS); at a chosen point or in a Place elsewhere the star, with the ✈, stands at the shared center.
   The exact fix is local to the viewer’s map; everyone else still receives only the public point. Once the box spans at least 96 screen pixels per side, the people in it are arranged along
   its edges, with at most 12 markers and a person/count symbol for overflow. Wider views keep
   colour-specific summaries beside my star. Inside my current Place, the same arrangement uses

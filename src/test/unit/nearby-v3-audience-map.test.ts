@@ -3,6 +3,7 @@
  * dots for live Nearby identities (never Place members), and the client colours each green when my
  * audience counts it — including people on later pages — or yellow otherwise.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
 import type { NearbyCard } from '../../shared/nearby-v3-card';
@@ -28,6 +29,7 @@ function card(pub: string, point: PublicLocation, scope: NearbyCard['scope'] = '
     scope,
     issuedAt: new Date(NOW).toISOString(),
     expiresAt: new Date(NOW + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }
@@ -74,10 +76,10 @@ describe('hub map dots (OPEN-86 E3)', () => {
 describe('heat for rough squares (OPEN-81 walk 2026-12-13)', () => {
   it('spreads a 10 km square over its cells in a close view instead of a hot spot at its centre', () => {
     const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS, NOW);
-    const rough = snapPublicLocation({ latitude: 32.9189, longitude: -117.1737 }, 10_000);
+    const rough = snapPublicLocation({ latitude: 37.7694, longitude: -122.48 }, 10_000);
     hub.ingest(card('c10', rough), NOW);
     hub.ingest(card('p30', SD), NOW);
-    const close = { west: -117.30, south: 32.85, east: -117.05, north: 33.00 };
+    const close = { west: -122.57, south: 37.70, east: -122.32, north: 37.85 };
     const heat = hub.stats(close, NOW).heat;
     expect(heat.length).toBeGreaterThan(4);
     expect(Math.max(...heat.map((cell) => cell.count))).toBeLessThan(0.5);

@@ -6,7 +6,7 @@ import type { WebGunService } from './web-gun-service';
 import { getOrCreateP2PSession, getP2PSession } from './p2p-webrtc-session';
 import type { P2PConnectionState, PartialAttachments } from './p2p-webrtc-session';
 import { GunMessageStore, type ConversationMessageWire } from './gun-message-store';
-import { boundRecentWires, buildConversationDigest, computeMissingForPeer } from '../../shared/conversation-reconcile';
+import { boundRecentWires, buildConversationDigest, computeMissingForPeer, messageMark } from '../../shared/conversation-reconcile';
 import { getSEA, type GunPair } from '../sea-gun';
 import type { OfficialBuildCredential } from '../../shared/official-build-credential';
 
@@ -70,7 +70,18 @@ export type ConversationMessageLogHooks = {
   listOutbox?(): Promise<DmOutboxRecord[]>;
   /** These DMs were acknowledged or mailed. */
   outboxDone?(messageIds: string[]): Promise<void>;
+  /** Marks of a conversation's messages that I had before "Erase my data, keep my ID" (`erased-messages.ts`). */
+  erasedMarks?(conversationId: string): Promise<string[]>;
 };
+
+/**
+ * I had this message before I erased my data and kept my ID. Its sender does not know, and their app sends it
+ * again: from the outbox or the mailbox, or because my list of the chat no longer has it (BUG-45).
+ */
+export async function hadBeforeErase(hooks: ConversationMessageLogHooks | undefined, conversationId: string, messageId: string): Promise<boolean> {
+  const marks = await hooks?.erasedMarks?.(conversationId) ?? [];
+  return marks.length > 0 && marks.includes(messageMark(messageId));
+}
 
 /** How often DMs still to deliver are tried again while the app runs (first try at start). */
 export const DM_OUTBOX_RESEND_MS = 60_000;
@@ -576,6 +587,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
     otherUserId: string,
     wire: ConversationMessageWire,
   ): Promise<void> {
+    // Taken as received, so that its sender stops, and not shown.
+    if (await hadBeforeErase(this.messageLogHooks, conversationId, wire.id)) return;
     const text = await this.decryptWireText(wire, wire.senderId);
     if (wire.encryption === 'sea-ecdh-v1' && text === wire.text) {
       throw new Error(`Could not decrypt message ${wire.id}`);
@@ -705,7 +718,8 @@ export class DirectP2PConversationTransport implements ConversationTransport {
         conversationId,
         await readLogged(),
       ).messageIds,
-      getMessagesForBackfill: async (remoteMessageIds: string[]) => {
+      getErasedMessageMarks: async () => await this.messageLogHooks?.erasedMarks?.(conversationId) ?? [],
+      getMessagesForBackfill: async (remoteMessageIds: string[], had: string[]) => {
         const missing = computeMissingForPeer(
           conversationId,
           (await readLogged()).map((message) => ({
@@ -713,7 +727,7 @@ export class DirectP2PConversationTransport implements ConversationTransport {
             channel: message.channel ?? 'public',
             transport: this.mode,
           })),
-          { conversationId, messageIds: remoteMessageIds },
+          { conversationId, messageIds: remoteMessageIds, had },
         );
         return Promise.all(missing.map(async (message) => ({
           ...await this.gunStore.buildMessage(

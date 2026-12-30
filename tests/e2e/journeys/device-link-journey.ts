@@ -106,6 +106,7 @@ export async function handoffBeforeErase(a: TestActor, b: TestActor, options: { 
   await expect(a.page.locator('[data-testid="erase-sync-done"]')).toBeEnabled({ timeout: 45_000 });
   await a.page.locator('[data-testid="erase-sync-done"]').click();
   await expect(a.page.locator('[data-testid="erase-device-btn"]')).toBeDisabled();
+  await a.page.getByTestId('erase-choice-all').check();
   await a.page.fill('[data-testid="erase-confirm-input"]', 'ERASE');
   await expect(a.page.locator('[data-testid="erase-device-btn"]')).toBeEnabled();
   // A keeps its data in this journey: close the dialog without erasing.
@@ -157,6 +158,7 @@ export async function eraseRetiredDevice(page: Page): Promise<{ before: string; 
   await backToSettingsMenu(page);
   await page.locator('[data-testid="settings-erase-device-btn"]').click();
   await expect(page.locator('[data-testid="erase-device-modal"]')).toContainText('No linked device is online');
+  await page.getByTestId('erase-choice-all').check();
   await page.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
   // Wait for the reload the erase ends with: `waitForLoadState` alone returns at once on the page
   // that is still loaded, and read the old identity before the reload (phone-path/23, 2026-11-29).

@@ -9,7 +9,7 @@
  */
 
 import { historyResult } from '../../web/ui/history-result';
-import { openPeerDetailView, type UserDetailViewDeps } from '../../web/ui/user-detail-view';
+import { openPeerDetailView, refreshPeerThreadList, type UserDetailViewDeps } from '../../web/ui/user-detail-view';
 import { uiText } from '../../web/ui/ui-translations';
 import { TECHSUPPORT_ROOT_USER_ID, TECHSUPPORT_STAGE_NAME } from '../../shared/techsupport';
 
@@ -66,6 +66,29 @@ describe('openPeerDetailView — linked-identity badge (TODO §I)', () => {
   function flush(): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, 0));
   }
+
+  // TechSupport's welcome came in between press and release (platform-smoke on Firefox, 2026-12-27).
+  it('a row redrawn while it is pressed still opens the chat, and shows the news afterwards (BUG-29)', async () => {
+    const showConversationDetail = jest.fn();
+    let lastMessage = 'first';
+    openPeerDetailView('peer-1', 'Peer One', baseDeps({
+      showConversationDetail, getMyConversations: () => ({ c1: { otherUserId: 'peer-1', lastMessage } }),
+    }));
+    const row = () => document.querySelector('[data-testid="dm-thread-entry"]') as HTMLElement;
+    const pressed = row();
+    pressed.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    lastMessage = 'second';
+    refreshPeerThreadList();
+    expect(row()).toBe(pressed);
+    pressed.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    pressed.click();
+    expect(showConversationDetail).toHaveBeenCalledWith('c1', undefined);
+    await flush();
+    expect(row().textContent).toContain('second');
+    lastMessage = 'third';
+    refreshPeerThreadList(); // nothing pressed: at once
+    expect(row().textContent).toContain('third');
+  });
 
   it('writes nothing itself: the one way to a message is the row that opens the chat', () => {
     const openDirectConversation = jest.fn();

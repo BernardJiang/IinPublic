@@ -3,10 +3,10 @@ import { appTalkOf } from '../../core/device-graph/sync/graph-host';
 
 // Owner 2026-12-14: the app holds my own precise location, never anyone else's.
 describe('receivedPublicPoint: someone else\'s location is never finer than the public grid', () => {
-  const exact = { latitude: 32.9183417, longitude: -117.1795562 };
+  const exact = { latitude: 37.76941, longitude: -122.48012 };
 
-  it('keeps a grid centre an honest sender published (the walk\'s Talk location)', () => {
-    expect(receivedPublicPoint({ latitude: 32.918613, longitude: -117.178183 })).toEqual({ latitude: 32.918613, longitude: -117.178183 });
+  it('keeps a grid centre an honest sender published (a Talk\'s location)', () => {
+    expect(receivedPublicPoint({ latitude: 37.769493, longitude: -122.480583 })).toEqual({ latitude: 37.769493, longitude: -122.480583 });
     for (const precision of PUBLIC_LOCATION_PRECISIONS) {
       const centre = snapPublicLocation(exact, precision);
       expect(receivedPublicPoint(centre)).toEqual({ latitude: centre.latitude, longitude: centre.longitude });

@@ -25,7 +25,7 @@ function hub() {
     if (!state.online) throw new TypeError('fetch failed');
     state.got.push(`${name} ${args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' ')}`);
   };
-  return { state, client: { setBlock: call('block'), postSupportMessage: call('support') } };
+  return { state, client: { setBlock: call('block'), postDelegateRequest: call('request') } };
 }
 const outboxOn = (client: ReturnType<typeof hub>['client'], where: string | undefined = dir) => {
   const outbox = new HubOutbox(client as never, where);
@@ -75,16 +75,18 @@ it('is still there after the app was killed, in the order it was asked for', asy
   const { state, client } = hub();
   state.online = false;
   const before = outboxOn(client);
-  await before.send('support/2', 'postSupportMessage', 'conv', { id: '2' } as never);
+  await before.send('request/2', 'postDelegateRequest', { id: '2' } as never);
   await before.send(key, 'setBlock', 'me', 'them', true);
   before.stop();
   fs.writeFileSync(path.join(dir, 'half.json.tmp'), '{"key":"x"');
+  // Kept by 1.0.509, which had the chat with TechSupport on the server: it is not sent any more.
+  fs.writeFileSync(path.join(dir, 'old.json'), JSON.stringify({ key: 'support/1', call: 'postSupportMessage', args: ['conv', {}], seq: 1 }));
   state.online = true;
   const after = outboxOn(client);
   expect(after.waiting()).toBe(2);
   after.hubAnswered();
   await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(state.got).toEqual(['support conv {"id":"2"}', 'block me them true']);
+  expect(state.got).toEqual(['request {"id":"2"}', 'block me them true']);
   expect(fs.readdirSync(dir)).toEqual([]);
 });
 

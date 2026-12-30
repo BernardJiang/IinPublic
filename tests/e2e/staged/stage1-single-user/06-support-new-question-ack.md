@@ -17,7 +17,7 @@ acknowledgement ("a human will get back to you here") instead.
 3. **Core assertion:** the reply is the new signed ack template (personalized with the user's
    stage name), not the old blanket `supportReply` string — confirming the hit/miss branch is
    wired in and taking the miss path for an unrecognized question.
-4. The stored message record (`support_ack_<messageId>`) carries `ackLocale`/`ackSignature`/
+4. The record on this device (`support_ack_<messageId>`; the hub has none, see 06b) carries `ackLocale`/`ackSignature`/
    `ackAuthorPub`, and independently re-verifying those fields against the compiled ack template
    succeeds — the same authenticity discipline K2's greeting uses.
 

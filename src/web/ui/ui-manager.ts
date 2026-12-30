@@ -281,6 +281,7 @@ export class UIManager extends EventEmitter {
   private contactPreRenderSync: ContactPreRenderSync | undefined;
   private peerLocationReader: PeerLocationReader | undefined;
   private peerLocationCache = new Map<string, GPSCoordinate | null>();
+  private readonly toldTooOld = new Set<string>();
   private peerHeadshots = new PeerHeadshotCache();
   /** Incoming messages already surfaced via a "hidden by your filters" toast (dedupe, §9). */
   private hiddenMessageToastIds = new Set<string>();
@@ -1058,7 +1059,7 @@ export class UIManager extends EventEmitter {
    * from "pick which talks to send" to "pick which person to DM." Picking a row navigates via
    * the same `navigateToGraphNode` 'person' destination N1/item 6 already settled on.
    */
-  private showChooseWhoToDmPicker(people: Array<{ id: string; name: string }>): void {
+  private showChooseWhoToDmPicker(people: Array<{ id: string; name: string; byChatbot?: boolean }>): void {
     renderChooseWhoToDmPicker(people, {
       t: this.t.bind(this),
       navigateToPerson: (person) => this.navigateToGraphNode(person),
@@ -1336,6 +1337,7 @@ export class UIManager extends EventEmitter {
       getMyConversations: () => this.getMyConversations(),
       getKnownPerson: (userId) => this.getKnownPerson(userId),
       getUiLanguage: () => this.getUiLanguage(),
+      getCachedHeadshot: (userId) => this.peerHeadshots.get(userId),
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       formatTalkLanguage: (code) => this.formatTalkLanguage(code),
@@ -1543,8 +1545,11 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key as any),
       identityLinkUnlinker: this.identityLinkUnlinker,
       deviceHandoffSync: this.deviceHandoffSync,
+      eraseKeepingId: this.eraseKeepingId,
     });
   }
+  private eraseKeepingId?: (revokeLinks: () => Promise<void>) => Promise<void>;
+  setEraseKeepingId(erase: (revokeLinks: () => Promise<void>) => Promise<void>): void { this.eraseKeepingId = erase; }
 
   /** The app wires in who this device is, private key included: a backup without it would be someone else. */
   private backupIdentity: () => import('../../shared/p2p-runtime').SeaPrivateIdentityMaterial | null = () => null;
@@ -2008,6 +2013,9 @@ export class UIManager extends EventEmitter {
   public formatAnswerDeletedByPeer(userId: string): string {
     return this.tf('answerDeletedByPeer', { name: this.getPeerName(userId) });
   }
+  public formatTalkRemovedByPeer(userId: string): string {
+    return this.tf('talkRemovedByPeer', { name: this.getPeerName(userId) });
+  }
 
   public formatTalkLoadFailed(reason: string): string {
     return this.tf('talksLoadFailed', { reason });
@@ -2067,6 +2075,14 @@ export class UIManager extends EventEmitter {
 
   public formatP2PVersionMismatchOlder(localVersion: string, remoteVersion: string): string {
     return this.tf('p2pVersionMismatchOlderReminder', { localVersion, remoteVersion });
+  }
+
+  /** Somebody I have a chat with cannot be reached until they update: said once. Not about strangers. */
+  public showPeerAppTooOld(userId: string): void {
+    const name = Object.values(this.getMyConversations()).find((row) => row?.otherUserId === userId)?.otherUserName;
+    if (!name || this.toldTooOld.has(userId)) return;
+    this.toldTooOld.add(userId);
+    this.showNotification(this.tf('p2pPeerAppTooOld', { name }), 'warning', { peerId: userId, peerName: name });
   }
 
   public formatP2PVersionMismatchNewer(localVersion: string, remoteVersion: string): string {

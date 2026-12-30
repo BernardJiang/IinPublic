@@ -1,7 +1,7 @@
 /**
  * OPEN-81 walk, 2026-12-13: two GPS-less phones on the same desk as the author (fix ±2 km) published
  * 10 km squares whose centre was 5 km away, and the author's map drew them there, off-screen, while
- * its 1 km box showed only a precise browser user.
+ * its own box showed only a precise browser user.
  *
  * Tom has a precise fix; Jerry sits 100 m away with a rough one. Tom's map must draw Jerry on Tom's
  * own box, on screen: everyone counted in "N nearby" stands on the box (owner 2026-12-13).
@@ -15,8 +15,8 @@ import { publicLocationBounds, snapPublicLocation } from '../../../../src/shared
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 import { gunBaseURL } from '../../helpers/ports';
 
-// The walk's home: its 10 km square is centred about 5 km west, outside a 1 km box around here.
-const HOME = { latitude: 32.9183, longitude: -117.1789 };
+// Golden Gate Park: its 10 km square is centred about 4 km east, outside a 3 km box around here.
+const HOME = { latitude: 37.7694, longitude: -122.48 };
 const JERRY = { latitude: HOME.latitude + 0.0006, longitude: HOME.longitude + 0.0004 };
 
 test.describe('Map: a rough fix next to me is on my box', () => {
@@ -39,7 +39,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     test.setTimeout(180_000);
     const { page: tom } = await bootstrapUser(browserTom, 'Tom', 'Tom Precise', undefined, undefined, HOME);
     const { page: jerry } = await bootstrapUser(browserJerry, 'Jerry', 'Jerry Rough', undefined, undefined,
-      { ...JERRY, accuracy: 2_000 });
+      { ...JERRY, accuracy: 2_000, gps: false });
     await expect(tom.locator('[data-testid="nearby-headcount"]')).toHaveAttribute('data-status-bar-base', /^1 nearby/, { timeout: 60_000 });
     // Jerry's rough fix publishes a 10 km square, as the C10 and M10 did on the walk.
     await expect.poll(() => jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point?.precisionMeters),
@@ -62,7 +62,15 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     }), { timeout: 90_000, intervals: [1_000, 2_000, 5_000] }).toBe(1);
 
     // Heat: Jerry's 10 km square is spread thin over its cells, not a hot spot at its far centre;
-    // only Tom's own 1 km square carries a whole person on one cell.
+    // only Tom's own small square carries a whole person on one cell. He picks 1 km for this.
+    await tom.evaluate(() => {
+      const key = 'iinpublic_connectivity_settings_v1';
+      const settings = { preset: 'automatic', ...JSON.parse(localStorage.getItem(key) || '{}'), version: 3, nearbyPrivacyMode: 'neighborhood' };
+      localStorage.setItem(key, JSON.stringify(settings));
+      (window as any).__iinpublic_app?.getApp?.()?.uiManager?.emit('connectivitySettingsChanged', settings);
+    });
+    await expect.poll(() => tom.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point?.precisionMeters),
+      { timeout: 30_000 }).toBe(1_000);
     const tomSquare = publicLocationBounds(snapPublicLocation(HOME, 1_000));
     const view = await tom.evaluate(() => {
       const b = (document.querySelector('#chatroom-map') as any).__iinpublicMap.getBounds();
@@ -86,7 +94,7 @@ test.describe('Map: a rough fix next to me is on my box', () => {
     // keeps that square (hysteresis), and Jerry's own marker must still stand inside his box.
     const square = snapPublicLocation(JERRY, 10_000);
     const box = publicLocationBounds(square);
-    await pinStableE2eLocation(jerry, { latitude: JERRY.latitude, longitude: box.east + 0.006, accuracy: 2_000 });
+    await pinStableE2eLocation(jerry, { latitude: JERRY.latitude, longitude: box.east + 0.006, accuracy: 2_000, gps: false });
     expect(await jerry.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.nearbyV3?.service?.card?.()?.point))
       .toEqual(square);
     await jerry.locator('[data-testid="chatroom-map-view-btn"]').click();

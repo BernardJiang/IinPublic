@@ -39,6 +39,8 @@ export type PeerHostEvent =
   | { type: 'neighbor-connected'; userId: string; roomId: string; linkOpen: boolean }
   /** A graph link opened later than its connection (the neighbor's keys arrived late). */
   | { type: 'link-opened'; userId: string }
+  /** Their app is too old to talk to (`MIN_PEER_APP_VERSION`): the connection was refused. */
+  | { type: 'peer-too-old'; userId: string }
   /** The Node host committed an automatic offer to the encrypted pair logs. */
   | { type: 'broadcast-offered'; roomId: string; talkId: string; peers: string[]; at: string }
   /** The Nearby list changed: the roster of the current scope. */
@@ -90,6 +92,8 @@ export type PeerHostNearbyOptions = {
   countIdentity?: () => NearbyCountIdentity | null;
   position: () => { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
   isPaused?: () => boolean;
+  /** The people the phone's radios reach directly (`NearbyV3ServiceDeps.closePubs`). */
+  closePubs?: () => readonly string[];
   storage: Storage;
 };
 
@@ -187,6 +191,7 @@ export class PeerHost implements PeerHostClient {
           const config = ports.nearbyConfig();
           return { initial: config.broadcastInitialConcurrency, max: config.broadcastMaxConcurrency };
         },
+        closeUserIds: () => this.nearbyRuntime?.service.closeUserIds() ?? new Set(),
         onPersonalPeerUnreachable: (_userId, pub) => this.nearbyRuntime?.unreachable(pub),
         authoritativeDirectTalkDelivery: ports.authoritativeDirectTalkDelivery,
         onProtocolManifestCompatibility: async () => { ports.emit({ type: 'manifest-compatibility' }); },
@@ -251,6 +256,7 @@ export class PeerHost implements PeerHostClient {
       ...(options.pinnedAttestorKeys ? { pinnedAttestorKeys: options.pinnedAttestorKeys } : {}),
       position: options.position,
       ...(options.isPaused ? { isPaused: options.isPaused } : {}),
+      ...(options.closePubs ? { closePubs: options.closePubs } : {}),
       onCounts: (counts) => this.ports.emit({ type: 'nearby-counts', ...counts }),
       onRoster: (members, entries) => this.ports.emit({ type: 'nearby-roster', members, entries: [...entries] }),
     });

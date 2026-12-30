@@ -42,6 +42,13 @@ test.describe('Peer history controls', () => {
       await afterNav();
     }
 
+    // The conversation names the Talk by the id it travelled under, my exchange by my own id: still one Talk (BUG-26).
+    await expect.poll(() => pageA.evaluate((id) => {
+      const own = Object.keys((window as any).__iinpublic_collection?.('myTalks') ?? {});
+      const conversations = Object.values((window as any).__iinpublic_app.getApp().uiManager.getMyConversations() ?? {}) as any[];
+      return conversations.some((row) => row.otherUserId === id && row.talkId && !own.includes(row.talkId));
+    }, userIdB), { timeout: 20_000 }).toBe(true);
+
     // Open the shared User layout for peer B directly.
     await pageA.evaluate(
       ({ id, name }) => (window as any).__iinpublic_app?.getApp?.()?.uiManager?.openPeerDetailForUser?.(id, name),

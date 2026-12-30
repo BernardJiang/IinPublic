@@ -33,9 +33,9 @@ type Viewport = {
   unproject: (point: Coordinate) => { lat: number; lng: number };
 };
 
-/** Residents see their own fix; Travelers see the shared public/Place center. */
-export function selfMapPosition(source: Pick<UserLayoutSource, 'selfPoint' | 'selfGpsPoint' | 'selfTraveler'>, place?: MapPoint): MapPoint | undefined {
-  const gps = !source.selfTraveler ? source.selfGpsPoint : undefined;
+/** My own fix where I appear at it (`selfGpsPoint`), else the shared public/Place center. */
+export function selfMapPosition(source: Pick<UserLayoutSource, 'selfPoint' | 'selfGpsPoint'>, place?: MapPoint): MapPoint | undefined {
+  const gps = source.selfGpsPoint;
   if (gps && !place && source.selfPoint) return insideMyBox(source.selfPoint, gps);
   return gps ?? place ?? source.selfPoint;
 }
@@ -118,7 +118,7 @@ export function groupUserDots(source: UserLayoutSource, dots: ReadonlyArray<MapP
   if (source.selfPoint) {
     ordered.push({
       kind: 'self', ...source.selfPoint, count: 1, travelers: source.selfTraveler ? 1 : 0, userIds: [source.selfUserId],
-      ...(!source.selfTraveler && source.selfGpsPoint ? { displayPoint: source.selfGpsPoint } : {}),
+      ...(source.selfGpsPoint ? { displayPoint: source.selfGpsPoint } : {}),
     });
   }
   for (const group of ordered) {
@@ -218,8 +218,8 @@ export function layoutMapUsers(
       }
     });
   }
-  // Keep an edge marker clear of a Resident standing near that edge; never move their GPS fix.
-  if (!source.selfTraveler && source.selfGpsPoint) {
+  // Keep an edge marker clear of me standing near that edge; never move my own fix.
+  if (source.selfGpsPoint) {
     const selfPixel = viewport.project([source.selfGpsPoint.longitude, source.selfGpsPoint.latitude]);
     for (let i = slots.length - 1; i >= 0; i--) {
       const pixel = viewport.project([slots[i]!.longitude, slots[i]!.latitude]);

@@ -20,6 +20,7 @@ import { layoutMapUsers, layoutVisitedAreas, selfMapPosition, type UserDotGroup 
 import { VISITED_ICON, visitedCityMarkers } from './map-visited-city';
 import { zoomForMeAndPeople } from './map-fit';
 import { PEOPLE_ICON, peopleListElement, type MapPeopleSource } from './map-people';
+import { avatarMarksHtml } from './avatar-marks';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
 import { loadMapLibre } from './maplibre-loader';
 import { hasLayoutBox, pauseMapWhileHidden } from './map-frame-control';
@@ -85,7 +86,7 @@ export type MapUserDotSource = {
 
 type MapUserDotTextKey =
   | 'mapUserSelf' | 'mapUserRoomOne' | 'mapUserRoomMany' | 'mapUserOtherOne' | 'mapUserOtherMany'
-  | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther' | 'mapVisitedCity'
+  | 'chatroomTraveler' | 'answeredByTheirChatbot' | 'mapUserLegendSelf' | 'mapUserLegendRoom' | 'mapUserLegendOther' | 'mapVisitedCity'
   | 'mapBroadcastOutgoing' | 'mapBroadcastIncoming';
 
 /** Combine the app's source with my id, my room roster (= green) and the UI text. */
@@ -95,20 +96,22 @@ export function createMapUserDots(
   roomMembers: ReadonlyArray<{ userId: string; isTraveler?: boolean }>,
   t: (key: MapUserDotTextKey) => string,
 ): MapUserDots {
+  const travelerIds = new Set(roomMembers.filter((member) => member.isTraveler).map((member) => member.userId));
   const count = (one: MapUserDotTextKey, many: MapUserDotTextKey) => (n: number) =>
     n === 1 ? t(one) : t(many).replace('{count}', String(n));
   return {
     selfUserId,
     ...(source.selfPoint ? { selfPoint: source.selfPoint } : {}),
-    ...(!source.selfTraveler && source.selfGpsPoint ? { selfGpsPoint: source.selfGpsPoint } : {}),
+    ...(source.selfGpsPoint ? { selfGpsPoint: source.selfGpsPoint } : {}),
     selfTraveler: source.selfTraveler === true,
     ...(source.listPoints ? { listPoints: source.listPoints } : {}),
     ...(source.visitedPoints ? { visitedPoints: source.visitedPoints } : {}),
     ...(source.isCandidate ? { isCandidate: source.isCandidate } : {}),
     roomMemberIds: new Set(roomMembers.map((member) => member.userId)),
-    roomTravelerIds: new Set(roomMembers.filter((member) => member.isTraveler).map((member) => member.userId)),
+    roomTravelerIds: travelerIds,
     load: source.load,
     selfText: t('mapUserSelf'),
+    avatarMarks: (userId) => avatarMarksHtml(userId, t, { traveler: travelerIds.has(userId) }),
     roomText: count('mapUserRoomOne', 'mapUserRoomMany'),
     otherText: count('mapUserOtherOne', 'mapUserOtherMany'),
     broadcastText: { outgoing: t('mapBroadcastOutgoing'), incoming: t('mapBroadcastIncoming') },
@@ -133,6 +136,8 @@ export type MapUserDots = {
   isCandidate?: (dot: MapPresenceDot) => boolean;
   load: (bounds: MapBounds) => Promise<LoadedPeople>;
   selfText: string;
+  /** ✈ and 🤖 on the avatar of a person in the list of names. */
+  avatarMarks: (userId: string) => string;
   roomText: (count: number) => string;
   otherText: (count: number) => string;
   legendText: { self: string; room: string; other: string; visited: string };
@@ -267,7 +272,7 @@ function showPeopleList(maplibre: MapLibre, state: MapState, group: UserDotGroup
     userId,
     stageName: personName(people, userId),
     matchCount: state.options.userDots?.matchCounts?.get(userId) ?? 0,
-    traveler: state.options.userDots?.roomTravelerIds?.has(userId) === true,
+    marksHtml: state.options.userDots?.avatarMarks(userId) ?? '',
   })), (userId, name) => openPerson(state, people, userId, name));
   showCard(maplibre, state, list, group.displayPoint ?? group, group.offset);
 }
@@ -1005,7 +1010,7 @@ function userDotElement(source: MapUserDots, group: UserDotGroup, onTap?: () => 
   }
   element.textContent = group.kind === 'self' ? '★' : group.matchCount ? `♥ ${group.matchCount}` : group.count > 1 ? String(group.count) : '';
   if (group.kind !== 'self' && group.count > 1) element.insertAdjacentHTML('afterbegin', PEOPLE_ICON);
-  // ✈ badge: everyone at this dot is a Traveler (a chosen point, not blurred GPS).
+  // ✈ on the corner: everyone at this dot is a Traveler.
   if (group.travelers > 0 && group.travelers === group.count) {
     element.dataset.traveler = 'true';
     const badge = document.createElement('span');

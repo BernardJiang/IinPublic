@@ -26,7 +26,7 @@ import { clickAppBarActionAt } from '../../helpers/list-row-actions';
 
 const CAPACITY = 3;
 const SAN_DIEGO = { latitude: 32.7157, longitude: -117.1611 };
-/** About 1.5 km north: another 1 km cell, so outside a San Diego viewer's area but in its map view. */
+/** About 1.5 km north, across the edge of the 3 km square: outside a San Diego viewer's area but in its map view. */
 const NORTH_PARK = { latitude: 32.7292, longitude: -117.1611 };
 const LOS_ANGELES = { latitude: 34.0522, longitude: -118.2437 };
 
@@ -168,7 +168,7 @@ test.describe('Nearby audience shapes at C = 3 (OPEN-86 E5)', () => {
     await expectShape(pages, s2, { header: '3 nearby · 8 online', mode: 'nearest', pageable: false });
 
     // 4b. A larger area: S2 chooses the 50 km size in Settings. Its area now holds S3–S5 and North
-    // Park (R = 4 > C), so it pages; S3's own 1 km area is unchanged and still does not.
+    // Park (R = 4 > C), so it pages; S3's own area is unchanged and still does not.
     await s2.click('.nav-btn[data-view="settings"]');
     await waitForTabActive(s2, 'settings');
     await openSettingsSection(s2, SETTINGS_SECTION.distanceHome);

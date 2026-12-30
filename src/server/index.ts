@@ -28,10 +28,6 @@ import { registerGraphRelayRoutes } from './routes/graph-relay-routes';
 import { registerAdminRoutes } from './routes/admin-routes';
 import { TechSupportAnnouncementService } from './services/techsupport-announcement-service';
 import { LanGunDiscovery } from './services/lan-gun-discovery';
-import {
-  inspectSchemaVersions,
-  type SchemaKind,
-} from '../shared/p2p-schema-migrations';
 import { CHATROOM_HIERARCHY } from '../shared/chatroom-hierarchy';
 import { resolveEmbeddedNodeConfig } from '../shared/embedded-node-config';
 import { EmbeddedHubRelayClient } from '../node-app/embedded-hub-relay-client';
@@ -157,7 +153,6 @@ class IinPublicServer {
       this.hubOutbox = outbox;
       this.hubReachDebugUrl = embedded.upstreamHubBaseUrl;
     }
-    this.logStartupSchemaDiagnostics();
     void this.publishPublicBootstrap();
   }
 
@@ -176,28 +171,6 @@ class IinPublicServer {
     } catch (error) {
       logger.error({ error }, 'Could not publish TechSupport identity');
     }
-  }
-
-  /**
-   * P2P-X: Log schema-version diagnostics for in-memory record stores at
-   * startup so operators can see whether pending migrations exist.
-   * Runs synchronously; actual record migration happens on-read via migrateRecord.
-   */
-  private logStartupSchemaDiagnostics(): void {
-    const kinds: SchemaKind[] = [
-      'presence', 'peerOffer', 'catalogRecord', 'pairResponse', 'pairConversation',
-      'knownPerson', 'neighborCache', 'ledgerEvent', 'localInIndex', 'localOutIndex',
-      'peerTrustRecord', 'handshakeRecord',
-    ];
-    for (const kind of kinds) {
-      // Server starts with empty in-memory maps; log zero pending as confirmation.
-      const diag = inspectSchemaVersions(kind, []);
-      if (diag.pendingMigrations > 0) {
-        logger.info({ kind, pendingMigrations: diag.pendingMigrations, currentVersion: diag.currentVersion },
-          'P2P-X: schema migration needed for stored records');
-      }
-    }
-    logger.info({ kinds }, 'P2P-X: startup schema diagnostics complete');
   }
 
   private async loadTalkDataFromGraphOrBody(talkId: string, bodyTalkData?: unknown): Promise<any | null> {

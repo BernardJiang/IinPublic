@@ -40,10 +40,10 @@ async function bootstrapTechSupportMode(browser: Browser): Promise<{ context: Br
   return { context, page };
 }
 
-async function fetchGunGraph(): Promise<Record<string, any>> {
-  const res = await fetch(`${gunBaseURL()}/api/test/export-snapshot`);
-  const snapshot = (await res.json()) as { gunGraph?: Record<string, any> };
-  return snapshot.gunGraph || {};
+/** The list of open questions stays with who answers: the hub must not know it (UI-45). */
+async function expectNoInboxOnTheHub(): Promise<void> {
+  const text = await (await fetch(`${gunBaseURL()}/api/test/export-snapshot`)).text();
+  expect(text).not.toContain('techsupport-inbox');
 }
 
 /** The published per-entry record for one question, read straight from the hub (docs/TODO.md OPEN-31). */
@@ -121,16 +121,18 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     await expect(inboxItem).toHaveCount(0, { timeout: 15_000 });
     await expect(userPage.locator('#conversation-messages')).toContainText(answer, { timeout: 20_000 });
 
+    const inboxStatus = await techSupportPage.evaluate((key) => new Promise<string>((resolve) => {
+      (window as any).__iinpublic_app.getApp().gunService.getGun().get('techsupport-inbox').get(key).once((entry: any) => resolve(String(entry?.status)));
+    }), questionKey);
+    expect(inboxStatus).toBe('answered');
     await techSupportPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await techSupportPage.close();
     await techSupportContext.close();
 
-    // Snapshot state right after the one real answer: exactly one FAQ entry for this key, one
-    // answered inbox entry.
-    const graphAfterAnswer = await fetchGunGraph();
+    // Right after the one real answer: exactly one FAQ entry for this key.
     const entryAfterAnswer = await fetchFaqEntry(questionKey);
     expect(entryAfterAnswer?.answer).toBe(answer);
-    expect(graphAfterAnswer[`techsupport-inbox/${questionKey}`]?.status).toBe('answered');
+    await expectNoInboxOnTheHub();
 
     // 3. TechSupport is gone. The SAME user's still-open tab re-asks the identical question.
     // This must be an instant local hit — no TechSupport process is running to answer it again.
@@ -186,7 +188,6 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     // 4. No duplicate FAQ row and no inbox regression: handleSupportQuestion's 'known' branch never
     // calls postSupportQuestionToMailbox, so the re-ask cannot touch techsupport-inbox at all, and
     // upsertSupportFaqEntry is never invoked a second time for the same key by this path.
-    const graphAfterReask = await fetchGunGraph();
     expect((await fetchFaqEntry(questionKey))?.answer).toBe(answer);
     const localFaqState = await userPage.evaluate(() => ({
       bundle: localStorage.getItem('iinpublic_techsupport_faq_bundle_v1'),
@@ -194,7 +195,7 @@ test.describe('TechSupport FAQ: a re-asked known question is a hit, not a re-ans
     }));
     expect(localFaqState.bundle).toBeNull();
     expect(localFaqState.entries.length).toBeLessThanOrEqual(1);
-    expect(graphAfterReask[`techsupport-inbox/${questionKey}`]?.status).toBe('answered');
+    await expectNoInboxOnTheHub();
 
     await userPage.evaluate(() => (window as any).__iinpublic_app?.getApp()?.manualCleanup({ settle: false }));
     await userPage.close();

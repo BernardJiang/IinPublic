@@ -30,6 +30,7 @@ import {
 } from '../shared/embedded-node-config';
 import { compactGunChainWarnings, protectStdioFromWriteFailures } from '../server/logger';
 import { applyRestore } from './device-backup';
+import { finishKeptErase } from './kept-erase';
 
 protectStdioFromWriteFailures();
 compactGunChainWarnings();
@@ -47,22 +48,6 @@ export interface EmbeddedNodeHandle {
   server?: unknown;
 }
 
-export interface TransientRadataQuarantineResult {
-  movedFiles: number;
-  movedBytes: number;
-  quarantineDir?: string;
-}
-
-function isTransientSignalRadataFile(fileName: string): boolean {
-  let decoded = fileName;
-  try {
-    decoded = decodeURIComponent(fileName);
-  } catch {
-    // A malformed unrelated filename is not a signaling record.
-  }
-  return decoded.startsWith('p2p-signal/') || decoded.startsWith('undefinedp2p-signal');
-}
-
 /**
  * Keep the error that is about to end Node. The stdio log drops the last lines when the process
  * exits at once, and logcat rotates within hours, so a morning check found no cause.
@@ -77,132 +62,19 @@ export function recordFatalError(dataDir: string, err: unknown): void {
 }
 
 /**
- * Older embedded builds allowed peer-originated Gun signaling frames to pass
- * around the server persistence wrapper and land in Radisk. Those frames are
- * ephemeral transport data, but an established Android profile can contain
- * thousands of them and hydrate hundreds of MiB into V8.
- *
- * Move only recognizable signaling chunks out of the live Radisk directory
- * before Gun starts. A timestamped quarantine keeps the migration recoverable;
- * identity, Talk, contact, and key-custody records are never selected.
+ * Radisk writes a file beside the real one and then renames it. A node that is killed in between
+ * leaves that half-written copy in the data folder (`radata-*.tmp`, up to ~1 MB each). Nothing ever
+ * reads it, and before Gun starts nothing is writing one, so it can go.
  */
-export function quarantineTransientSignalRadata(
-  dataDir: string,
-  now = Date.now(),
-): TransientRadataQuarantineResult {
-  const radataDir = path.join(dataDir, 'radata');
-  let candidates: fs.Dirent[];
-  try {
-    candidates = fs
-      .readdirSync(radataDir, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && isTransientSignalRadataFile(entry.name));
-  } catch {
-    return { movedFiles: 0, movedBytes: 0 };
+export function removeLeftoverRadiskTemps(dataDir: string): number {
+  let removed = 0;
+  let names: string[] = [];
+  try { names = fs.readdirSync(dataDir); } catch { /* no data folder yet */ }
+  for (const name of names) {
+    if (!/^radata-.*\.tmp$/.test(name)) continue;
+    try { fs.unlinkSync(path.join(dataDir, name)); removed += 1; } catch { /* the next start tries again */ }
   }
-  if (candidates.length === 0) return { movedFiles: 0, movedBytes: 0 };
-
-  const quarantineDir = path.join(
-    dataDir,
-    'radata-transient-quarantine',
-    `signal-${now}-${process.pid}`,
-  );
-  fs.mkdirSync(quarantineDir, { recursive: true });
-
-  let movedFiles = 0;
-  let movedBytes = 0;
-  for (const entry of candidates) {
-    const source = path.join(radataDir, entry.name);
-    const destination = path.join(quarantineDir, entry.name);
-    try {
-      const bytes = fs.statSync(source).size;
-      fs.renameSync(source, destination);
-      movedFiles += 1;
-      movedBytes += bytes;
-    } catch {
-      // Leave an individual file in place if it races or cannot be moved; a
-      // later boot can retry without blocking the native app from starting.
-    }
-  }
-
-  return { movedFiles, movedBytes, quarantineDir };
-}
-
-/**
- * Remove signaling keys from a Radisk radix-tree chunk (JSON). Radisk names a chunk file after its
- * first key, so signaling data that shared a chunk with other souls was never caught by the
- * filename check above and kept re-hydrating (1,772 stale frames on the C10 tablet). Returns the
- * stripped tree, or null when the chunk holds no signaling keys or is not JSON.
- */
-export function stripTransientSignalKeys(chunkText: string): string | null {
-  let tree: unknown;
-  try {
-    tree = JSON.parse(chunkText);
-  } catch {
-    return null;
-  }
-  if (!tree || typeof tree !== 'object') return null;
-  // `undefinedp2p-signal` souls come from an old bug that prefixed the path with "undefined".
-  const targets = ['p2p-signal', 'undefinedp2p-signal'];
-  let changed = false;
-  const walk = (node: Record<string, unknown>, prefix: string): void => {
-    for (const key of Object.keys(node)) {
-      if (key === '') continue;
-      const full = prefix + key;
-      if (targets.some((target) => full.startsWith(target))) {
-        delete node[key];
-        changed = true;
-      } else if (targets.some((target) => target.startsWith(full)) && node[key] && typeof node[key] === 'object') {
-        walk(node[key] as Record<string, unknown>, full);
-        if (Object.keys(node[key] as object).length === 0) delete node[key];
-      }
-    }
-  };
-  walk(tree as Record<string, unknown>, '');
-  return changed ? JSON.stringify(tree) : null;
-}
-
-/**
- * Boot-time cleanup beyond whole signaling chunks: Radisk temp files a killed process left in the
- * data dir (`radata-*.tmp`, up to ~1 MB each — nothing is writing before Gun starts), and signaling
- * keys inside mixed chunks. Originals go to the same quarantine so the migration stays recoverable.
- */
-export function scrubTransientSignalRadata(dataDir: string, now = Date.now()): TransientRadataQuarantineResult {
-  const quarantineDir = path.join(dataDir, 'radata-transient-quarantine', `scrub-${now}-${process.pid}`);
-  let movedFiles = 0;
-  let movedBytes = 0;
-  const ensureQuarantine = () => fs.mkdirSync(quarantineDir, { recursive: true });
-  try {
-    for (const name of fs.readdirSync(dataDir)) {
-      if (!/^radata-.*\.tmp$/.test(name)) continue;
-      const source = path.join(dataDir, name);
-      try {
-        const bytes = fs.statSync(source).size;
-        ensureQuarantine();
-        fs.renameSync(source, path.join(quarantineDir, name));
-        movedFiles += 1;
-        movedBytes += bytes;
-      } catch { /* retry next boot */ }
-    }
-  } catch { /* no data dir yet */ }
-  const radataDir = path.join(dataDir, 'radata');
-  try {
-    for (const name of fs.readdirSync(radataDir)) {
-      const source = path.join(radataDir, name);
-      try {
-        if (!fs.statSync(source).isFile()) continue;
-        const text = fs.readFileSync(source, 'utf8');
-        if (!text.includes('2p-signal')) continue; // radix nodes split keys ("p" → "2p-signal")
-        const stripped = stripTransientSignalKeys(text);
-        if (stripped === null) continue;
-        ensureQuarantine();
-        fs.copyFileSync(source, path.join(quarantineDir, name));
-        fs.writeFileSync(source, stripped);
-        movedFiles += 1;
-        movedBytes += text.length - stripped.length;
-      } catch { /* leave this chunk as is */ }
-    }
-  } catch { /* no radata yet */ }
-  return movedFiles > 0 ? { movedFiles, movedBytes, quarantineDir } : { movedFiles: 0, movedBytes: 0 };
+  return removed;
 }
 
 /**
@@ -227,22 +99,9 @@ function applyEnv(config: EmbeddedNodeConfig): void {
 function prepareDataDir(config: EmbeddedNodeConfig): void {
   try {
     fs.mkdirSync(config.dataDir, { recursive: true });
-    const quarantine = quarantineTransientSignalRadata(config.dataDir);
-    if (quarantine.movedFiles > 0) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[embedded-node] quarantined ${quarantine.movedFiles} transient Gun signaling files ` +
-          `(${quarantine.movedBytes} bytes) at ${quarantine.quarantineDir}`,
-      );
-    }
-    const scrub = scrubTransientSignalRadata(config.dataDir);
-    if (scrub.movedFiles > 0) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `[embedded-node] scrubbed ${scrub.movedFiles} Gun files of transient signaling data ` +
-          `(${scrub.movedBytes} bytes) — originals at ${scrub.quarantineDir}`,
-      );
-    }
+    const leftovers = removeLeftoverRadiskTemps(config.dataDir);
+    // eslint-disable-next-line no-console
+    if (leftovers > 0) console.warn(`[embedded-node] removed ${leftovers} half-written file(s) of a killed node`);
     // Gun's radisk defaults to <cwd>/radata; chdir so on-device persistence
     // lands in the app sandbox rather than a read-only bundle dir.
     process.chdir(config.dataDir);
@@ -397,6 +256,7 @@ export async function startEmbeddedNode(
 
   // Before anything opens the store: a backup the person chose to restore takes its place.
   applyRestore(config.dataDir, (message) => console.warn(message));
+  finishKeptErase(config.dataDir, (message) => console.warn(message));
   prepareDataDir(config);
 
   // Import lazily and AFTER env is applied so the server reads embedded config.

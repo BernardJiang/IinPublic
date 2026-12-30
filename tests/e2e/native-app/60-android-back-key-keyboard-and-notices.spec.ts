@@ -12,9 +12,8 @@
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<a>,<b> \
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/60-android-back-key-keyboard-and-notices.spec.ts
  */
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { execFile } from 'child_process';
-import * as os from 'os';
 import { promisify } from 'util';
 import type { TestActor } from '../helpers/test-actor';
 import { openSettingsSection } from '../helpers/settings-nav';
@@ -22,32 +21,14 @@ import { dmToastJourney } from '../journeys/dm-toast-journey';
 import { reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
 import { withdrawnFileJourney } from '../journeys/withdrawn-file-journey';
 import { clickAppBarAction, createPlace, currentRoomId, memberItem, openCurrentRoom, userId, waitForRoomRow } from '../phone-path/phone-path-helpers';
-import { bootstrapNativeWindow, enterNearbyAt } from './helpers/native-app';
-import {
-  ANDROID_MAIN_ACTIVITY,
-  ANDROID_PACKAGE,
-  androidFocusedWindow,
-  attachAndroidFailureDiagnostics,
-  closeAndroidUser,
-  isAndroidDeviceReady,
-  launchAndroidUserViaAdb,
-  resetAndroidAppData,
-  type AndroidUser,
-} from './helpers/native-app-android';
+import { enterNearbyAt } from './helpers/native-app';
+import { ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow } from './helpers/native-app-android';
+import { aliceAndBob, expect, needPhones, phoneSerials, test } from './helpers/phone-pair';
 import { RELEASE_HUB_LOCATION, setPlaceMinFriendMarks } from './helpers/release-hub';
 
 const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
-const SERIALS = String(process.env.NATIVE_APP_ANDROID_SERIALS || '').split(',').map((serial) => serial.trim()).filter(Boolean);
-const HUB_GUN_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 
-function lanIp(): string {
-  if (process.env.NATIVE_APP_ANDROID_HOST) return process.env.NATIVE_APP_ANDROID_HOST;
-  for (const addrs of Object.values(os.networkInterfaces())) {
-    for (const a of addrs ?? []) if (a.family === 'IPv4' && !a.internal) return a.address;
-  }
-  throw new Error('Set NATIVE_APP_ANDROID_HOST');
-}
 
 const shell = async (serial: string, ...args: string[]): Promise<string> =>
   String((await execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 20_000 })).stdout);
@@ -101,29 +82,17 @@ async function leaveChat(serial: string, page: Page): Promise<void> {
 
 test.describe.serial('Two real phones: notices, keyboard, Back key, late message, withdrawn file, map', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_JOURNEYS=1 to run the physical-device journeys.');
-  test.skip(SERIALS.length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
+  test.skip(phoneSerials().length < 2, 'NATIVE_APP_ANDROID_SERIALS needs two phones.');
 
-  const [serialA, serialB] = SERIALS as [string, string];
-  const users: AndroidUser[] = [];
+  const [serialA, serialB] = aliceAndBob();
   const actors: TestActor[] = [];
-  test.afterEach(async ({ browserName: _browserName }, testInfo) => {
-    await attachAndroidFailureDiagnostics([{ deviceSerial: serialA }, { deviceSerial: serialB }], testInfo);
-  });
-  test.afterAll(async () => {
-    await shell(serialB, 'svc', 'wifi', 'enable').catch(() => '');
-    await Promise.all(users.map((user) => closeAndroidUser(user)));
-  });
+  test.afterEach(async ({ phones }, testInfo) => { await phones.attachFailure(testInfo); });
+  test.afterAll(async () => { await shell(serialB, 'svc', 'wifi', 'enable').catch(() => ''); });
 
-  test('J-DM-02: a message shows a notice elsewhere in the app, and a tap on it opens the chat', async () => {
+  test('J-DM-02: a message shows a notice elsewhere in the app, and a tap on it opens the chat', async ({ phones }) => {
     test.setTimeout(480_000);
-    for (const serial of [serialA, serialB]) test.skip(!(await isAndroidDeviceReady(serial)), `${serial} unavailable`);
-    await Promise.all([resetAndroidAppData(serialA), resetAndroidAppData(serialB)]);
-    await Promise.all(([['Alice', serialA], ['Bob', serialB]] as const).map(async ([name, serial], index) => {
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://${lanIp()}:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
-      users[index] = user;
-      await bootstrapNativeWindow(user.window, `${name} Notice`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000 });
-      actors[index] = { id: `${name} (${serial})`, runtime: 'android-webview', page: user.window };
-    }));
+    await needPhones([serialA, serialB]);
+    actors.push(...await phones.open([serialA, serialB]));
     const { toastAfterMs } = await dmToastJourney(actors[0]!, actors[1]!);
     console.log(`[phone-60] notice ${toastAfterMs} ms after the send`);
   });
@@ -245,12 +214,12 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
     await withdrawnFileJourney(actors[0]!, actors[1]!);
   });
 
-  test('J-MAP-01: a finger on a Place on the map opens it', async () => {
+  test('J-MAP-01: a finger on a Place on the map opens it', async ({ phones }) => {
     test.setTimeout(240_000);
     const [alice, bob] = [actors[0]!.page, actors[1]!.page];
     await leaveChat(serialB, bob);
     // A new person may not create a Place yet: lift that rule on Alice's page too (the test hub already has).
-    await setPlaceMinFriendMarks(users[0]!, 0);
+    await setPlaceMinFriendMarks(phones.user(serialA), 0);
     await enterNearbyAt(bob, { ...RELEASE_HUB_LOCATION, timestamp: new Date() });
     // Alice stays inside: an open app hears of somebody's new Place while it has people, or else only every 10 minutes.
     const placeId = await createPlace(alice, `Phone Cafe ${Date.now()}`);

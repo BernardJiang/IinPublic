@@ -51,10 +51,16 @@ export function localTalkHistoryForPeer(
   fallbackTalkTitle: string,
   incomingRows: any[] = [],
 ): LocalTalkHistoryItem[] {
-  const transitional = core.localTalkHistoryForPeer(peerId, conversations, myTalks, fallbackTalkTitle, readExchanges());
-  const byTalk = new Map(transitional.map((row) => [row.talkId, row]));
-  // The graph knows a Talk by the id it travelled under, the app's records by its content id.
+  const exchanges = readExchanges();
+  // The graph and a conversation know a Talk by the id it travelled under, the app's records by its content id.
   const same = sameTalkIndex(myTalks, incomingRows);
+  const exchanged = new Set(exchanges.filter((exchange) => exchange.peerId === peerId).map((exchange) => String(exchange.talkId)));
+  const exchangedKeys = new Set([...exchanged].map(same.keyOf));
+  const transitional = core.localTalkHistoryForPeer(peerId, conversations, myTalks, fallbackTalkTitle, exchanges)
+    .filter((row) => exchanged.has(row.talkId) || !exchangedKeys.has(same.keyOf(row.talkId)))
+    .map((row) => (exchanged.has(row.talkId) || myTalks[row.talkId] ? row
+      : { ...row, title: same.titleOf(row.talkId) || row.title, ...(same.typeOf(row.talkId) ? { type: same.typeOf(row.talkId) } : {}) }));
+  const byTalk = new Map(transitional.map((row) => [row.talkId, row]));
   const listed = new Set(transitional.map((row) => same.keyOf(row.talkId)));
   for (const event of graphPersonHistory(peerId)) {
     if (!event.talkId || listed.has(same.keyOf(event.talkId))) continue;

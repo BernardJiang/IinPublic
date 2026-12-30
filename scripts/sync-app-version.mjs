@@ -77,6 +77,19 @@ if (gradleVersionCode !== buildNumber || gradleVersionName !== rootPackage.versi
   }
 }
 
+// What every running copy says about itself to others (src/shared/app-version.ts).
+const constantPath = 'src/shared/app-version.ts';
+const constantSource = fs.readFileSync(path.join(projectRoot, constantPath), 'utf8');
+const constantPattern = /(export const APP_VERSION = ')([^']*)(';)/;
+const constantVersion = constantPattern.exec(constantSource)?.[2];
+if (constantVersion === undefined) throw new Error(`${constantPath} has no APP_VERSION`);
+if (constantVersion !== rootPackage.version) {
+  mismatches.push(`${constantPath}: ${constantVersion} -> ${rootPackage.version}`);
+  if (!checkOnly) {
+    fs.writeFileSync(path.join(projectRoot, constantPath), constantSource.replace(constantPattern, `$1${rootPackage.version}$3`));
+  }
+}
+
 const plistPath = 'platforms/ios/Info.plist';
 let plist = fs.readFileSync(path.join(projectRoot, plistPath), 'utf8');
 const plistVersion = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(plist)?.[1];

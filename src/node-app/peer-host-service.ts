@@ -18,7 +18,10 @@ import { publicLocationPrecisionMeters, publicLocationWithHysteresis, type Publi
 import { isAwayFromPlace, PlaceAutoLeave, PLACE_IDLE_MS } from '../shared/place-leave-rules';
 import { quietStateFor } from '../shared/quiet-places';
 import type { LocalSearchSettings } from '../shared/nearby-local-search';
+import type { NearbyCard } from '../shared/nearby-v3-card';
+import { NEARBY_V3_DEFAULTS } from '../shared/nearby-v3-config';
 import type { LocationFollowMode, NativeRadioLink, RadioSnapshot } from './native-radio-link';
+import { NearbyClosePeople } from './nearby-close-people';
 import { NearbyLocalSearch } from './nearby-local-search';
 import type { GraphEvent } from '../core/device-graph/sync/graph-host';
 import { localPeerHostTestHooks, PeerHost, type PeerHostEvent, type PeerHostIdentity } from '../peer-host/peer-host';
@@ -41,7 +44,7 @@ import {
 import type { NearbyV3Runtime } from '../web/services/nearby-v3-runtime';
 import { UnattendedTalks } from '../peer-host/unattended-talks';
 import { DmHost, isDmCall, type DmCall, type DmContentPort, type DmHostPorts, type GuiCallMethod } from '../peer-host/dm-host';
-import { setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
+import { onP2PVersionMismatch, setP2PContactIdentityResolver } from '../web/services/p2p-webrtc-session';
 import { ATTACHMENT_SHARE_SENT_KEY, UnattendedMatches } from '../peer-host/unattended-matches';
 import { AttachmentShareEffects } from '../core/attachment-share-effects';
 import { attachmentShareKeyPayload, attachmentSharePayload } from '../core/attachment-share';
@@ -211,6 +214,7 @@ export class PeerHostService {
   private lastPollAt = 0;
   private nativeForeground: boolean | undefined;
   private readonly localSearch: NearbyLocalSearch | null;
+  private readonly closePeople: NearbyClosePeople;
   /** The window asked for Nearby (it stops it while the user is hidden). */
   private nearbyAsked = false;
   private hadListed = false;
@@ -231,6 +235,8 @@ export class PeerHostService {
   private readonly undecidedOfferMs = UNDECIDED_OFFER_MS;
   private readonly undecidedRetryMs = UNDECIDED_RETRY_MS;
   private undecidedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The look-up came due while the window was out of sight: done when it polls in front again (what it got already). */
+  private undecidedOwed: string[] | undefined;
   /** Talks (`talkId|from`) queued since the window joined: it has them, it is not given them twice. */
   private readonly offeredTalks = new Set<string>();
   /** Talks kept for the user while no window was open (`UnattendedTalks.keyOf` → when): the phone says so. */
@@ -248,6 +254,9 @@ export class PeerHostService {
   private readonly options: PeerHostServiceOptions;
   private readonly catchUp: BroadcastCatchUp;
   private readonly stopCoreChanges: (() => void) | undefined;
+  private readonly stopVersionNotices: () => void;
+  /** People whose too old app was reported in this run. */
+  private readonly toldTooOld = new Set<string>();
   constructor(options: PeerHostServiceOptions) {
     // An async callback from a retired service must never acquire the next device's core.
     this.options = {
@@ -273,6 +282,12 @@ export class PeerHostService {
     if (this.ownsBroadcastOn) this.stopCoreChanges = options.coreChanges?.onCoreChange(({ targets }) => {
       if (targets.includes('collection:myTalks')) this.catchUp.recheck();
     });
+    this.stopVersionNotices = onP2PVersionMismatch((event) => {
+      if (event.direction !== 'remote-too-old' || this.toldTooOld.has(event.otherUserId)) return;
+      this.toldTooOld.add(event.otherUserId);
+      this.log(`[peer-host] ${event.otherUserId.slice(0, 8)} has an app too old to talk to (${event.remoteVersion})`);
+      this.push({ type: 'peer-too-old', userId: event.otherUserId });
+    });
     this.unattended = new UnattendedTalks({
       core: (request) => this.options.core(request) as Promise<any>,
       identity: () => this.identity,
@@ -296,6 +311,18 @@ export class PeerHostService {
       conversationAdded: () => { void this.dm?.watchConversations(); },
       log: this.options.log ?? ((message) => console.warn(message)),
     });
+    this.closePeople = new NearbyClosePeople({
+      ownCard: () => this.nearby?.service.card() ?? null,
+      maxLifetimeMs: () => (this.settings?.nearbyConfig ?? NEARBY_V3_DEFAULTS).cardLifetimeMs,
+      open: (via) => {
+        const search = this.localSearch?.running ? this.localSearchSettings() : null;
+        return (via === 'lan' ? search?.lan : search?.wifiDirect) === true;
+      },
+      needsCard: (pub) => this.nearby?.service.needsCard(pub) ?? false,
+      onCard: (card) => { void this.nearby?.service.localCard(card).catch(() => undefined); },
+      changed: () => this.nearby?.service.closeChanged(),
+      log: (message) => this.log(message),
+    });
     this.localSearch = options.radio ? new NearbyLocalSearch({
       radio: options.radio,
       apiBase: options.apiBase,
@@ -308,6 +335,7 @@ export class PeerHostService {
         if (event.type === 'lan-peer' || (event.type === 'group' && event.state === 'client')) this.push({ type: 'local-peer' });
       },
       onReadinessGap: (gap) => { if (this.attended()) this.push({ type: 'local-search-gap', gap }); },
+      onSightings: (sightings) => { if (sightings) this.closePeople.heard(sightings); else this.closePeople.clear(); },
       log: (message) => this.log(message),
     }) : null;
     try { this.leftPlace = JSON.parse(this.storage.getItem(LEFT_PLACE_STORAGE_KEY) ?? 'null') as typeof this.leftPlace; } catch { /* damaged: the window's room stands */ }
@@ -318,6 +346,11 @@ export class PeerHostService {
   }
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
+
+  /** A phone next to me brought its Nearby card for mine (`NearbyClosePeople`). */
+  answerCard(body: unknown, remoteAddress: string): Promise<{ card: NearbyCard } | null> {
+    return this.retired || this.networkPaused ? Promise.resolve(null) : this.closePeople.answer(body, remoteAddress);
+  }
 
   get ownsBroadcastOn(): boolean { return this.options.broadcastOn === true; }
 
@@ -499,6 +532,7 @@ export class PeerHostService {
       verifyKeyCiphertext: async () => false,
       requestAttachment: async () => undefined,
       fetchAttachmentBytes: async () => unused(),
+      openAttachmentBytes: async () => unused(),
       storeFetched: () => undefined,
       attachmentFetched: () => undefined,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -565,10 +599,10 @@ export class PeerHostService {
     if (plan && (plan.moves || left) && here) {
       if (publicLocationPrecisionMeters(plan.areaMode) === null) return null; // Contacts only stays that, quiet or not
       this.square = publicLocationWithHysteresis(here, quiet === 'blur' ? 'regional' : plan.areaMode, this.square ?? plan.square);
-      return this.square ? { point: this.square, traveler: false } : null;
+      return this.square ? { point: this.square, traveler: plan.traveler } : null;
     }
     this.square = null;
-    if (left) return left.point ? { point: left.point, traveler: false } : null;
+    if (left) return left.point ? { point: left.point, traveler: plan?.traveler === true } : null;
     if (quiet === null) return this.settings?.position ?? null;
     return (quiet === 'blur' ? this.settings!.quiet!.blurred : this.settings!.quiet!.normal) ?? null;
   }
@@ -599,15 +633,16 @@ export class PeerHostService {
   }
 
   /**
-   * How closely the phone's service should follow where I am. The daily track is the node's own work,
-   * window or not; the rest a window that is open does itself.
+   * How closely the phone's service should follow where I am. With a window open: for the daily track, the rest the
+   * window does itself. With the app closed: not at all, unless that is switched on in Settings.
    */
   private followMode(): LocationFollowMode {
     const plan = this.settings?.location;
     if (!plan || !this.host || this.networkPaused || this.retired) return '';
-    if (plan.record && !plan.travelling) return 'track';
-    if (this.attended() || this.options.radio?.current()?.enabled !== true) return '';
-    return plan.moves || plan.place || this.settings?.quiet?.settings.places.length ? 'places' : '';
+    const record = plan.record && !plan.travelling;
+    if (this.attended()) return record ? 'track' : '';
+    if (!plan.whileClosed || this.options.radio?.current()?.enabled !== true) return '';
+    return record || plan.moves || plan.place || this.settings?.quiet?.settings.places.length ? 'places' : '';
   }
 
   /** The phone is somewhere else: quiet places, my Nearby card and the daily track follow. */
@@ -725,6 +760,8 @@ export class PeerHostService {
       if (kept.size) this.storage.setItem(storageKey, JSON.stringify([...kept]));
       else if (this.storage.getItem(storageKey) !== null) this.storage.removeItem(storageKey);
     }
+    // On disk before the phone hears of it: killed in between, the app forgot the question and alerted for it again.
+    this.storage.flush();
   }
 
   private clearWaiting(): void {
@@ -873,9 +910,11 @@ export class PeerHostService {
 
   private offerUndecidedIn(ms: number, exclude: string[] = []): void {
     clearTimeout(this.undecidedTimer);
+    this.undecidedOwed = undefined;
     this.undecidedTimer = setTimeout(() => {
       // With no window the node takes them itself (`takeUnattended`).
       if (this.attended()) void this.offerUndecided(exclude);
+      else this.undecidedOwed = exclude;
     }, ms);
     this.undecidedTimer.unref?.();
   }
@@ -1097,6 +1136,7 @@ export class PeerHostService {
   retire(keep = false): void {
     this.retired = true;
     this.stopCoreChanges?.();
+    this.stopVersionNotices();
     this.localSearch?.dispose();
     this.stopFixes?.();
     this.options.radio?.follow('');
@@ -1193,6 +1233,7 @@ export class PeerHostService {
     if (typeof ack === 'number' && ack <= this.seq) while (this.queue.length && this.queue[0]!.seq <= ack) this.queue.shift();
     this.activePolls += 1;
     this.lastPollAt = Date.now();
+    if (this.undecidedOwed && this.attended()) this.offerUndecidedIn(this.undecidedOfferMs, this.undecidedOwed);
     try {
       if (!this.retired && (this.nativeForeground === false || !this.queue.length) && waitMs > 0) {
         await new Promise<void>((resolve) => {
@@ -1368,6 +1409,7 @@ export class PeerHostService {
       pinnedAttestorKeys: () => this.settings?.pinnedAttestorKeys ?? [],
       // The node runs with no window; only an explicit pause from the GUI holds Nearby back.
       isPaused: () => this.settings?.paused === true,
+      closePubs: () => this.closePeople.pubs(),
     });
     if (!runtime) return false;
     this.nearby = runtime;

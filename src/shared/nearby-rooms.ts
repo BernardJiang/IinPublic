@@ -5,6 +5,12 @@ import { isPlaceRoomId } from './place-rooms';
  * is each phone's own list of the people nearest to it, so it has one local scope id and no hub
  * roster. Contacts only is the other local scope.
  */
+/**
+ * The size everyone starts with (owner 2026-12-28). Android and Google Play call a location
+ * "approximate" from an area of 3 km² on; this square has 9 km². The two smaller ones are "precise"
+ * by that definition: only for who picks one in Settings.
+ */
+export const NEARBY_DISTRICT_METERS = 3_000;
 export const NEARBY_NEIGHBORHOOD_METERS = 1_000;
 export const NEARBY_CLOSE_METERS = 400;
 /** Broader privacy choices for homes, workplaces, and other sensitive locations. */
@@ -19,20 +25,24 @@ export type NearbyPrivacyMode =
   | 'contacts-only'
   | 'neighborhood'
   | 'close-nearby'
+  | 'district'
   | 'citywide'
   | 'regional'
   | 'location-off';
 
 export type NearbyPublicMode = Extract<
   NearbyPrivacyMode,
-  'neighborhood' | 'close-nearby' | 'citywide' | 'regional'
+  'neighborhood' | 'close-nearby' | 'district' | 'citywide' | 'regional'
 >;
+
+export const DEFAULT_NEARBY_PUBLIC_MODE: NearbyPublicMode = 'district';
 
 /** How finely my public point is snapped (public-location.ts). */
 export function nearbyBasePrecisionMeters(mode: NearbyPublicMode): number {
   switch (mode) {
     case 'close-nearby': return NEARBY_CLOSE_METERS;
     case 'neighborhood': return NEARBY_NEIGHBORHOOD_METERS;
+    case 'district': return NEARBY_DISTRICT_METERS;
     case 'citywide': return NEARBY_CITYWIDE_METERS;
     case 'regional': return NEARBY_REGIONAL_METERS;
     default: throw new Error('location mode cannot participate in automatic Nearby');
@@ -42,6 +52,7 @@ export function nearbyBasePrecisionMeters(mode: NearbyPublicMode): number {
 export function isNearbyPublicMode(mode: NearbyPrivacyMode): mode is NearbyPublicMode {
   return mode === 'close-nearby'
     || mode === 'neighborhood'
+    || mode === 'district'
     || mode === 'citywide'
     || mode === 'regional';
 }

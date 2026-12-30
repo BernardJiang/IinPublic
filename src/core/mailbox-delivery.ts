@@ -1,3 +1,4 @@
+import { portableSha256Hex } from '../shared/portable-sha256';
 import type { DeliveryObservation } from './delivery-observation';
 
 export interface MailboxPostResult {
@@ -95,8 +96,10 @@ export const mailboxEnvelopeId = {
   conversationMessage(conversationId: string, messageId: string): string {
     return `mbx_dm_${nonEmpty(conversationId, 'conversationId')}_${nonEmpty(messageId, 'messageId')}`;
   },
+  /** The hub shows the IDs in a mailbox to anyone who asks: this one says neither who asked nor what. */
   supportQuestion(questionKey: string, askedBy: string, recipientId: string): string {
-    return `mbx_support_${nonEmpty(questionKey, 'questionKey')}_${nonEmpty(askedBy, 'askedBy')}_${nonEmpty(recipientId, 'recipientId')}`;
+    const names = [nonEmpty(questionKey, 'questionKey'), nonEmpty(askedBy, 'askedBy'), nonEmpty(recipientId, 'recipientId')];
+    return `mbx_support_${portableSha256Hex(JSON.stringify(names)).slice(0, 40)}`;
   },
 };
 

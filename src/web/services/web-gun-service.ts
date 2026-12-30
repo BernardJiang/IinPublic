@@ -18,11 +18,6 @@ import {
   type SeaPrivateIdentityMaterial,
   type SeaPublicIdentity,
 } from '../../shared/p2p-runtime';
-import {
-  migrateRecord,
-  type SchemaKind,
-  type VersionedRecord,
-} from '../../shared/p2p-schema-migrations';
 import { assertTechSupportDmPair } from '../../shared/techsupport';
 import {
   BrowserIdentityCustodyStore,
@@ -476,12 +471,12 @@ export class WebGunService extends EventEmitter {
   /**
    * Native (OPEN-91 P5): the app's embedded node holds the device's one Gun and its core. The
    * WebView then runs no Gun — `getGun()` is a thin client of the node's (`remote-gun.ts`) — and no
-   * worker, unless its old data still has to be copied to the node (`keepWorker`).
+   * worker.
    */
-  private nativeNode: { token: string; baseUrl: string; core: (request: CoreRequest) => Promise<any>; channel?: DeviceChannel | null; keepWorker: boolean } | null = null;
+  private nativeNode: { token: string; baseUrl: string; core: (request: CoreRequest) => Promise<any>; channel?: DeviceChannel | null } | null = null;
   private readonly privateSubscribers = new Map<string, Set<(data: any) => void>>();
 
-  useNativeNode(node: { token: string; baseUrl: string; core: (request: CoreRequest) => Promise<any>; channel?: DeviceChannel | null; keepWorker: boolean }): void {
+  useNativeNode(node: { token: string; baseUrl: string; core: (request: CoreRequest) => Promise<any>; channel?: DeviceChannel | null }): void {
     this.nativeNode = node;
   }
 
@@ -497,16 +492,6 @@ export class WebGunService extends EventEmitter {
       this.gun = new RemoteGun(this.nativeNode.channel ? channelGunTransport(this.nativeNode.channel, http) : http);
       this.connected = true;
       console.log('🔗 Gun: the app node’s (no Gun in the WebView)');
-      if (this.nativeNode.keepWorker) {
-        // Only to copy what an earlier version kept in the WebView over to the node.
-        try {
-          await this.bridge.init({ hubUrl: this.peers[0], isolated: true });
-          this.bridgeReady = true;
-        } catch (bridgeErr) {
-          this.bridgeReady = false;
-          console.warn('⚠️ WebView worker unavailable — nothing to copy from it:', bridgeErr);
-        }
-      }
       return;
     }
     // The page's Gun is the core worker's (OPEN-91 P6): one Gun on the device, persisted to
@@ -1476,39 +1461,6 @@ export class WebGunService extends EventEmitter {
   }
 
   /** Active session pair after `ensureKeypairAndAuth()`. */
-  /**
-   * Copies the WebView worker's private records to the app's node (OPEN-91 P5): each decrypted by
-   * the worker, re-encrypted here, stored on the node unless it already has that record.
-   */
-  async copyPrivateFromWorker(workerCallTimeoutMs = 45_000): Promise<number> {
-    if (!this.nativeNode || !this.bridgeReady || !this.seaPair) return 0;
-    // Each WebView-store call gives up after `workerCallTimeoutMs`: a store that no longer answers
-    // must fail this attempt quickly rather than hold start-up (gui-responsiveness-audit.md).
-    const bounded = <T>(work: Promise<T>, what: string): Promise<T> => Promise.race([
-      work,
-      new Promise<T>((_, reject) => setTimeout(
-        () => reject(new Error(`${what}: the WebView store did not answer in ${workerCallTimeoutMs} ms`)),
-        workerCallTimeoutMs,
-      )),
-    ]);
-    let copied = 0;
-    for (const key of await bounded(this.bridge.privateKeys(), 'privateKeys')) {
-      if (await this.nativeNode.core({ name: 'private.get', key })) continue;
-      const value = await bounded(this.bridge.getPrivate(key), `private ${key}`);
-      if (value === null || value === undefined) continue;
-      await this.putPrivate(key, value);
-      copied += 1;
-    }
-    return copied;
-  }
-
-  /** Shuts the WebView's worker down for good: the app's node holds everything (OPEN-91 P5). */
-  retireWorker(): void {
-    if (!this.bridgeReady) return;
-    this.bridge.terminate();
-    this.bridgeReady = false;
-  }
-
   /** A device-local value (the user id and cached-user mirrors): the node's core, else the worker. */
   async getDeviceLocal(path: string): Promise<any> {
     if (this.nativeNode) return this.nativeNode.core({ name: 'device.get', path });
@@ -1560,20 +1512,5 @@ export class WebGunService extends EventEmitter {
     await this.persistCustodyRecord(pair, parsed.custody);
     this.seaPair = pair;
     return toPublicSeaIdentity(pair as SeaPrivateIdentityMaterial);
-  }
-
-  /**
-   * P2P-X: Run the schema migrator on a Gun-loaded record before returning it
-   * to callers.  If the record is already at the current schema version this is
-   * a cheap identity pass-through.
-   *
-   * Usage:
-   *   const record = this.migrateOnRead('presence', rawRecord);
-   */
-  migrateOnRead<T extends Record<string, unknown>>(
-    kind: SchemaKind,
-    record: T,
-  ): T & VersionedRecord {
-    return migrateRecord(kind, record);
   }
 }

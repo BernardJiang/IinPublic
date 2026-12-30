@@ -2,6 +2,7 @@
  * Nearby v3 core (docs/design/nearby-and-place-chatrooms.md §3.7): manifest tunables, the pyramid,
  * signed cards, ranking, and one person's list with digests and gossip offers.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { snapPublicLocation, type PublicLocation } from '../../shared/public-location';
@@ -39,6 +40,7 @@ function card(pub: string, point: PublicLocation, issuedAtMs = NOW, scope: Nearb
     scope,
     issuedAt: new Date(issuedAtMs).toISOString(),
     expiresAt: new Date(issuedAtMs + LIFETIME).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }
@@ -108,6 +110,21 @@ describe('Nearby v3 cards', () => {
   let pair: SeaSigningPair;
   beforeAll(async () => { pair = await SEA.pair() as SeaSigningPair; });
 
+  it('says which app made it, signed; a card of an older app that did not say it still verifies', async () => {
+    const now = new Date(NOW);
+    const input = { userId: 'u1', pair, point: SD, lifetimeMs: LIFETIME, now };
+    const check = { maxLifetimeMs: LIFETIME, now };
+    const signed = await createNearbyCard(input);
+    expect(signed.appVersion).toBe(APP_VERSION);
+    const old = await createNearbyCard({ ...input, appVersion: '1.0.499' });
+    expect((await verifyNearbyCard({ ...old, appVersion: APP_VERSION }, check)).ok).toBe(false);
+    // The hub goes on serving them to each other.
+    const silent = await createNearbyCard({ ...input, appVersion: '' });
+    expect(silent).not.toHaveProperty('appVersion');
+    expect((await verifyNearbyCard(silent, check)).ok).toBe(true);
+    expect((await verifyNearbyCard({ ...silent, appVersion: APP_VERSION }, check)).ok).toBe(false);
+  });
+
   it('verifies a signed card and rejects tampering, an expired card and an over-long lifetime', async () => {
     const now = new Date(NOW);
     const signed = await createNearbyCard({ userId: 'u1', pair, point: SD, lifetimeMs: LIFETIME, now });
@@ -147,6 +164,16 @@ describe('Nearby v3 list', () => {
     expect(list.size).toBe(0);
   });
 
+  it('leaves out people whose app is too old to be reached, also when they are close by', () => {
+    const list = new NearbyList(owner('me'), { capacity: 10 });
+    list.setClose(['old']);
+    const old = { ...card('old', SD), appVersion: '1.0.499' };
+    const { appVersion: _none, ...silent } = card('silent', SD);
+    expect(list.useful([old, silent, card('new', SD)], NOW).map((entry) => entry.pub)).toEqual(['new']);
+    list.merge([old, silent, card('new', SD)], NOW);
+    expect(list.entries().map((entry) => entry.card.pub)).toEqual(['new']);
+  });
+
   it('says which incoming cards are useful: new and good enough, or fresher', () => {
     const list = new NearbyList(owner('me'), { capacity: 2 });
     list.merge([card('a', SD), card('b', SD_NEXT)], NOW);
@@ -178,6 +205,71 @@ describe('Nearby v3 list', () => {
       receiver: owner('r'), digest, ownCard: null, swapCards: 10, refreshMs: NEARBY_V3_DEFAULTS.cardRefreshMs, nowMs: later,
     });
     expect(refresh.map((entry) => entry.pub)).toContain('a');
+  });
+
+  describe('people close by (NEAR-1)', () => {
+    const pubs = (list: NearbyList) => list.entries().map((entry) => entry.card.pub);
+    const onlyClose = (list: NearbyList) => list.entries().filter((entry) => list.onlyBecauseClose(entry)).map((entry) => entry.card.pub);
+
+    it('belong on the list from anywhere: outside my area and past the end of a full list', () => {
+      const list = new NearbyList({ ...owner('me'), area: SD }, { capacity: 3 });
+      list.setClose(['la']);
+      list.merge([card('la', LA), card('a', SD), card('b', SD), card('c', SD), card('far', LA)], NOW);
+      expect(pubs(list)).toHaveLength(3);
+      expect(pubs(list)).toContain('la');
+      expect(pubs(list)).not.toContain('far');
+      expect(onlyClose(list)).toEqual(['la']);
+      // A full list still takes them in, and nobody pushes them out.
+      const full = new NearbyList(owner('me'), { capacity: 2 });
+      full.setClose(['la']);
+      full.merge([card('a', SD), card('b', SD)], NOW);
+      expect(full.useful([card('la', LA), card('far', LA)], NOW).map((entry) => entry.pub)).toEqual(['la']);
+      full.merge([card('la', LA), card('c', SD)], NOW);
+      expect(pubs(full)).toHaveLength(2);
+      expect(pubs(full)).toContain('la');
+    });
+
+    it('leave when they went away, unless their point keeps them', () => {
+      const list = new NearbyList({ ...owner('me'), area: SD }, { capacity: 5 });
+      list.setClose(['la', 'a']);
+      list.merge([card('la', LA), card('a', SD)], NOW);
+      expect(onlyClose(list)).toEqual(['la']);
+      expect(list.setClose([])).toBe(true);
+      expect(pubs(list)).toEqual(['a']);
+      expect(list.setClose(['a'])).toBe(false);
+    });
+
+    it('are neither told to anybody nor marked: same key, same place in the order, no digest, no offer', () => {
+      const cards = [card('la', LA), card('a', SD), card('b', SD_NEXT)];
+      const plain = new NearbyList(owner('me'), { capacity: 5 });
+      plain.merge(cards, NOW);
+      const list = new NearbyList(owner('me'), { capacity: 5 });
+      list.setClose(['la', 'b']);
+      list.merge(cards, NOW);
+      expect(list.entries()).toEqual(plain.entries());
+      expect(list.digest(NOW)).toEqual(plain.digest(NOW));
+
+      const crowded = new NearbyList({ ...owner('me'), area: SD }, { capacity: 5 });
+      crowded.setClose(['la']);
+      crowded.merge(cards, NOW);
+      expect(pubs(crowded)).toContain('la');
+      expect(parseNearbyDigest(crowded.digest(NOW), NOW).size).toBe(1);
+      const offer = crowded.offerFor({
+        receiver: owner('r'), digest: new NearbyList(owner('r'), { capacity: 5 }).digest(NOW), ownCard: null, swapCards: 10, refreshMs: 0, nowMs: NOW,
+      });
+      expect(offer.map((entry) => entry.pub)).toEqual(['a']);
+    });
+
+    it('do not move the boundary of my group, and do not come back from an earlier group', () => {
+      const list = new NearbyList(owner('me'), { capacity: 5 });
+      list.setClose(['la']);
+      list.merge([card('la', LA), card('a', SD), card('b', SD_NEXT)], NOW);
+      expect(list.lastKey()).toEqual(list.get('b')!.key);
+      list.setOwner({ ...owner('me'), after: list.lastKey()!, excludedPubs: ['la', 'a', 'b'] });
+      expect(list.size).toBe(0);
+      list.merge([card('la', LA)], NOW);
+      expect(list.size).toBe(0);
+    });
   });
 
   it('ranks a Place list by hash order alone and empties on a scope change', () => {

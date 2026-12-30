@@ -3,11 +3,13 @@
  * target, for Relationship & Credit (owner, 2026-12-25: no buttons in the middle of the page).
  */
 import type { KnownPerson } from '../../shared/types';
+import { avatarMarksHtml } from './avatar-marks';
 import { avatarInnerHtml, nameInitial } from './profile-avatar';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
 export type PersonHeadInput = {
+  userId: string;
   name: string;
   /** "Friends", "No relationship set"; for TechSupport what the row opens. */
   relation: string;
@@ -26,7 +28,7 @@ export function personHeadElement(input: PersonHeadInput, open: () => void): HTM
   row.title = input.opens;
   const notes = String(input.known?.notes || '').trim();
   row.innerHTML = `
-    <span class="user-avatar is-other" id="peer-avatar">${avatarInnerHtml(undefined, nameInitial(input.name), escapeHtml)}</span>
+    <span class="chatroom-member-avatar-wrap"><span class="user-avatar is-other" id="peer-avatar">${avatarInnerHtml(undefined, nameInitial(input.name), escapeHtml)}</span>${avatarMarksHtml(input.userId, input.text)}</span>
     <span class="person-head-lines">
       <span class="person-head-relation contact-context-relationship one-line">${escapeHtml(input.relation)}</span>
       <span class="person-head-alike" id="peer-alike" hidden></span>

@@ -30,6 +30,10 @@ export class BroadcastCatchUp {
   /** People whose link has just opened: served at once, whatever the retry timer says. */
   private readonly linked = new Set<string>();
   private linkTimer: ReturnType<typeof setTimeout> | undefined;
+  /** People a link is being opened to, or who wait for their turn (`toDial`). */
+  private readonly dialing = new Set<string>();
+  private toDial: Array<{ peerId: string; pub: string }> = [];
+  private dials = 0;
   private generation = 0;
   private roomId: string | undefined;
   private sharedMembers = new Set<string>();
@@ -66,6 +70,8 @@ export class BroadcastCatchUp {
     this.linked.clear();
     clearTimeout(this.linkTimer);
     this.linkTimer = undefined;
+    for (const { peerId } of this.toDial) this.dialing.delete(peerId);
+    this.toDial = [];
     this.generation += 1;
     this.attempts = 0;
     this.retryAt = 0;
@@ -106,6 +112,32 @@ export class BroadcastCatchUp {
     if (!this.roomId || !this.ports.allowed()) return;
     this.linked.add(peerId);
     this.armLinked();
+  }
+
+  /**
+   * Opens links beside the pass, a few at a time. No pass waits for them: somebody who had just left
+   * held a new Talk back from everybody else for up to 11 s (P30 and PH-1, 2026-12-29). Whoever
+   * answers is served through `linkOpened`, the others at the pass's next try.
+   */
+  private dial(host: PeerHost, peerId: string, pub: string): void {
+    if (this.dialing.has(peerId)) return;
+    this.dialing.add(peerId);
+    this.toDial.push({ peerId, pub });
+    this.dialNext(host);
+  }
+
+  private dialNext(host: PeerHost): void {
+    while (this.dials < PEER_BATCH && this.toDial.length) {
+      const { peerId, pub } = this.toDial.shift()!;
+      if (!this.audience(host)?.peers.has(peerId)) { this.dialing.delete(peerId); continue; }
+      this.dials += 1;
+      void Promise.resolve(host.mesh.openPersonalLink(peerId, 5_000, pub)).catch(() => false).then((open) => {
+        this.dials -= 1;
+        this.dialing.delete(peerId);
+        if (open) this.linkOpened(peerId);
+        this.dialNext(host);
+      });
+    }
   }
 
   /** A pass has ended, and something new came up meanwhile: everybody is served again now. */
@@ -221,17 +253,22 @@ export class BroadcastCatchUp {
     if (!current() || !talkIds.length) return false;
     let retry = false;
 
-    for (let offset = 0; offset < pending.length; offset += PEER_BATCH) {
+    // Whoever can be served now, first those whose link carries Talks already.
+    const linked = pending.filter((peerId) => host.mesh.isLiveNeighbor(peerId))
+      .sort((a, b) => Number(host.graph.isOpen(b)) - Number(host.graph.isOpen(a)));
+    for (const peerId of pending) {
+      if (host.mesh.isLiveNeighbor(peerId)) continue;
+      retry = true;
+      const pub = isPersonalListScope(roomId) && audience.peers.get(peerId)?.pub;
+      if (pub) this.dial(host, peerId, pub);
+    }
+    for (let offset = 0; offset < linked.length; offset += PEER_BATCH) {
       if (!current()) break;
       const ready: string[] = [];
-      await Promise.all(pending.slice(offset, offset + PEER_BATCH).map(async (peerId) => {
+      await Promise.all(linked.slice(offset, offset + PEER_BATCH).map(async (peerId) => {
         const active = current();
         if (!active || !this.permitted(active, me, peerId)) return;
-        if (!host.mesh.isLiveNeighbor(peerId) && isPersonalListScope(roomId)) {
-          const pub = active.peers.get(peerId)?.pub;
-          if (pub) await host.mesh.openPersonalLink(peerId, 5_000, pub);
-        }
-        if (current() && host.mesh.isLiveNeighbor(peerId) && await host.graph.open(peerId)) ready.push(peerId);
+        if (host.mesh.isLiveNeighbor(peerId) && await host.graph.open(peerId)) ready.push(peerId);
         else retry = true;
       }));
       const complete = new Set(ready);

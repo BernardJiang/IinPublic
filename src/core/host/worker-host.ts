@@ -16,7 +16,10 @@ import { listenersAddedBy } from '../gun-listeners';
 import { cancelSharingRead } from '../sharing-interests';
 import { installSharingPolicy } from '../sharing-policy';
 import { coordinateWorker } from './worker-coordinator';
-import { CoreRuntime } from '../core-runtime';
+import { CORE_SETTLE_WAIT_MS, CoreRuntime } from '../core-runtime';
+import { gunNodeStore } from '../device-graph/node-store';
+import { logPositionPrefix, readLogPositions, writeKeptLogs } from '../device-graph/sync/kept-logs';
+import { listSouls } from '../gun-soul-list';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
 import { startSignalSweep } from '../../shared/gun-signal-sweep';
 
@@ -348,6 +351,26 @@ coordinateWorker(scope, { disconnect, async receive(clientId, message, emit) {
       case 'core':
         if (!coreRuntime) throw new Error('device core not ready');
         reply(id, null, await coreRuntime.request(payload as CoreRequest));
+        break;
+      case 'stopForErase': {
+        // Everything but the ID goes (FEAT-14). Stopped for good; asked again it only reads again.
+        if (!coreRuntime) throw new Error('device core not ready');
+        coreRuntime.wakePull();
+        coreRuntime.quiesce();
+        if (!await coreRuntime.settled(CORE_SETTLE_WAIT_MS)) {
+          coreRuntime.resume();
+          throw new Error(`device erase timed out waiting for core requests: ${coreRuntime.pendingNames().join(', ')}`);
+        }
+        coreRuntime.retire();
+        const { Radisk } = scope;
+        const souls = await listSouls(gun, logPositionPrefix(), Radisk?.has?.[String(gun?._?.opt?.file ?? 'radata')], Radisk?.Radix ?? scope.Radix);
+        reply(id, null, await readLogPositions(gunNodeStore(gun, { missWaitMs: 0 }), souls, payload.privateKey));
+        break;
+      }
+      case 'putKeptLogs':
+        await writeKeptLogs(gunNodeStore(gun, { missWaitMs: 0 }), payload.logs);
+        await waitForIndexedDbWriteDrain();
+        reply(id, null, { ok: true });
         break;
       case 'put':
         await gunPut(payload.path, payload.data);

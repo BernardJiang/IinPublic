@@ -11,9 +11,12 @@
  * DataChannel whose delivery the test controls.
  */
 import SEA from 'gun/sea';
+import * as nativeHostInfo from '../../web/ui/native-host-info';
 import {
+  onP2PVersionMismatch,
   P2PConversationSession,
   setP2PContactIdentityResolver,
+  type P2PVersionMismatchEvent,
 } from '../../web/services/p2p-webrtc-session';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 
@@ -134,6 +137,38 @@ describe('P2P session encrypted handshake across a reconnect', () => {
     bob.dispose();
     await Promise.all(ended);
     alice.dispose();
+  });
+
+  it('refuses an app that is too old, but lets it learn that there is a newer one', async () => {
+    const [alice, bob] = sessions();
+    const events: P2PVersionMismatchEvent[] = [];
+    const stop = onP2PVersionMismatch((event) => events.push(event));
+    const version = jest.spyOn(nativeHostInfo, 'readNativeHostInfo');
+    // Alice's app is an old one: hers is the first handshake made.
+    version.mockReturnValueOnce({ version: '1.0.499', platform: 'web' });
+    try {
+      const [ca, cb] = channelPair();
+      for (const [session, channel] of [[alice, ca], [bob, cb]] as const) {
+        internals(session).dc = channel;
+        internals(session).attachDataChannel(channel);
+      }
+      ca.onopen?.();
+      await pumpUntil(ca, cb, () => cb.peer !== null && version.mock.calls.length > 0);
+      cb.onopen?.();
+      await pumpUntil(ca, cb, () => internals(bob).getState() === 'failed' && events.length > 1);
+      expect(internals(bob).getState()).toBe('failed');
+      expect(internals(bob).secureSessionConfirmed).toBe(false);
+      expect(internals(alice).secureSessionConfirmed).toBe(false);
+      expect(events.map(({ otherUserId, direction }) => ({ otherUserId, direction }))).toEqual(expect.arrayContaining([
+        { otherUserId: 'alice', direction: 'remote-too-old' },
+        { otherUserId: 'bob', direction: 'local-older' },
+      ]));
+    } finally {
+      version.mockRestore();
+      stop();
+      alice.dispose();
+      bob.dispose();
+    }
   });
 
   it('agrees on one session on a fresh channel', async () => {

@@ -1,171 +1,112 @@
 import { nextMessageTime } from '../../shared/message-time';
 import type { Message } from '../../shared/types';
 import type { ConversationTransportMode } from '../../shared/p2p-runtime';
+import { supportChatUser, type SupportMessage } from '../../shared/support-mail';
 import type { ConversationTransport, SendMessageOptions } from './web-conversation-service';
-import { pageBackendApiBase, WebGunService } from './web-gun-service';
-import {
-  StarGunConversationTransport,
-  type ConversationMessageWire,
-} from './star-gun-conversation-transport';
-import { throttleWhileHidden } from './throttle-while-hidden';
+import type { WebGunService } from './web-gun-service';
+import { StarGunConversationTransport, type ConversationMessageWire } from './star-gun-conversation-transport';
 
-import { fetchWithTimeout } from './fetch-with-timeout';
+/** Where a message of mine goes once it is saved here (`support-mail-service.ts`). */
+export interface SupportMailbox {
+  hold(conversationId: string, message: SupportMessage): { post(): Promise<void>; forget(): void };
+  resend(): Promise<number>;
+  stop(): void;
+}
 
-/** Every hub call here gives up after 15 s (docs/testing/gui-responsiveness-audit.md F16). */
-const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 15_000);
-type SupportWire = ConversationMessageWire & { supportMessage?: boolean };
-
-/** After a message, the server is polled every 5 s for this long; then every 30 s. */
-const TECHSUPPORT_ACTIVE_WINDOW_MS = 2 * 60_000;
-const TECHSUPPORT_QUIET_POLL_MS = 30_000;
+type Chat = { messages: Map<string, Message>; listeners: Set<(messages: Message[]) => void> };
 
 /**
- * P2P-N: TechSupport is the only server-durable chat channel (spec §19.7).
- * Gun local replica + server message store.
+ * The chat with TechSupport (spec §19.7, UI-45): each side keeps its own copy in its private store, and the
+ * messages travel encrypted through the mailbox. There is no copy on a server.
  */
 export class TechSupportConversationTransport implements ConversationTransport {
   mode: ConversationTransportMode = 'star-gun';
 
   private readonly gunStore: StarGunConversationTransport;
-  private readonly apiBase: string;
-  private lastSentAt = 0;
-  /** The messages last shown in each chat: a new one is timed after them. */
-  private readonly shown = new Map<string, readonly Message[]>();
+  private readonly chats = new Map<string, Chat>();
+  private mailbox: SupportMailbox | undefined;
 
-  constructor(
-    gunService: WebGunService,
-    apiBase?: string,
-  ) {
+  constructor(gunService: WebGunService) {
     this.gunStore = new StarGunConversationTransport(gunService);
-    this.apiBase = apiBase || pageBackendApiBase();
   }
 
-  private async persistToServer(conversationId: string, wire: SupportWire): Promise<void> {
-    const res = await boundedFetch(`${this.apiBase}/api/support/messages/${encodeURIComponent(conversationId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: wire.id,
-        senderId: wire.senderId,
-        text: wire.text,
-        timestamp: wire.timestamp,
-        channel: wire.channel,
-        // Was dropped here previously — loadFromServer then reconstructed every message with
-        // isFromChatbot: false, and this transport's 5s poll merge (serverMessages applied AFTER
-        // latestGunMessages, same id wins) silently overwrote the correct Gun-sourced value.
-        ...(wire.isFromChatbot ? { isFromChatbot: true } : {}),
-      }),
+  setMailbox(mailbox: SupportMailbox): void { this.mailbox = mailbox; }
+  resend(): Promise<number> { return this.mailbox?.resend() ?? Promise.resolve(0); }
+  stop(): void { this.mailbox?.stop(); }
+
+  /** Done once the message is safe here and noted as still to deliver; the network is not waited for. */
+  async sendMessage(conversationId: string, senderId: string, text: string, opts?: SendMessageOptions): Promise<void> {
+    if (!this.mailbox) throw new Error('The chat with TechSupport is not ready yet');
+    const wire = await this.gunStore.buildMessage(conversationId, senderId, text, {
+      // Named, so that nobody is looked up: the letter is what gets encrypted, not this record.
+      ...opts, otherUserId: supportChatUser(conversationId) || conversationId,
+      channel: 'public', transport: this.mode, sentAt: this.nextTime(conversationId),
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`TechSupport server persist failed: ${res.status} ${body}`);
+    const letter = this.mailbox.hold(conversationId, wire);
+    try {
+      await this.keep(conversationId, wire);
+    } catch (error) {
+      letter.forget();
+      throw error;
     }
+    void letter.post();
   }
 
-  private async loadFromServer(conversationId: string): Promise<Message[]> {
-    const res = await boundedFetch(
-      `${this.apiBase}/api/support/messages/${encodeURIComponent(conversationId)}`,
-      { cache: 'no-store' },
-    );
-    if (!res.ok) return [];
-    const body = (await res.json()) as {
-      messages?: Array<{
-        id: string;
-        senderId: string;
-        text: string;
-        timestamp: string;
-        channel?: string;
-        isFromChatbot?: boolean;
-      }>;
-    };
-    return (body.messages || []).map((m) => ({
-      id: m.id,
-      senderId: m.senderId,
-      text: m.text,
-      timestamp: new Date(m.timestamp),
-      channel: (m.channel as Message['channel']) || 'public',
+  /** Save a message that is not sent from here: one that arrived, the greeting, an instant answer. */
+  async keep(conversationId: string, wire: ConversationMessageWire): Promise<void> {
+    await this.gunStore.putMessageRecord(conversationId, wire);
+    // The store tells its subscribers too, but under load that word can get lost.
+    this.show(conversationId, [{
+      id: wire.id,
+      senderId: wire.senderId,
+      text: wire.text,
+      timestamp: new Date(wire.timestamp),
+      channel: 'public',
       readBy: [],
-      isFromChatbot: !!m.isFromChatbot,
-    }));
+      isFromChatbot: !!wire.isFromChatbot,
+    }]);
   }
 
-  async sendMessage(
-    conversationId: string,
-    senderId: string,
-    text: string,
-    opts?: SendMessageOptions,
-  ): Promise<void> {
-    const wire = await this.gunStore.buildAndPersistMessage(conversationId, senderId, text, {
-      ...opts,
-      transport: this.mode,
-      sentAt: nextMessageTime(this.shown.get(conversationId) ?? []),
-    });
-    const supportWire: SupportWire = { ...wire, supportMessage: true };
-    this.lastSentAt = Date.now();
-    await this.persistToServer(conversationId, supportWire);
-    console.log(`📤 TechSupport message sent in ${conversationId}`);
+  /** A time after everything shown in this chat, whatever the clocks of the two sides say. */
+  nextTime(conversationId: string): Date {
+    return nextMessageTime([...(this.chats.get(conversationId)?.messages.values() ?? [])]);
   }
 
-  subscribeToMessages(
-    conversationId: string,
-    callback: (messages: Message[]) => void,
-    myUserId?: string,
-  ): () => void {
-    let disposed = false;
-    // Messages known from the live Gun subscription — a message can legitimately live here
-    // and NEVER reach the server (e.g. the local-only welcome greeting, K2-2, or a message
-    // whose server persist failed/hasn't completed yet). The poll/initial-load paths below
-    // used to call `mergeAndNotify(serverOnly)`, i.e. pass the server-only snapshot in as if
-    // it were this Gun snapshot — silently dropping any Gun-only message from the merged
-    // result on every 5s tick, so it would flash in (from the live Gun push) and then vanish
-    // (on the next poll). Caching the latest Gun snapshot here and always merging against it
-    // (never substituting it) fixes that.
-    let latestGunMessages: Message[] = [];
-    let lastCount = -1;
-    // A message seen or sent within the last two minutes: a conversation is going on.
-    let lastActivityAt = Date.now();
-    const mergeAndNotify = async () => {
-      if (disposed) return;
-      const serverMessages = await this.loadFromServer(conversationId);
-      const byId = new Map<string, Message>();
-      for (const m of [...latestGunMessages, ...serverMessages]) {
-        byId.set(m.id, m);
-      }
-      const merged = [...byId.values()].sort(
-        (a, b) => a.timestamp.getTime() - b.timestamp.getTime() || String(a.id).localeCompare(String(b.id)),
-      );
-      this.shown.set(conversationId, merged);
-      if (merged.length !== lastCount) {
-        if (lastCount >= 0) lastActivityAt = Date.now();
-        lastCount = merged.length;
-      }
-      callback(merged);
-    };
-
-    const unsubscribeGun = this.gunStore.subscribeToMessages(
-      conversationId,
-      (msgs) => {
-        latestGunMessages = msgs;
-        void mergeAndNotify();
-      },
-      myUserId,
-    );
-
-    void mergeAndNotify();
-
-    // The live Gun subscription still pushes; the server poll slows while hidden, and to every
-    // 30 s once nobody has written for two minutes (OPEN-73). Sending a message (any new message
-    // in the merge) brings it back to 5 s.
-    const poll = setInterval(throttleWhileHidden(() => {
-      void mergeAndNotify();
-    }, 60_000, {
-      visibleMs: () => (Date.now() - Math.max(lastActivityAt, this.lastSentAt) < TECHSUPPORT_ACTIVE_WINDOW_MS ? 0 : TECHSUPPORT_QUIET_POLL_MS),
-    }), 5000);
-
+  subscribeToMessages(conversationId: string, callback: (messages: Message[]) => void, myUserId?: string): () => void {
+    const { listeners, messages } = this.chat(conversationId);
+    const listener = (shown: Message[]) => callback(shown);
+    listeners.add(listener);
+    if (messages.size) listener(this.sorted(conversationId));
+    const unsubscribe = this.gunStore.subscribeToMessages(conversationId, (saved) => this.show(conversationId, saved, true), myUserId);
     return () => {
-      disposed = true;
-      clearInterval(poll);
-      unsubscribeGun();
+      listeners.delete(listener);
+      unsubscribe();
     };
+  }
+
+  private chat(conversationId: string): Chat {
+    let chat = this.chats.get(conversationId);
+    if (!chat) this.chats.set(conversationId, chat = { messages: new Map(), listeners: new Set() });
+    return chat;
+  }
+
+  private sorted(conversationId: string): Message[] {
+    return [...this.chat(conversationId).messages.values()].sort(
+      (a, b) => a.timestamp.getTime() - b.timestamp.getTime() || String(a.id).localeCompare(String(b.id)),
+    );
+  }
+
+  /** `always`: tell the listeners even without news, so that an empty chat is known to be empty. */
+  private show(conversationId: string, messages: readonly Message[], always = false): void {
+    const chat = this.chat(conversationId);
+    let news = always;
+    for (const message of messages) {
+      const before = chat.messages.get(message.id);
+      if (!before || before.text !== message.text) news = true;
+      chat.messages.set(message.id, { ...before, ...message });
+    }
+    if (!news) return;
+    const shown = this.sorted(conversationId);
+    for (const listener of [...chat.listeners]) listener(shown);
   }
 }

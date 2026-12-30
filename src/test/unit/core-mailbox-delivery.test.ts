@@ -195,6 +195,10 @@ describe('mailbox delivery core', () => {
     expect(mailboxEnvelopeId.attachmentShare('m1')).toBe('mbx_share_m1');
     expect(mailboxEnvelopeId.blockSignal('s1', 'u1')).toBe('blocksig_s1_u1');
     expect(mailboxEnvelopeId.conversationMessage('c1', 'm1')).toBe('mbx_dm_c1_m1');
-    expect(mailboxEnvelopeId.supportQuestion('q1', 'asker', 'operator')).toBe('mbx_support_q1_asker_operator');
+    // Anyone can list the IDs in a mailbox: this one says neither who asked nor what, and stays the same.
+    const id = mailboxEnvelopeId.supportQuestion('q1', 'asker', 'operator');
+    expect(id).toMatch(/^mbx_support_[0-9a-f]{40}$/);
+    expect(mailboxEnvelopeId.supportQuestion('q1', 'asker', 'operator')).toBe(id);
+    expect(mailboxEnvelopeId.supportQuestion('q1', 'asker', 'helper')).not.toBe(id);
   });
 });

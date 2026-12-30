@@ -3,6 +3,7 @@
  * converging by gossip from the hub's introductions — the same check as the model's unit gate
  * (nearby-gossip-personal-lists.test.ts), on the real modules.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import { buildLinkAttestation, type LinkCrypto } from '../../shared/identity-linking';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
@@ -45,6 +46,7 @@ function card(pub: string, point: PublicLocation, issuedAtMs = NOW, scope: Nearb
     scope,
     issuedAt: new Date(issuedAtMs).toISOString(),
     expiresAt: new Date(issuedAtMs + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub } as NearbyCard['proof'],
   };
 }
@@ -166,6 +168,18 @@ describe('Nearby v3 hub', () => {
 
     expect(hub.ingest(card('regional', regional), NOW + 1)).toMatchObject({ nearby: 2, online: 3 });
     expect(hub.ingest(card('north', closeNorth), NOW + 1)).toMatchObject({ nearby: 1, online: 3 });
+  });
+
+  it('a late goodbye for an older card does not remove the newer one (BUG-35)', async () => {
+    const pair = await SEA.pair() as SeaSigningPair;
+    const hub = new NearbyV3Hub(NEARBY_V3_DEFAULTS);
+    const sign = (now: Date) => createNearbyCard({ userId: 'back-again', pair, point: SD, scopeRevision: 1, lifetimeMs: NEARBY_V3_DEFAULTS.cardLifetimeMs, now });
+    const [first, second] = [new Date('2026-12-28T12:00:00Z'), new Date('2026-12-28T12:00:05Z')];
+    const [older, newer] = [await sign(first), await sign(second)];
+    await hub.heartbeat(older, first);
+    await hub.heartbeat(newer, second);
+    await expect(hub.leave(older, second)).resolves.toMatchObject({ online: 1 });
+    await expect(hub.leave(newer, second)).resolves.toMatchObject({ online: 0 });
   });
 
   it('counts a mutually linked device pair once and keeps it live until both writers leave', async () => {

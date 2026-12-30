@@ -11,7 +11,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 | Category in [TODO.md](TODO.md) | Yours |
 |---|---|
-| 1. Bug fixes | Google Play's background-location form and video (BUG-6); security reviewer (OPEN-25) |
+| 1. Bug fixes | whether to offer location with the app closed to everyone (BUG-6); security reviewer (OPEN-25) |
 | 2. Tests | Walk and transit (OPEN-81), unplugged battery run (OPEN-76), free phones for the sweep |
 | 3. GUI and layout | Nothing now |
 | 4. Features | Choose which deferred features to promote |
@@ -22,7 +22,7 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Now, by priority (updated 2026-12-23)
 
-1.0.395 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-23); Play still serves 1.0.388 until it is approved. See the [current status](TODO.md#current-status-2026-12-25).
+1.0.506 is live on iinpublic.com and in Google's review for Play Production (sent 2026-12-29); Play serves 1.0.395 until it is approved. See the [current status](TODO.md#current-status-2026-12-25).
 
 - [ ] **Watch Google's review of 1.0.395.** It publishes by itself once approved. Versions before 1.0.386
   cannot verify TechSupport until they update. Keep the vault passphrase separate from the vault backup.
@@ -34,14 +34,11 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### Before later releases
 
-- [ ] **Background location on Google Play (1.0.400 and later).** Before such a version goes to Play, fill in the
-  background-location form and upload a short video ([text and steps](guides/PLAY_PRODUCTION_LISTING.md#location-permissions-declaration-draft)).
-  Google reviews it separately and may take longer or refuse. The website version does not need it.
-- [ ] **Review location disclosures before shipping.** Check the privacy page, app settings,
-  Play listing, Data safety and permission explanations together. Separate coarse matching,
-  a one-time exact message and optional local history. Review the [disk test](completed.md#track-privacy)
-  and check the [Play draft](guides/PLAY_STORE_SUBMISSION.md#data-safety-form) for the 400 m
-  and 1 km area settings. Confirm the live policy matches the candidate before submission.
+- [ ] **Google's review of 1.0.506** (submitted 2026-12-29, 13:52): the bundle, Data safety with precise location and name, the form for location with the app
+  closed, the new line in the description, icon and banner. It goes live by itself. Then: the website's Android file (OPEN-115).
+- [ ] **New screenshots for the store page.** The ones there show the colors from before 1.0.463.
+- [ ] **Precise location form, due 2027-01-27:** look once under App content → Need attention after the review. Google shows either this form or the one for the
+  closed app, and for 1.0.506 it shows the second. [The text is ready](guides/PLAY_PRECISE_LOCATION.md).
 - [ ] **Schedule phones once free.** Keep devices in use by others untouched. Arrange the
   availability preflight, then OPEN-76 and OPEN-81 below. For OPEN-127, repeat the same
   short route with tracking off and on, include stops and screen lock, then check for gaps,
@@ -115,17 +112,15 @@ records; never share private keys, passwords or passphrases in chat.
 
 ### OPEN-115 — Website APK
 
-**Changed 2026-12-25.** The release planned for 2026-12-27 is the last one the website offers with our own key. It can save a
-[backup file](completed.md#backup-file-2026-12-25), which carries a person's data over to an app with another signer. From
-the Play release after it on, the website offers Play's own file, and both kinds of install update each other.
+**1.0.506 (2026-12-29):** submitted to Google Play in place of 1.0.490, which Google refused. Once Google has it live, the website offers our own-key file of the same version:
+`npm run release:website-apk -- --own-key`. Until then it says "Coming soon": it only offers files of its own version.
+Website and Play installs cannot update each other; to change over, save a backup file, uninstall, install, restore.
 
-- [ ] At the next Play upload: Play Console → the release → next to the app bundle, "Automatic protection" → **Turn off protection
-  for this release**. It comes back on at every upload. Left on, the file from Google refuses to run when it is installed
-  from a website and says "Get this app from Play".
+- [ ] **For a later version, if the website is to offer Google's file:** Play Console no longer has a switch for one release. Before the upload: Protected with Play →
+  Automatic protection settings → **Installer check** off (this counts for the whole app), then upload the bundle, then switch it on again. A bundle that was
+  uploaded with protection keeps it, and its universal APK refuses to run when installed from a website. Google advises against unprotected public versions.
 - [ ] When that release is live: App bundle explorer → the version → Downloads → "Signed, universal APK", then
   `npm run release:website-apk`. Install the file once on a test phone from the website before announcing it.
-- [ ] That upload also needs the background location form and video
-  ([text](guides/PLAY_PRODUCTION_LISTING.md)).
 
 - [x] 1.0.395 is offered on iinpublic.com (owner checked 2026-12-23).
   A website install and a Play install have different signers and cannot update each other.

@@ -384,17 +384,18 @@ export async function clickIncomingTagDecision(
 }
 
 /** Default pin (San Diego) — kept as the parameterless behavior every existing caller relies on. */
-const DEFAULT_E2E_COORDS = { latitude: 32.7157, longitude: -117.1611 };
+export const DEFAULT_E2E_COORDS = { latitude: 32.7157, longitude: -117.1611 };
 
 export async function pinStableE2eLocation(
   page: Page,
-  coords: { latitude: number; longitude: number; accuracy?: number } = DEFAULT_E2E_COORDS,
+  coords: { latitude: number; longitude: number; accuracy?: number; gps?: boolean } = DEFAULT_E2E_COORDS,
 ): Promise<void> {
-  await page.evaluate(async ({ lat, lng, accuracy }) => {
-    (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number } }).__test_location = {
+  await page.evaluate(async ({ lat, lng, accuracy, gps }) => {
+    (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number; gps: boolean } }).__test_location = {
       latitude: lat,
       longitude: lng,
       accuracy,
+      gps,
     };
     const app = (window as unknown as { __iinpublic_app?: { getApp: () => any } }).__iinpublic_app?.getApp?.();
     if (!app?.currentUser?.id) return;
@@ -409,7 +410,7 @@ export async function pinStableE2eLocation(
     // test user until its normal reissue interval elapsed.
     app.updateCurrentLocation?.(location);
     await app.nearbyV3?.service?.refresh?.();
-  }, { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy ?? 10 });
+  }, { lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy ?? 10, gps: coords.gps !== false });
 }
 
 /** Polls in `bootstrapUser`: each runs once per user (~450 users per test:all), so the default
@@ -437,8 +438,8 @@ export async function bootstrapUser(
   /** Another app URL (e.g. a small `e2e_capacity`); default the stable-chatroom URL. */
   appUrl: string = webAppURLStableChatroom(),
   /** Set before the app loads, so its first signed Nearby card is born at this point. `accuracy`
-   *  (metres, default 10) models a rough fix, e.g. a phone without GPS. */
-  location: { latitude: number; longitude: number; accuracy?: number } = DEFAULT_E2E_COORDS,
+   *  (metres, default 10) models a rough fix; `gps: false` a device that only estimates its location (a Traveler). */
+  location: { latitude: number; longitude: number; accuracy?: number; gps?: boolean } = DEFAULT_E2E_COORDS,
   /** A phone-like context (touch input, phone viewport) for finger-swipe journeys. */
   touch = false,
 ): Promise<{ context: BrowserContext; page: Page }> {
@@ -458,13 +459,14 @@ export async function bootstrapUser(
       Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true });
     });
   }
-  await context.addInitScript(({ latitude, longitude, accuracy }) => {
-    (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number } }).__test_location = {
+  await context.addInitScript(({ latitude, longitude, accuracy, gps }) => {
+    (window as Window & { __test_location?: { latitude: number; longitude: number; accuracy: number; gps: boolean } }).__test_location = {
       latitude,
       longitude,
       accuracy,
+      gps,
     };
-  }, { latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy ?? 10 });
+  }, { latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy ?? 10, gps: location.gps !== false });
   const page = await context.newPage();
   // OPEN-121: timed steps; scripts/test-timing-report.mjs adds up every '⏱ …' step.
   await timedStep('⏱ bootstrap: open app', async () => {

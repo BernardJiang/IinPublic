@@ -105,7 +105,7 @@ export async function restoreBackup(file: Blob, password: string): Promise<void>
  * record) belongs to the install before it. Not cleared at the restore itself: the browser engine
  * writes such changes seconds later, and the app ends right then.
  */
-const RESTORED_KEY = 'iinpublic_restored_at';
+export const RESTORED_KEY = 'iinpublic_restored_at';
 export async function startAfterRestore(): Promise<void> {
   const at = new URLSearchParams(window.location.search).get('restored_at');
   if (!at || localStorage.getItem(RESTORED_KEY) === at) return;

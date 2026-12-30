@@ -1,5 +1,5 @@
 import type { User } from '../../shared/types';
-import { StartupSessionRuntime, type StartupSessionRuntimePorts } from '../../web/app/startup-session-runtime';
+import { StartupSessionRuntime, userFields, withChangesSince, type StartupSessionRuntimePorts } from '../../web/app/startup-session-runtime';
 
 const memoryStorage = () => {
   const values = new Map<string, string>();
@@ -78,5 +78,33 @@ describe('StartupSessionRuntime', () => {
     const local = storage.getItem('iinpublic_cached_user_v1');
     expect(JSON.parse(local ?? '{}').cachedAt).toBe(42);
     expect(writeMirror).toHaveBeenCalledWith('device-local/cached-user', { json: local });
+  });
+});
+
+describe('my record arrives after I changed something (BUG-43)', () => {
+  const saved = { id: 'me', stageName: 'User1', languages: ['en'], blockedUserIds: ['spam'], headshot: 'old' } as unknown as User;
+
+  it('keeps what I changed meanwhile and takes the rest from the record', () => {
+    const asked = userFields(saved);
+    const now = { ...saved, stageName: 'Jerry', blockedUserIds: ['spam', 'rude'] } as User;
+    const read = { ...saved, languages: ['en', 'zh'], interests: [{ name: 'Tea' }] } as unknown as User;
+    expect(withChangesSince(asked, now, read)).toMatchObject({
+      stageName: 'Jerry', blockedUserIds: ['spam', 'rude'], languages: ['en', 'zh'], interests: [{ name: 'Tea' }],
+    });
+  });
+
+  it('works when the user object itself was changed in place, and when a field was removed', () => {
+    const me = { ...saved };
+    const asked = userFields(me);
+    me.stageName = 'Jerry';
+    delete (me as Partial<User>).headshot;
+    const result = withChangesSince(asked, me, { ...saved });
+    expect(result.stageName).toBe('Jerry');
+    expect(result).not.toHaveProperty('headshot');
+  });
+
+  it('takes the record as it is when nothing changed', () => {
+    expect(withChangesSince(userFields(saved), { ...saved }, { ...saved, stageName: 'Renamed on my other phone' }).stageName)
+      .toBe('Renamed on my other phone');
   });
 });

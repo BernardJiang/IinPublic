@@ -92,7 +92,7 @@ morning, US Eastern time (about 6–9 am Pacific). Don't ask friends to upvote; 
 > - The chatbot is not an LLM. A Talk is a small program written in natural language (a question
 >   graph whose answers mark "match" or "ignore", no loops, exact matching), and the chatbot replays
 >   your own choices through it.
-> - Location is blurred to the centre of a grid square (≥ 400 m) before anyone else sees it.
+> - Location is blurred to the centre of a grid square (3 km wide unless you pick another size) before anyone else sees it.
 >
 > It's early: while there are fewer than ~500 users, everyone sees everyone worldwide.
 >
@@ -156,7 +156,6 @@ Full:
 > • 匹配成功：当你的答案与别人的相契合，你们会在联系人中找到彼此，然后一对一、手机对手机地真正聊起来。
 > • 附近：在列表和地图上看到离你最近的人。
 > • 地点：为活动、场所或校园创建一个地点，看看谁在那里。
-> • 应用关闭时也可以：如果你始终允许使用位置，手机放在口袋里时，IinPublic 也会继续寻找你附近的人。你可以随时关闭。
 >
 > 趁早加入
 > IinPublic 刚刚起步。在成员超过几百人之前，全世界的人都能互相看到。现在加入，你认识的是整个社区，而不只是你家附近的人。
@@ -197,7 +196,6 @@ Full:
 > • 配對成功：當你的答案與別人的相契合，你們會在聯絡人中找到彼此，然後一對一、手機對手機地真正聊起來。
 > • 附近：在清單和地圖上看到離你最近的人。
 > • 地點：為活動、場所或校園建立一個地點，看看誰在那裡。
-> • 應用程式關閉時也可以：如果你一律允許使用位置，手機放在口袋裡時，IinPublic 也會繼續尋找你附近的人。你可以隨時關閉。
 >
 > 趁早加入
 > IinPublic 剛剛起步。在成員超過幾百人之前，全世界的人都能互相看到。現在加入，你認識的是整個社群，而不只是你家附近的人。
@@ -243,5 +241,30 @@ Please update to keep receiving messages from TechSupport.
 • 连接中断后，分享的文件会继续传送
 
 请更新，以便继续收到 TechSupport 的消息。
+</zh-CN>
+```
+
+## Play release notes for 1.0.490 (sent 2026-12-27)
+
+```
+<en-US>
+Ask once. Answer once. Never repeat yourself.
+Introvert? Shy? Let your digital you talk for you.
+
+• Fresh colors by day and by night: your Talks in violet, theirs in yellow
+• Simpler screens: tap a number to see what is behind it
+• No network? Write anyway. Your message goes out once you are back
+• Talks and files get through even on a shaky connection
+• Yours to keep: save everything in a backup file locked with your password
+</en-US>
+<zh-CN>
+问一次，答一次，再也不用重复。
+内向？害羞？让数字化的你替你开口。
+
+• 全新配色，白天夜晚都好看：你的话题是紫色，别人的是黄色
+• 页面更简洁：点一下数字，就能看到背后的内容
+• 没有网络也能写：恢复连接后，消息会自动发出
+• 网络不稳定时，话题和文件也能送达
+• 数据归你所有：可存为备份文件，用你的密码锁好
 </zh-CN>
 ```

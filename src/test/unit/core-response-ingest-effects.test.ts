@@ -116,7 +116,7 @@ describe('ResponseIngestEffects', () => {
       peerId: 'bob',
       peerName: 'Bobby',
       outcome: 'match',
-      meta: expect.objectContaining({ collectionSessionId: 'outing-1' }),
+      meta: expect.objectContaining({ collectionSessionId: 'outing-1', byChatbot: true }), // 🤖 on Bobby's avatar
     }));
     expect(host.createConversation).toHaveBeenCalledWith(expect.objectContaining({
       currentUserId: 'ann',

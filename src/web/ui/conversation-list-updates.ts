@@ -133,6 +133,9 @@ export function updateConversationMessage(
   }
 }
 
+/** How many read messages a thread remembers by id: more than a burst whose confirmations are still on the way. */
+const SEEN_IDS_KEPT = 50;
+
 export function syncConversationMessageSummary(
   conversationId: string,
   messages: any[],
@@ -155,7 +158,9 @@ export function syncConversationMessageSummary(
   const cursorKey = 'iinpublic:conversation-read-cursors';
   // `timestamp`: read up to the message with this time (its sender's clock). `at`: when I read it (my clock).
   // `late`: messages that came after that but carry an earlier time, written offline or by a slower clock.
-  let cursors: Record<string, { timestamp: string; id?: string; at?: number; late?: string[] }> = {};
+  // `seen`: the last ones that came and were read. Such a message can come once more: closed before it was
+  // saved and confirmed, the app gets it again by mail, and it was marked as late (BUG-28).
+  let cursors: Record<string, { timestamp: string; id?: string; at?: number; late?: string[]; seen?: string[] }> = {};
   try {
     cursors = JSON.parse(settingsStorage.getItem(cursorKey) || '{}');
   } catch {
@@ -197,7 +202,11 @@ export function syncConversationMessageSummary(
     const lastTime = new Date(last.timestamp || Date.now()).toISOString();
     let unreadCount = 0;
     if (openThreadKey === threadKey) {
-      cursors[cursorIdFor(threadKey)] = { timestamp: lastTime, id: String(last.id || ''), at: Date.now() };
+      const came = bucket.filter((message) => message.receivedAt && String(message.senderId || '') !== currentUserId);
+      const seen = [...new Set([...(cursors[cursorIdFor(threadKey)]?.seen ?? []), ...came.map((message) => String(message.id))])];
+      cursors[cursorIdFor(threadKey)] = {
+        timestamp: lastTime, id: String(last.id || ''), at: Date.now(), ...(seen.length ? { seen: seen.slice(-SEEN_IDS_KEPT) } : {}),
+      };
     } else {
       const cursor = cursors[cursorIdFor(threadKey)];
       const readUpTo = new Date(cursor?.timestamp || 0).getTime();
@@ -205,7 +214,8 @@ export function syncConversationMessageSummary(
       unreadCount = bucket.filter((message) => {
         if (String(message.senderId || '') === currentUserId) return false;
         if (new Date(message.timestamp || 0).getTime() > readUpTo) return true;
-        if (cursor && Number(message.receivedAt || 0) > (cursor.at ?? readUpTo) && !late.has(String(message.id))) {
+        if (cursor && Number(message.receivedAt || 0) > (cursor.at ?? readUpTo) && !late.has(String(message.id))
+          && !cursor.seen?.includes(String(message.id))) {
           late.add(String(message.id));
           cursor.late = [...late];
           newLate = true;
@@ -235,7 +245,8 @@ export function syncConversationMessageSummary(
   // user manually reopened the chat. Seed the last-notified id on first sight so history/boot
   // loads don't fire a burst of toasts; only genuine deltas notify.
   const latestId = String(latest.id || '');
-  const isIncoming = String(latest.senderId || '') !== currentUserId;
+  const isIncoming = String(latest.senderId || '') !== currentUserId
+    && !cursors[cursorIdFor(threadKeyOf(latest))]?.seen?.includes(latestId); // read already, it only came again
   const alreadySeen = deps.lastNotifiedMessageIdByConversation.has(conversationId);
   const isDelta = deps.lastNotifiedMessageIdByConversation.get(conversationId) !== latestId;
   deps.lastNotifiedMessageIdByConversation.set(conversationId, latestId);

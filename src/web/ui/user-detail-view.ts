@@ -590,7 +590,34 @@ function buildStatsSubtitle(stageName: string, stats: PeerRelationshipStats, dep
 /** Re-render the messaging area of an open ⟨User⟩ layout (badges/snippets refresh). */
 export function refreshPeerThreadList(): void {
   if (!currentState) return;
+  if (threadListPress) { threadListPress.redraw = true; return; }
   renderMatchedConversations(currentState.peerId, currentState.deps);
+}
+
+/**
+ * A row under the finger or the mouse button. Redrawn between press and release it was gone, and the
+ * browser sent no click: a tap while a message came in did nothing (BUG-29). The redraw waits for the
+ * release, and for a press whose release never comes (outside the window) two seconds.
+ */
+let threadListPress: { redraw: boolean } | null = null;
+
+function holdRedrawWhilePressed(section: HTMLElement): void {
+  if (section.dataset.holdsRedraw) return;
+  section.dataset.holdsRedraw = '1';
+  section.addEventListener('pointerdown', () => {
+    const press = threadListPress = { redraw: false };
+    const release = (): void => {
+      clearTimeout(timer);
+      for (const type of ['pointerup', 'pointercancel']) window.removeEventListener(type, afterClick, true);
+      if (threadListPress !== press) return;
+      threadListPress = null;
+      if (press.redraw) refreshPeerThreadList();
+    };
+    // The click comes right after the release.
+    const afterClick = (): void => { setTimeout(release, 0); };
+    const timer = setTimeout(release, 2_000);
+    for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, afterClick, true);
+  });
 }
 
 /**
@@ -605,6 +632,7 @@ export function refreshPeerThreadList(): void {
 function renderMatchedConversations(peerId: string, deps: UserDetailViewDeps): void {
   const section = document.getElementById('peer-conversations-section');
   if (!section) return;
+  holdRedrawWhilePressed(section);
 
   const conversations = deps.getMyConversations();
   // When TechSupport is on either side of this pairing (peerId is TechSupport, or I'm

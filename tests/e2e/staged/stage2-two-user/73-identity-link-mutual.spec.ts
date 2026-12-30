@@ -131,6 +131,7 @@ test.describe('mutual direct identity linking', () => {
       await expect(b.page.locator('[data-testid="erase-device-modal"]')).toContainText(
         'No linked device is online',
       );
+      await b.page.getByTestId('erase-choice-all').check();
       await b.page.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
       await b.page.locator('[data-testid="erase-device-btn"]').click();
       await b.page.waitForLoadState('load');

@@ -19,6 +19,8 @@ export type ExchangeInput = {
     respondedAt?: string;
     answers?: any[];
     direction?: 'sent' | 'received';
+    /** Their chatbot gave this answer. */
+    byChatbot?: boolean;
   };
   /** The room I was in (OPEN-89): a place leads to what was exchanged there. */
   room?: { roomId: string; roomName: string };
@@ -40,7 +42,7 @@ export function exchangeRecordFor(input: ExchangeInput): ExchangeRecord {
     direction: meta?.direction || 'sent',
     date: input.nowIso,
     ...(input.room ? { roomId: input.room.roomId, roomName: input.room.roomName } : {}),
-    answerMode: 'manual',
+    answerMode: meta?.byChatbot ? 'auto' : 'manual',
     ...(meta?.answers ? { answers: meta.answers } : {}),
     ...(meta?.responseId ? { responseId: meta.responseId } : {}),
     ...(meta?.version !== undefined ? { version: meta.version } : {}),

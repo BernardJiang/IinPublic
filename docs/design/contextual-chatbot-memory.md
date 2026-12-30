@@ -196,7 +196,7 @@ they are not authoritative matching inputs.
 A context hash cannot be converted from one version to another — there is no reversible mapping
 from an old digest back to the structured inputs that produced it, and even if there were, the
 algorithm change may have redefined what "the same situation" means. So versioning here is never
-an in-place record upgrade (contrast `src/shared/p2p-schema-migrations.ts`, which *does* upgrade
+an in-place record upgrade (contrast the former `p2p-schema-migrations.ts`, removed 2026-12-28, which *did* upgrade
 small stable-identity records in place — that works there because those records have a well-
 defined default to backfill; a content hash does not).
 

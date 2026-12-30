@@ -34,6 +34,40 @@ test.describe('Windows on a 360 px wide phone', () => {
     await page.locator(`.settings-jump-menu-item[data-target="settings-section-${section}"]`).tap();
   };
 
+  test('the app opens on the last tab without a frame around it (UI-42)', async () => {
+    const contacts = page.locator('.nav-btn[data-view="contacts"]');
+    await contacts.tap();
+    await expect(contacts).toHaveClass(/active/);
+    await afterSync();
+    await page.reload();
+    await expect(contacts).toHaveClass(/active/, { timeout: 20_000 });
+    await expect(page.locator(':focus-visible')).toHaveCount(0);
+  });
+
+  test('a tap counts while the keyboard still has a word open (BUG-44)', async ({ browserName }) => {
+    test.skip(browserName !== 'chromium', 'An open keyboard word can only be made over the Chromium debug connection.');
+    // The room above an open keyboard: the field and the box are not on the screen together.
+    await page.setViewportSize({ width: WIDTH, height: 440 });
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+    await page.locator('#talk-type').selectOption('flow');
+    const question = page.locator('.question-item').first();
+    const field = question.locator('.question-text');
+    const box = question.locator('.question-reciprocal-tag');
+    await question.locator('.question-advanced').evaluate((more) => { (more as HTMLDetailsElement).open = true; });
+    await field.tap();
+    // A Pinyin keyboard keeps its last word open until the field is left.
+    const keyboard = await context!.newCDPSession(page);
+    await keyboard.send('Input.imeSetComposition', { text: 'buy', selectionStart: 3, selectionEnd: 3 });
+    await box.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(field).not.toBeInViewport();
+    const top = () => box.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+    const before = await top();
+    await box.click();
+    await expect(box).toBeChecked();
+    await expect(field).toHaveValue('buy');
+    expect(Math.abs(await top() - before)).toBeLessThan(100);
+  });
+
   test('a survey that cannot be saved says why on screen', async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
     await page.locator('input[name="talk-type-radio"][value="survey"]').check();

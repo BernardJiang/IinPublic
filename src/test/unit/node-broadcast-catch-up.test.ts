@@ -206,6 +206,69 @@ describe('Node-owned Broadcast On', () => {
     d.catchUp.leaveRoom();
   });
 
+  // Two real phones, 2026-12-29: a third one had just left, and a new Talk reached the person I was
+  // linked to only after 11 s. Writing it and switching it on were two passes, and each first
+  // waited 5 s for the one who was gone.
+  it('gives a new Talk at once to who is linked, whoever else cannot be reached', async () => {
+    const d = setup();
+    d.setBlocked(async () => false);
+    d.setEntries([member('gone'), member('bob')].map((m) => ({ card: { ...m.card, pub: `pub-${m.card.userId}` } })) as never);
+    d.mesh.isLiveNeighbor.mockImplementation(((id: string) => id === 'bob') as never);
+    Object.assign(d.mesh, { neighborPub: (id: string) => `pub-${id}` });
+    d.mesh.openPersonalLink.mockImplementation(((_id: string, ms: number) => new Promise((resolve) => { setTimeout(() => resolve(false), ms); })) as never);
+    const answer = d.core.getMockImplementation()!;
+    let on = false;
+    d.core.mockImplementation(async (request, guard) => request.name === 'graph.broadcastIds' ? (on ? ['new'] : ['old']) as never : answer(request, guard));
+    d.catchUp.roomJoined(nearby, []);
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    d.catchUp.recheck(); // the Talk is written
+    await jest.advanceTimersByTimeAsync(600);
+    on = true;
+    const switchedOnAt = Date.now();
+    d.catchUp.recheck(); // and switched on
+    let took = -1;
+    for (let i = 0; i < 200 && took < 0; i += 1) {
+      await jest.advanceTimersByTimeAsync(100);
+      if (d.offered.mock.calls.some(([, talkId, peers]) => talkId === 'new' && peers.includes('bob'))) took = Date.now() - switchedOnAt;
+    }
+    expect(took).toBeGreaterThan(0);
+    expect(took).toBeLessThanOrEqual(1_000);
+    d.catchUp.leaveRoom();
+  });
+
+  it('serves each person as soon as their own link opens, a few links at a time', async () => {
+    const d = setup();
+    d.setBlocked(async () => false);
+    const ids = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6'];
+    d.setEntries(ids.map((id) => ({ card: { ...member(id).card, pub: `pub-${id}` } })) as never);
+    const live = new Set<string>();
+    d.mesh.isLiveNeighbor.mockImplementation(((id: string) => live.has(id)) as never);
+    Object.assign(d.mesh, { neighborPub: (id: string) => `pub-${id}` });
+    let open = 0;
+    let most = 0;
+    // p2 answers after 1 s, the others never.
+    d.mesh.openPersonalLink.mockImplementation(((id: string, ms: number) => new Promise((resolve) => {
+      open += 1;
+      most = Math.max(most, open);
+      setTimeout(() => { open -= 1; if (id === 'p2') live.add(id); resolve(id === 'p2'); }, id === 'p2' ? 1_000 : ms);
+    })) as never);
+    d.catchUp.roomJoined(nearby, []);
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect(d.offered.mock.calls.map(([, , peers]) => peers)).toEqual([['p2']]);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(new Set(d.mesh.openPersonalLink.mock.calls.map(([id]) => id as unknown as string))).toEqual(new Set(ids));
+    expect(d.mesh.openPersonalLink).toHaveBeenCalledTimes(ids.length); // nobody twice before the next try
+    expect(most).toBe(4);
+    // Leaving the room ends it: nobody who still waited for their turn is dialed.
+    await jest.advanceTimersByTimeAsync(3_600);
+    const calls = d.mesh.openPersonalLink.mock.calls.length;
+    expect(calls).toBeGreaterThan(ids.length);
+    d.catchUp.leaveRoom();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(d.mesh.openPersonalLink).toHaveBeenCalledTimes(calls);
+  });
+
   it('serves the next room at once when a pass of the last one is still running', async () => {
     const d = setup();
     d.setRoom('room_first');

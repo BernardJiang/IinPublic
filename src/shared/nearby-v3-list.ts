@@ -1,3 +1,4 @@
+import { isAcceptedPeerVersion } from './app-version';
 import {
   isNearbyCardLive,
   nearbyCardIssuedAtMs,
@@ -73,6 +74,12 @@ export class NearbyList {
   private readonly capacity: number;
   private byPub = new Map<string, NearbyListEntry>();
   private sorted: NearbyListEntry[] = [];
+  /**
+   * People this phone reaches directly over Wi-Fi, Bluetooth or Wi-Fi Direct (NEAR-1, owner
+   * 2026-12-28): they always belong on the list, whatever point they publish. Only this phone may
+   * know it, so they keep their usual place in the order and carry no mark (`onlyBecauseClose`).
+   */
+  private close: ReadonlySet<string> = new Set();
 
   constructor(owner: NearbyListOwner, options: { capacity: number }) {
     this.owner = { ...owner };
@@ -122,24 +129,54 @@ export class NearbyList {
       this.sorted = [];
     }
     this.owner = { ...owner };
-    const hasExactExclusions = (this.owner.excludedPubs?.length ?? 0) > 0;
     for (const [pub, entry] of this.byPub) {
       entry.key = this.rankOf(entry.card);
       if (this.owner.excludedPubs?.includes(pub)
-        || (!hasExactExclusions && !this.pastBoundary(entry.key))
-        || !this.inArea(entry.card)) this.byPub.delete(pub);
+        || !this.belongs(entry.card, entry.key)) this.byPub.delete(pub);
     }
     this.resort();
   }
 
+  /** Who is close by now; true when the list changed. Whoever was here only for that leaves. */
+  setClose(pubs: Iterable<string>): boolean {
+    this.close = new Set(pubs);
+    const before = this.sorted;
+    for (const [pub, entry] of this.byPub) if (!this.belongs(entry.card, entry.key)) this.byPub.delete(pub);
+    this.resort();
+    return before.length !== this.sorted.length || before.some((entry, i) => entry !== this.sorted[i]);
+  }
+
+  isClose(pub: string): boolean {
+    return this.close.has(pub);
+  }
+
+  /**
+   * Here only because they are close by: outside my area, past the end of a full list, or before my
+   * group. Neither the hub nor a gossip partner hears of them from me, or they could tell who is
+   * next to me.
+   */
+  onlyBecauseClose(entry: NearbyListEntry): boolean {
+    if (!this.close.has(entry.card.pub)) return false;
+    if (!this.inArea(entry.card) || !this.pastBoundary(entry.key)) return true;
+    const last = this.sorted.length >= this.capacity ? this.lastOther() : undefined;
+    return !!last && compareNearbyRankKeys(entry.key, last.key) > 0;
+  }
+
+  /** The last person who is here by rank alone. */
+  private lastOther(): NearbyListEntry | undefined {
+    for (let i = this.sorted.length - 1; i >= 0; i -= 1) if (!this.close.has(this.sorted[i]!.card.pub)) return this.sorted[i];
+    return undefined;
+  }
+
   /** The rank key of the last person on the list (the next group's boundary), or null when empty. */
   lastKey(): NearbyRankKey | null {
-    return this.sorted.at(-1)?.key ?? null;
+    return (this.lastOther() ?? this.sorted.at(-1))?.key ?? null;
   }
 
   /** The cards in `cards` that would enter the list or refresh a copy on it. */
   useful(cards: readonly NearbyCard[], nowMs: number): NearbyCard[] {
-    const worst = this.sorted.length >= this.capacity ? this.sorted[this.sorted.length - 1] : undefined;
+    const full = this.sorted.length >= this.capacity;
+    const worst = full ? this.lastOther() : undefined;
     const best = new Map<string, NearbyCard>();
     for (const card of cards) {
       if (!this.accepts(card, nowMs)) continue;
@@ -147,7 +184,7 @@ export class NearbyList {
       const issuedAtMs = nearbyCardIssuedAtMs(card);
       if (held) {
         if (issuedAtMs <= held.issuedAtMs) continue;
-      } else if (worst && compareNearbyRankKeys(this.rankOf(card), worst.key) >= 0) {
+      } else if (full && !this.close.has(card.pub) && (!worst || compareNearbyRankKeys(this.rankOf(card), worst.key) >= 0)) {
         continue;
       }
       const seen = best.get(card.pub);
@@ -214,6 +251,7 @@ export class NearbyList {
   digest(nowMs: number): NearbyDigest {
     let entries = '';
     for (const entry of this.sorted) {
+      if (this.onlyBecauseClose(entry)) continue;
       const ageMinutes = Math.max(0, Math.min(DIGEST_MAX_AGE_MINUTES, Math.floor((nowMs - entry.issuedAtMs) / 60_000)));
       entries += entry.shortId.slice(0, DIGEST_ID_CHARS) + ageMinutes.toString(36).padStart(DIGEST_AGE_CHARS, '0');
     }
@@ -238,7 +276,7 @@ export class NearbyList {
     const candidates: Array<{ card: NearbyCard; key: NearbyRankKey }> = [];
     for (const entry of this.sorted) {
       const card = entry.card;
-      if (card.pub === input.receiver.pub || !view.accepts(card, input.nowMs)) continue;
+      if (card.pub === input.receiver.pub || !view.accepts(card, input.nowMs) || this.onlyBecauseClose(entry)) continue;
       const theirs = held.get(entry.shortId.slice(0, DIGEST_ID_CHARS));
       if (theirs !== undefined && entry.issuedAtMs - theirs < input.refreshMs) continue;
       candidates.push({ card, key: view.rankOf(card) });
@@ -254,19 +292,24 @@ export class NearbyList {
   }
 
   private accepts(card: NearbyCard, nowMs: number): boolean {
-    const hasExactExclusions = (this.owner.excludedPubs?.length ?? 0) > 0;
-    return card.pub !== this.owner.pub && card.scope === this.owner.scope && isNearbyCardLive(card, nowMs)
+    // Somebody whose app is too old to connect to cannot be reached: not shown as nearby either.
+    return isAcceptedPeerVersion(card.appVersion) && card.pub !== this.owner.pub && card.scope === this.owner.scope && isNearbyCardLive(card, nowMs)
       && !this.owner.excludedPubs?.includes(card.pub)
-      && this.inArea(card)
-      && (hasExactExclusions || !this.owner.after || this.pastBoundary(this.rankOf(card)));
+      && this.belongs(card);
+  }
+
+  /** Close by, or in my area and (without exact exclusions) past my group's boundary. */
+  private belongs(card: NearbyCard, key?: NearbyRankKey): boolean {
+    if (this.close.has(card.pub)) return true;
+    return this.inArea(card) && this.pastBoundary(key ?? (this.owner.after ? this.rankOf(card) : undefined));
   }
 
   private inArea(card: NearbyCard): boolean {
     return !this.owner.area || publicLocationContains(this.owner.area, card.point);
   }
 
-  private pastBoundary(key: NearbyRankKey): boolean {
-    return !this.owner.after || compareNearbyRankKeys(key, this.owner.after) > 0;
+  private pastBoundary(key?: NearbyRankKey): boolean {
+    return !this.owner.after || (this.owner.excludedPubs?.length ?? 0) > 0 || !key || compareNearbyRankKeys(key, this.owner.after) > 0;
   }
 
   private dropExpired(nowMs: number): void {
@@ -277,8 +320,12 @@ export class NearbyList {
 
   private resort(): void {
     const all = [...this.byPub.values()].sort((a, b) => compareNearbyRankKeys(a.key, b.key));
-    for (const entry of all.slice(this.capacity)) this.byPub.delete(entry.card.pub);
-    this.sorted = all.slice(0, this.capacity);
+    // Too many: whoever ranks last goes, those close by after everyone else.
+    for (let i = all.length - 1; i >= 0 && this.byPub.size > this.capacity; i -= 1) {
+      if (!this.close.has(all[i]!.card.pub)) this.byPub.delete(all[i]!.card.pub);
+    }
+    for (let i = all.length - 1; i >= 0 && this.byPub.size > this.capacity; i -= 1) this.byPub.delete(all[i]!.card.pub);
+    this.sorted = all.filter((entry) => this.byPub.has(entry.card.pub));
   }
 }
 

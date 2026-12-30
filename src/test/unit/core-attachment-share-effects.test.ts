@@ -62,6 +62,7 @@ function createPorts(overrides: Partial<AttachmentShareEffectsPorts> = {}) {
     verifyKeyCiphertext: jest.fn(async () => true),
     requestAttachment: jest.fn(async () => undefined),
     fetchAttachmentBytes: jest.fn(async () => new Uint8Array([1, 2, 3])),
+    openAttachmentBytes: jest.fn(async (_payload, _epub, bytes: Uint8Array) => bytes.slice(1)),
     storeFetched: jest.fn((cid, bytes) => { fetched.set(cid, bytes); }),
     attachmentFetched: jest.fn(),
     sleep: jest.fn(async () => undefined),
@@ -264,6 +265,29 @@ describe('AttachmentShareEffects', () => {
     expect(ports.sleep).toHaveBeenCalledWith(1_500);
     expect(fetched.get('cid-retry')).toEqual(bytes);
     expect(ports.attachmentFetched).toHaveBeenCalledTimes(1);
+  });
+
+  // Kept as it came, an encrypted file counted as fetched and was never opened (BUG-25, 2026-12-27).
+  it('opens an encrypted file that comes over the link, and does not keep one it cannot open', async () => {
+    const locked = new Uint8Array([9, 1, 2, 3]);
+    const share = (cid: string, enc: 'sea-pair' | 'none') => attachmentSharePayload({
+      conversationId: 'conversation-1', talkId: 'talk-1', authorId: 'sender-1', attachment: { ...attachment(cid), enc },
+    }, 'encrypted-key', '2026-12-27T12:00:00.000Z');
+    let effects!: AttachmentShareEffects;
+    const { ports, fetched } = createPorts({
+      fetchAttachmentBytes: jest.fn(async () => null),
+      requestAttachment: jest.fn(async ({ cid }) => { await effects.attachmentArrived(cid, locked); }),
+    });
+    effects = new AttachmentShareEffects(ports);
+    await expect(effects.fetchSharedAttachmentBytes(share('cid-locked', 'sea-pair'), 'sender-1')).resolves.toBe('fetched');
+    expect([...fetched.get('cid-locked')!]).toEqual([1, 2, 3]);
+    await expect(effects.fetchSharedAttachmentBytes(share('cid-open', 'none'), 'sender-1')).resolves.toBe('fetched');
+    expect([...fetched.get('cid-open')!]).toEqual([9, 1, 2, 3]);
+
+    (ports.openAttachmentBytes as jest.Mock).mockRejectedValue(new Error('wrong content'));
+    await expect(effects.fetchSharedAttachmentBytes(share('cid-wrong', 'sea-pair'), 'sender-1', 2)).resolves.toBe('exhausted');
+    expect(fetched.has('cid-wrong')).toBe(false);
+    expect(ports.requestAttachment).toHaveBeenCalledTimes(4);
   });
 
   it('enforces the receive block and key gates before requesting attachment bytes', async () => {

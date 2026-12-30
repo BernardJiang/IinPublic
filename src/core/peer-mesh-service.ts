@@ -89,6 +89,8 @@ export type PeerMeshServiceOptions = {
    * to pinned peers (a gossip partner, someone who knocked), never to a rotating K of the roster.
    */
   personalRoster?: boolean;
+  /** People on that list this phone reaches directly over its radios: their links open first. */
+  closeUserIds?: () => ReadonlySet<string>;
   /** Ask a peer to open the pair's session to us (they may not have us on their list). */
   knockPeer?: (peer: { userId: string; pub: string }) => Promise<void>;
   /**
@@ -143,6 +145,8 @@ type ParkedLink = {
   until: number;
   /** They left the room I am still in: no link to them here until they are back. */
   theyLeft: boolean;
+  /** Which frame said so (`arrivals`). */
+  leftBy?: number;
   /** Their app run, from the old room's roster; another one in the new room means they restarted. */
   epoch?: string;
 };
@@ -275,6 +279,8 @@ export class PeerMeshService {
   private readonly pinnedPeers = new Map<string, { pub: string; until: number; ownUntil: number }>();
   private readonly gossipWaiters = new Map<string, (message: Record<string, unknown>) => void>();
   private readonly parked = new Map<string, ParkedLink>();
+  /** Counts frames as they arrive: their signatures are checked side by side, so a later one can be done first. */
+  private arrivals = 0;
   private parkedTimer: ReturnType<typeof setTimeout> | null = null;
   /** Neighbors that keep a link through a room change (`keepsLink` in their manifest summary). */
   private readonly linkKeepers = new Set<string>();
@@ -575,12 +581,15 @@ export class PeerMeshService {
   private selectNeighbors(members: RoomMember[], K: number): RoomMember[] {
     if (this.isPersonal()) {
       // Nearby v3: only peers with a reason to talk now. Pinned peers (a swap, a knock) first, then
-      // the broadcast loop: people with queued Talks, in list order, as many as the adaptive limit.
+      // the broadcast loop: people with queued Talks, those close by and then in list order, as many as
+      // the adaptive limit.
       // Queued recipients outside the list (a contact group, a chosen audience) come after it.
       const byId = new Map(members.map((member) => [member.userId, member]));
       const pins = [...this.pinnedPeers.entries()].sort((a, b) => b[1].until - a[1].until).map(([userId]) => userId);
       const pending = this.pendingRecipients();
-      const listed = [...this.currentRoomMembers.keys()].filter((userId) => pending.has(userId));
+      const close = this.opts.closeUserIds?.();
+      const listed = [...this.currentRoomMembers.keys()].filter((userId) => pending.has(userId))
+        .sort((a, b) => (close?.size ? Number(close.has(b)) - Number(close.has(a)) : 0));
       const outside = [...pending].filter((userId) => !this.currentRoomMembers.has(userId) && userId !== this.opts.localUserId);
       const nowMs = Date.now();
       const loop = [...listed, ...outside]
@@ -974,10 +983,14 @@ export class PeerMeshService {
   }
 
   /** They left the room I am in: nothing more goes to them here. */
-  private handleRoomLeft(userId: string): void {
+  private handleRoomLeft(userId: string, arrival: number): void {
     const neighbor = this.neighbors.get(userId);
     if (!neighbor) return;
-    if (neighbor.session.moveTo) this.park(neighbor, true);
+    if (neighbor.session.moveTo) {
+      this.park(neighbor, true);
+      const parked = this.parked.get(userId);
+      if (parked) parked.leftBy = arrival;
+    }
     else this.dropNeighbor(userId);
     if (!this.isPersonal()) return;
     // As when their link fails twice: the Nearby list checks with a swap whether they are gone.
@@ -1394,6 +1407,9 @@ export class PeerMeshService {
   }
 
   private async sendFrameToNeighbor(neighbor: Neighbor, frame: P2PMeshFrame): Promise<boolean> {
+    // Signing takes time, and I may have left the room meanwhile. Sent now, it would come after my
+    // `room-left`: a greeting then brought me back there, and what they sent me was lost (BUG-31).
+    if (this.neighbors.get(neighbor.userId) !== neighbor || frame.roomId !== (this.currentRoomId || 'global')) return false;
     const bytes = new TextEncoder().encode(JSON.stringify(frame)).byteLength;
     const context = this.forwardingContext(neighbor.userId);
     // Re-check immediately before every transmission; settings/battery/network may
@@ -1493,6 +1509,7 @@ export class PeerMeshService {
     // During an ordered switch `leaveRoom()` deliberately creates a no-room interval. Accepting
     // a frame in that interval made a just-left room leak into the next one on real hardware.
     if (!this.currentRoomId || frame.roomId !== this.currentRoomId) return;
+    const arrival = this.arrivals += 1;
     this.transportMetrics.receivedFrames += 1;
     this.transportMetrics.receivedBytes += new TextEncoder().encode(JSON.stringify(frame)).byteLength;
     if (this.seen.has(frame.msgId) || this.verifyingFrameIds.has(frame.msgId)) {
@@ -1507,15 +1524,17 @@ export class PeerMeshService {
       if (frame.roomId !== this.currentRoomId) return;
       const directNeighbor = this.neighbors.get(fromUserId);
       if (frame.originUserId === fromUserId && directNeighbor && frame.originPub !== directNeighbor.pub) return;
-      if (!directNeighbor && this.parked.has(fromUserId)) {
-        // A link set aside carries nothing, except that a greeting in my room shows they are here.
+      const parked = directNeighbor ? undefined : this.parked.get(fromUserId);
+      if (parked) {
+        // A link set aside carries nothing, except that a greeting in my room shows they are here:
+        // not one from before they left, or what I send goes to someone who is gone (TEST-9).
         if (frame.kind !== 'protocol-manifest-summary' || frame.originUserId !== fromUserId
-          || frame.originPub !== this.parked.get(fromUserId)!.neighbor.pub) return;
-        this.greetedOverParked(this.parked.get(fromUserId)!.neighbor);
+          || frame.originPub !== parked.neighbor.pub || (parked.theyLeft && arrival < (parked.leftBy ?? 0))) return;
+        this.greetedOverParked(parked.neighbor);
         return;
       }
       if (frame.kind === 'room-left') {
-        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId) this.handleRoomLeft(fromUserId);
+        if (frame.originUserId === fromUserId && frame.recipientUserId === this.opts.localUserId) this.handleRoomLeft(fromUserId, arrival);
         return;
       }
       if (isProtocolManifestControlKind(frame.kind)) {

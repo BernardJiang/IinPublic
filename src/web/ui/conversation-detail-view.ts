@@ -243,15 +243,18 @@ export function showConversationDetail(
   if (summaries[openKey]) {
     summaries[openKey].unreadCount = 0;
     const cursorKey = 'iinpublic:conversation-read-cursors';
-    let cursors: Record<string, { timestamp: string; id?: string; at?: number }> = {};
+    let cursors: Record<string, { timestamp: string; id?: string; at?: number; late?: string[]; seen?: string[] }> = {};
     try {
       cursors = JSON.parse(settingsStorage.getItem(cursorKey) || '{}');
     } catch {
       /* ignore malformed local data */
     }
-    cursors[openKey === 'direct' ? conversationId : `${conversationId}#${openKey}`] = {
+    const cursorId = openKey === 'direct' ? conversationId : `${conversationId}#${openKey}`;
+    const seen = [...(cursors[cursorId]?.seen ?? []), ...(cursors[cursorId]?.late ?? [])];
+    cursors[cursorId] = {
       timestamp: summaries[openKey].lastMessageTime || new Date().toISOString(),
       at: Date.now(),
+      ...(seen.length ? { seen } : {}),
     };
     settingsStorage.setItem(cursorKey, JSON.stringify(cursors));
   }

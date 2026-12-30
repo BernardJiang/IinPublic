@@ -35,4 +35,10 @@ class LocationFollowerTest {
         assertEquals(30_000L, LocationFollower.nextCheckMs(null, 30_000)) // was a minute from now: 90 s between looks
         assertEquals(60_000L, LocationFollower.nextCheckMs(null, 3 * 60_000))
     }
+    @Test fun aClosedAppAsksAFewTimesAnHour() {
+        assertEquals(6L, 60 * 60_000L / LocationFollower.stepMs(LocationFollower.PLACES))
+        assertEquals(listOf(15L, 30L, 60L, 60L), (0..3).map { LocationFollower.gpsLookAfterMs(it, closed = true) / 60_000 })
+        assertFalse(LocationFollower.lookDue(false, 60 * 60_000, 14 * 60_000, 0, closed = true))
+        assertTrue(LocationFollower.lookDue(false, 60 * 60_000, 15 * 60_000, 0, closed = true))
+    }
 }

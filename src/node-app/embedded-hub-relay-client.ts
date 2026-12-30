@@ -1,6 +1,5 @@
 import { classifyServerConnectorPath } from '../shared/p2p-runtime';
 import type { User } from '../shared/types';
-import type { TechSupportStoredMessage } from '../server/services/techsupport-message-store';
 import type { MailboxEnvelope } from '../server/services/mailbox-store';
 import type { RoomCreationCredit } from '../shared/room-creation-credit';
 
@@ -72,20 +71,8 @@ export interface EmbeddedHubRelayClientLike {
   upsertPublicUser(user: Partial<User> & { id: string }): Promise<void>;
   getTurnCredentials(): Promise<RelayTurnCredentials>;
   /**
-   * TechSupport is the one channel documented as server-durable regardless of transport
-   * (spec §19.7) — an embedded node's own local techsupport-durable-store is real, but it is
-   * also isolated per-instance by design (dodges an unrelated Gun radisk:false write bug), so
-   * without this relay an embedded-node user's support messages never reach the real hub's
-   * store a human operator elsewhere actually reads from. Best-effort like every other relay
-   * call here: an embedded node stays usable offline, with only its own local copy, if the hub
-   * is unreachable.
-   */
-  listSupportMessages(conversationId: string): Promise<TechSupportStoredMessage[]>;
-  postSupportMessage(conversationId: string, message: TechSupportStoredMessage): Promise<void>;
-  /**
-   * docs/TODO.md K7 follow-on: the delegate-request/grant/FAQ-bundle paths have the exact same
-   * "embedded node dials the hub for discovery only" gap the two relays above were built to
-   * close — a candidate's signed delegate request, and a delegate's published FAQ-bundle answer,
+   * docs/TODO.md K7 follow-on: the delegate-request/grant/FAQ-bundle paths have an
+   * "embedded node dials the hub for discovery only" gap — a candidate's signed delegate request, and a delegate's published FAQ-bundle answer,
    * are plain Gun writes that never reach the real hub's graph from a native device without an
    * explicit relay, and a native device can never read the delegate roster or FAQ bundle back
    * without one either (found via a real-hardware test: 09-android-techsupport-delegate-answers).
@@ -105,8 +92,6 @@ export interface EmbeddedHubRelayClientLike {
    */
   listRecoveryAnchors?(): Promise<unknown[]>;
   postRecoveryAnchor?(record: unknown): Promise<void>;
-  getFaqBundle(): Promise<unknown | null>;
-  postFaqBundle(bundle: unknown): Promise<void>;
   /**
    * docs/TODO.md OPEN-31: per-entry FAQ records, addressed by questionKey. Optional (like the
    * recovery methods) so existing EmbeddedHubRelayClientLike test doubles keep compiling.
@@ -363,22 +348,6 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     }, ROOM_MEMBERSHIP_TIMEOUT_MS);
   }
 
-  async listSupportMessages(conversationId: string): Promise<TechSupportStoredMessage[]> {
-    const response = await this.request(`/api/support/messages/${encodeURIComponent(conversationId)}`);
-    const body = (await response.json()) as { messages?: unknown[] };
-    return Array.isArray(body.messages)
-      ? (body.messages.filter((m): m is TechSupportStoredMessage => !!m && typeof m === 'object') as TechSupportStoredMessage[])
-      : [];
-  }
-
-  async postSupportMessage(conversationId: string, message: TechSupportStoredMessage): Promise<void> {
-    await this.request(`/api/support/messages/${encodeURIComponent(conversationId)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(message),
-    });
-  }
-
   async postDelegateRequest(request: unknown): Promise<void> {
     await this.request('/api/support/delegate-requests', {
       method: 'POST',
@@ -437,20 +406,6 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       ...(body.current ? [body.current] : []),
       ...(Array.isArray(body.history) ? body.history : []),
     ];
-  }
-
-  async getFaqBundle(): Promise<unknown | null> {
-    const response = await this.request('/api/support/faq-bundle');
-    const body = (await response.json()) as { bundle?: unknown };
-    return body.bundle ?? null;
-  }
-
-  async postFaqBundle(bundle: unknown): Promise<void> {
-    await this.request('/api/support/faq-bundle', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(bundle),
-    });
   }
 
   async getFaqEntry(questionKey: string): Promise<unknown | null> {

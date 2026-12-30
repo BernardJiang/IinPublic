@@ -14,9 +14,8 @@ export function coordinateWorker(scope: any, host: CoreWorkerHost): void {
   const reconnecting = new Set<string>();
   const queued: Array<{ client: string; message: any }> = [];
   const shared = 'onconnect' in scope;
-  const isolated = new URL(scope.location.href).searchParams.get('isolated') === '1';
   const locks: LockManager | undefined = scope.navigator?.locks;
-  const channel = !isolated && typeof BroadcastChannel !== 'undefined'
+  const channel = typeof BroadcastChannel !== 'undefined'
     ? new BroadcastChannel('iinpublic-device-core-v1') : null;
   let owner: string | null = null;
   let leader = false;
@@ -83,7 +82,7 @@ export function coordinateWorker(scope: any, host: CoreWorkerHost): void {
     announce(workerId);
     channel?.postMessage({ kind: 'owner', owner: workerId });
   };
-  if (isolated || (shared && !locks)) own();
+  if (shared && !locks) own();
   else if (locks && channel) {
     void locks.request('iinpublic-device-core-storage', async () => {
       own();

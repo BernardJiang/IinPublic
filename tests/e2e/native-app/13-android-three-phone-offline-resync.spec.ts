@@ -10,20 +10,12 @@
  * shell user (see `supportsWifiToggle`). Rewritten 2026-10-20 for v3: the former room-partition
  * and Global steps went with the v2 shared rooms and the room-wide mesh overlay.
  */
-import { test } from '@playwright/test';
 import { execFile } from 'child_process';
-import * as os from 'os';
 import { promisify } from 'util';
-import { bootstrapNativeWindow, enterNearbyAt } from './helpers/native-app';
-import {
-  clearAndroidE2ETestProjections,
-  closeAndroidUser,
-  collectAndroidDiagnostics,
-  isAndroidDeviceReady,
-  launchAndroidUserViaAdb,
-  resetAndroidAppData,
-  type AndroidUser,
-} from './helpers/native-app-android';
+import { enterNearbyAt } from './helpers/native-app';
+import { isAndroidDeviceReady, type AndroidUser } from './helpers/native-app-android';
+import { test } from './helpers/phone-pair';
+import { stageName, userId } from '../phone-path/phone-path-helpers';
 import type { TestActor } from '../helpers/test-actor';
 import { everyoneListsEveryone, offlineResyncJourney, type NearbyParticipant } from '../journeys/nearby-ring-journey';
 import { resolveAndroidMatrixDevices, type ConfiguredAndroidDevice } from './helpers/android-device-config';
@@ -37,16 +29,6 @@ const RUN = process.env.E2E_REAL_ANDROID_THREE_PHONE_RESYNC === '1';
 const FIXED_LOCATION = { latitude: 32.7157, longitude: -117.1611, accuracy: 10, timestamp: '2026-10-10T12:00:00.000Z' };
 
 process.env.E2E_PORT_OFFSET = String(HUB_GUN_PORT - 8080);
-
-function resolveLanIp(): string {
-  if (process.env.NATIVE_APP_ANDROID_HOST) return process.env.NATIVE_APP_ANDROID_HOST;
-  for (const addresses of Object.values(os.networkInterfaces())) {
-    for (const address of addresses ?? []) {
-      if (address.family === 'IPv4' && !address.internal) return address.address;
-    }
-  }
-  throw new Error('No LAN IPv4 address found; set NATIVE_APP_ANDROID_HOST.');
-}
 
 async function setAndroidWifiEnabled(serial: string, enabled: boolean): Promise<void> {
   await execFileAsync('adb', ['-s', serial, 'shell', 'svc', 'wifi', enabled ? 'enable' : 'disable'], { timeout: 10_000 });
@@ -71,7 +53,7 @@ async function supportsWifiToggle(serial: string): Promise<boolean> {
   }
 }
 
-type Peer = { device: ConfiguredAndroidDevice; user: AndroidUser; id: string };
+type Peer = { device: ConfiguredAndroidDevice; user: AndroidUser; id: string; name: string };
 
 /** The phone as a journey participant; its offline switch is the phone's Wi-Fi. */
 function participant(peer: Peer, onOffline: (serial: string, offline: boolean) => void): NearbyParticipant {
@@ -85,37 +67,23 @@ function participant(peer: Peer, onOffline: (serial: string, offline: boolean) =
       onOffline(peer.device.serial, offline);
     },
   };
-  return { actor, userId: peer.id, stageName: peer.device.name };
+  return { actor, userId: peer.id, stageName: peer.name };
 }
 
 test.describe('Native app: three real Android phones — concurrent propagation, one offline, resync on return', () => {
   test.skip(!RUN, 'Set E2E_REAL_ANDROID_THREE_PHONE_RESYNC=1 to run the physical three-phone test.');
 
   const peers: Peer[] = [];
-  const launchedUsers: AndroidUser[] = [];
   let offlineSerial = '';
 
   test.afterAll(async () => {
     if (offlineSerial) await setAndroidWifiEnabled(offlineSerial, true).catch(() => {});
-    await Promise.all(launchedUsers.map(async (user) => {
-      await clearAndroidE2ETestProjections(user).catch(() => {});
-      await closeAndroidUser(user);
-    }));
   });
 
-  test.afterEach(async ({}, testInfo) => {
-    if (testInfo.status === testInfo.expectedStatus) return;
-    for (const peer of peers) {
-      const diagnostics = await collectAndroidDiagnostics(peer.device.serial);
-      await testInfo.attach(`${peer.device.name}-logcat.txt`, { body: Buffer.from(diagnostics.logcat), contentType: 'text/plain' });
-      await testInfo.attach(`${peer.device.name}-node-stdio.txt`, { body: Buffer.from(diagnostics.nodeStdio), contentType: 'text/plain' });
-    }
-  });
+  test.afterEach(async ({ phones }, testInfo) => { await phones.attachFailure(testInfo); });
 
-  test('three phones propagate concurrently; one goes offline and resyncs what it missed on return', async () => {
+  test('three phones propagate concurrently; one goes offline and resyncs what it missed on return', async ({ phones }) => {
     test.setTimeout(600_000);
-    const lanHubUrl = `http://${resolveLanIp()}:${HUB_GUN_PORT}/gun`;
-
     const readiness = await Promise.all(ANDROID_DEVICES.map(async (device) => ({ device, ready: await isAndroidDeviceReady(device.serial) })));
     const available = readiness.filter((r) => r.ready).map((r) => r.device);
     for (const { device, ready } of readiness) {
@@ -139,22 +107,12 @@ test.describe('Native app: three real Android phones — concurrent propagation,
     const offlineDevice = offlineCandidate!.device;
     console.log(`[three-phone] running with: ${available.map((d) => d.name).join(', ')}; offline candidate: ${offlineDevice.name}`);
 
-    await Promise.all(available.map((device) => resetAndroidAppData(device.serial)));
-
-    const results = await Promise.allSettled(available.map(async (device) => {
-      console.log(`[three-phone] launching ${device.name}: ${device.serial}`);
-      const user = await launchAndroidUserViaAdb({ hubGunUrl: lanHubUrl, deviceSerial: device.serial, disableLanDiscovery: true });
-      launchedUsers.push(user);
-      const id = await bootstrapNativeWindow(user.window, device.name, {
-        waitForSupportGreeting: false,
-        readinessTimeoutMs: 110_000,
-        pinStableLocation: false,
-      });
-      return { device, user, id };
-    }));
-    for (const result of results) if (result.status === 'fulfilled') peers.push(result.value);
-    const failed = results.find((result) => result.status === 'rejected');
-    if (failed) throw failed.reason;
+    // LAN discovery is off in the sweep's job; run alone, set NATIVE_APP_E2E_DISABLE_LAN_DISCOVERY=1.
+    await phones.open(available.map((device) => device.serial));
+    peers.push(...await Promise.all(available.map(async (device) => {
+      const user = phones.user(device.serial);
+      return { device, user, id: await userId(user.window), name: await stageName(user.window) };
+    })));
 
     await Promise.all(peers.map((peer) => enterNearbyAt(peer.user.window, FIXED_LOCATION)));
     const track = (serial: string, offline: boolean) => { offlineSerial = offline ? serial : ''; };

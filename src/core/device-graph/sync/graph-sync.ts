@@ -33,6 +33,7 @@ import { personIdOf, personSoul, personWrites } from '../people-graph';
 import { parseEventId } from '../event-id';
 import { MESSAGE_CONV_MAX, MESSAGE_TEXT_MAX } from '../message-events';
 import { createGraphAudience } from './audience';
+import { keptLogs } from './kept-logs';
 import { LOG_BLOCK, graphWireSouls, pairTagOf } from './wire-names';
 
 import { BATCH_MAX_CHARS, BATCH_MAX_ITEMS, INLINE_ENTRY_MAX_CHARS } from './batch-limits';
@@ -226,6 +227,7 @@ export function createGraphSync(options: {
   const owedSoul = `${prefix}sync/owed`;
   const owed = new Map<string, number>();
   const mine = graphWireSouls(me.userId);
+  const kept = keptLogs(store, me.pair.epriv, prefix);
   /** A large entry's own node, under the pair's part. */
   const entrySoul = (senderUserId: string, pairTag: string, n: number) => `${graphWireSouls(senderUserId).head(pairTag).slice(0, -'/head'.length)}/e/${n}`;
   const frameMaxDefault = options.frameMaxChars ?? FRAME_MAX_CHARS;
@@ -287,6 +289,8 @@ export function createGraphSync(options: {
     const secret = await crypto.secret(keys.epub, me.pair);
     if (!secret) throw new Error(`no pair secret with ${peerUserId}`);
     const pair = { keys, secret, pairTag: pairTagOf(secret) };
+    // Erased with the ID kept: our logs go on where they stood, before anything reads or writes them.
+    await kept.takeUp(peerUserId, (last) => putCheckpoint(pair, last));
     secrets.set(peerUserId, pair);
     audience.setPair(peerUserId, pair.pairTag);
     return pair;
@@ -299,6 +303,16 @@ export function createGraphSync(options: {
     if (plain === undefined || plain === null) return undefined;
     if (typeof plain === 'string') { try { return JSON.parse(plain) as T; } catch { return undefined; } }
     return plain as T;
+  }
+
+  /** My log goes on after `last`, which a reader who is behind cannot get from me any more: signed, so they may. */
+  async function putCheckpoint(pair: { secret: string; pairTag: string }, last: { n: number; hash: string }): Promise<void> {
+    const cp = { ...last, when: now() };
+    const [head, checkpoint] = await Promise.all([
+      encryptJson(last, pair.secret),
+      encryptJson({ ...cp, sig: await crypto.sign(canonicalJson(cp), me.pair.priv) }, pair.secret),
+    ]);
+    await store.put(mine.head(pair.pairTag), { head, cp: checkpoint });
   }
 
   /** One entry of my own log with this pair, inline or in its own node. */
@@ -877,6 +891,15 @@ export function createGraphSync(options: {
     return stored;
   }
 
+  /** My checkpoint, when it covers entry `from`: they go on after it. Ignored by who is past it. */
+  async function sendCheckpoint(peerUserId: string, link: Link, from: number): Promise<number | undefined> {
+    const head = await store.get(mine.head(link.pairTag)).catch(() => null);
+    const cp = await decryptJson<{ n: number; hash: string; when: number; sig: string }>(head?.cp, link.secret).catch(() => undefined);
+    if (!cp || cp.n < from) return undefined;
+    sendFrame(peerUserId, link, { t: 'cp', n: cp.n, hash: cp.hash, when: cp.when, sig: cp.sig });
+    return cp.n;
+  }
+
   /** Send them my entries from `from` on, in frames up to the link's size (a checkpoint first when
    * the start was trimmed). */
   async function sendLog(peerUserId: string, link: Link, from: number, got?: unknown): Promise<void> {
@@ -884,11 +907,9 @@ export function createGraphSync(options: {
     if (from > last) return;
     let start = Math.max(0, from);
     if (!(await myEntryCipher(link.pairTag, link.secret, start))) {
-      const head = await store.get(mine.head(link.pairTag)).catch(() => null);
-      const cp = await decryptJson<{ n: number; hash: string; when: number; sig: string }>(head?.cp, link.secret).catch(() => undefined);
-      if (!cp || cp.n < start) return; // not stored and not trimmed: nothing I can send
-      sendFrame(peerUserId, link, { t: 'cp', n: cp.n, hash: cp.hash, when: cp.when, sig: cp.sig });
-      start = cp.n + 1;
+      const after = await sendCheckpoint(peerUserId, link, start);
+      if (after === undefined) return; // not stored and not trimmed: nothing I can send
+      start = after + 1;
     }
     let batch: string[] = [];
     let batchFrom = start;
@@ -974,6 +995,8 @@ export function createGraphSync(options: {
         if (links.get(peerUserId) !== link) return; // they ask again over the next connection
         const some = wants.slice(at, at + SERVE_PARALLEL);
         const made = await Promise.all(some.map((want) => servedContent(want).catch(() => undefined)));
+        // Erased since I offered it: without this they wait for it for good, and for all that follows.
+        if (made.includes(undefined)) await sendCheckpoint(peerUserId, link, 0);
         let batch: Record<string, string> = {};
         let chars = 0;
         for (const [i, { h }] of some.entries()) {
@@ -1222,12 +1245,7 @@ export function createGraphSync(options: {
           bodies.unshift(...('batch' in entry.body ? entry.body.batch : [entry.body]));
         }
         // The checkpoint tells a reader who is behind (restored as well) to go on after the gap.
-        const cp = { n: read.n, hash: read.hash, when: now() };
-        const [head, checkpoint] = await Promise.all([
-          encryptJson({ n: read.n, hash: read.hash }, link.secret),
-          encryptJson({ ...cp, sig: await crypto.sign(canonicalJson(cp), me.pair.priv) }, link.secret),
-        ]);
-        await store.put(mine.head(link.pairTag), { head, cp: checkpoint });
+        await putCheckpoint(link, { n: read.n, hash: read.hash });
         link.myHead = read.n;
         owed.delete(peerUserId);
         await store.put(owedSoul, { [peerUserId]: null });

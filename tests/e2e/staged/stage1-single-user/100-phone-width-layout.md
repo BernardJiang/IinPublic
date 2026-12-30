@@ -10,3 +10,5 @@ A Flow, a Survey and a Route each have their own look and say their type in word
 different from a tag, and the Talk editor's answer boxes are wide enough and show no internal ids.
 Settings → Appearance: Classic text and another background are shown at once and are still there after a restart; a new
 user starts with colored text.
+A tap counts while the keyboard still has a word open, as a Pinyin keyboard always has: the page does not jump back to the
+text field under the finger (BUG-44, Chromium only).

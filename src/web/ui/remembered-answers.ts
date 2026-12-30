@@ -16,6 +16,7 @@ let core: CoreCall | null = null;
 let remembered: RememberedAnswer[] = [];
 let readAt = 0;
 let reading: Promise<boolean> | null = null;
+let later: Promise<boolean> | null = null;
 let changes = 0;
 
 /** Set by the app once the core has a device graph. */
@@ -24,6 +25,7 @@ export function setRememberedAnswersSource(call: CoreCall | null): void {
   remembered = [];
   readAt = 0;
   reading = null;
+  later = null;
 }
 
 /**
@@ -31,7 +33,9 @@ export function setRememberedAnswersSource(call: CoreCall | null): void {
  * all takes the core many small reads, so not at every redraw.
  */
 export function refreshRememberedAnswers(maxAgeMs: number): Promise<boolean> {
-  if (!core || Date.now() - readAt < maxAgeMs) return Promise.resolve(false);
+  if (!core) return Promise.resolve(false);
+  if (later && maxAgeMs > 0) return later;
+  if (Date.now() - readAt < maxAgeMs) return Promise.resolve(false);
   if (reading) return reading;
   const [call, before] = [core, changes];
   const run = call({ name: 'graph.remembered' }).then((items: RememberedAnswer[]) => {
@@ -43,6 +47,24 @@ export function refreshRememberedAnswers(maxAgeMs: number): Promise<boolean> {
     return true;
   }, () => false).finally(() => { if (reading === run) reading = null; });
   reading = run;
+  return run;
+}
+
+/**
+ * My answers just changed: the list must be read after that. One read less than `maxAgeMs` ago, or
+ * being read now, may not have the change; it is then read again when that time is over (TEST-11).
+ */
+export function refreshRememberedAnswersAfterChange(maxAgeMs: number): Promise<boolean> {
+  if (!core || later) return later ?? Promise.resolve(false);
+  const age = Date.now() - readAt;
+  if (!reading && age >= maxAgeMs) return refreshRememberedAnswers(0);
+  const call = core;
+  const wait = new Promise<void>((resolve) => { setTimeout(resolve, reading ? maxAgeMs : maxAgeMs - age); });
+  const run: Promise<boolean> = wait.then(() => reading).then(() => {
+    if (later === run) later = null;
+    return call === core ? refreshRememberedAnswers(0) : false;
+  });
+  later = run;
   return run;
 }
 

@@ -1,5 +1,6 @@
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
+import { formatDistance } from './distance-units';
 
 export interface CustomChatroomDraft {
   type: 'business' | 'custom';
@@ -26,7 +27,7 @@ export function showCreateCustomChatroomDialog(
       <div class="modal-content size-s">
         <div class="modal-header">
           <h2 class="modal-title">${escapeHtml(text('chatroomCreateTitle'))}</h2>
-          <p style="color:var(--text-secondary);font-size:0.9em;">${escapeHtml(text('chatroomCreateHelp'))}</p>
+          <p style="color:var(--text-secondary);font-size:0.9em;">${escapeHtml(text('chatroomCreateHelp').replace('{distance}', formatDistance(1_000)))}</p>
         </div>
         <form id="create-custom-chatroom-form">
           <div class="form-group">

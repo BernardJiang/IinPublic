@@ -2,10 +2,16 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { compareVersions } from '../../../src/shared/semver-compare';
 import type { TestActor } from '../helpers/test-actor';
 import { matchIntoConversation, reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
 import { closeUsers, currentRoomId, openUser, resetPhonePath, specDataDir, startPhoneNode, userId, type JourneyUser, type SpecPhoneNode } from './phone-path-helpers';
 import { PHONE_PATH_PORTS, PHONE_PATH_SPEC_PORTS } from './phone-path-ports';
+
+/** Apps before 1.0.505 do not say their version on the Nearby card: the current one does not talk to them. */
+const FIRST_TO_TALK_TO = '1.0.505';
+const tooOldToTalkTo = (repo: string): boolean =>
+  compareVersions(JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).version, FIRST_TO_TALK_TO) < 0;
 
 const core = (page: Page, request: object) => page.evaluate((value) => {
   const app = (window as any).__iinpublic_app?.getApp?.();
@@ -64,6 +70,7 @@ test('v1 intents survive a host upgrade', async ({ browser, request }) => {
 test('old and new phone hosts exchange Talks in both directions', async ({ browser, request }) => {
   const oldRepo = process.env.E2E_LEGACY_PHONE_REPO;
   test.skip(!oldRepo, 'Requires an explicitly built legacy phone repository');
+  test.skip(tooOldToTalkTo(oldRepo!), `Apps before ${FIRST_TO_TALK_TO} are refused (phone-path/46)`);
   test.setTimeout(300_000);
   const currentRepo = path.resolve(__dirname, '..', '..', '..');
   const oldStamp = JSON.parse(fs.readFileSync(path.join(oldRepo!, 'dist/web/build-id.json'), 'utf8'));
@@ -123,6 +130,7 @@ const shows = (page: Page, text: string) =>
 test('someone on the released version matches and chats with the new one, then updates and goes on', async ({ browser, request }) => {
   const oldRepo = process.env.E2E_LEGACY_PHONE_REPO;
   test.skip(!oldRepo, 'Requires an explicitly built legacy phone repository');
+  test.skip(tooOldToTalkTo(oldRepo!), `Apps before ${FIRST_TO_TALK_TO} are refused (phone-path/46)`);
   test.setTimeout(420_000);
   await resetPhonePath(request);
   const dataDir = specDataDir('mixed-update', PHONE_PATH_SPEC_PORTS.domainRecoveryPhone);

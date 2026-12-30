@@ -17,6 +17,7 @@ import type { OfficialBuildCredential } from '../shared/official-build-credentia
 import type { InteractionEvent, LedgerState, Message } from '../shared/types';
 import { DirectP2PConversationTransport, type ConversationLogMessage, type DmOutboxRecord } from '../web/services/direct-p2p-conversation-transport';
 import { dmOutboxEntryOf, dmOutboxHooks } from '../web/services/dm-outbox-hooks';
+import { erasedMarksHook } from '../web/services/erased-messages';
 import type { ConversationMessageWire } from '../web/services/gun-message-store';
 import { getP2PSession, onP2PSessionCreated, releaseP2PSession } from '../web/services/p2p-webrtc-session';
 import type { SendMessageOptions } from '../web/services/web-conversation-service';
@@ -188,6 +189,7 @@ export class DmHost {
       recordMessage: (conversationId, otherUserId, message, outbox) => this.record(conversationId, otherUserId, message, outbox),
       listMessages: (conversationId, otherUserId, limit) => this.listMessages(conversationId, otherUserId, limit),
       ...dmOutboxHooks(() => ports.core as never, () => ports.identity()?.userId),
+      ...erasedMarksHook(() => ports.core, () => ports.identity()?.pair.epriv),
     });
     const mailboxTransport = ports.mailboxTransport ?? new WebMailboxClient(ports.apiBase);
     this.durableMailbox = new DurableMailboxTransport<KeyPair>({
@@ -385,6 +387,7 @@ export class DmHost {
           },
           ingestAttachmentShare: async () => leave('file share'),
           ingestSupportQuestion: async () => false,
+          ingestSupportMail: async () => false,
           ingestBlockSignal: async () => leave('block signal'),
         },
       });

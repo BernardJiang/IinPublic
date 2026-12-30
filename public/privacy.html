@@ -52,16 +52,18 @@
 <body>
 
 <h1>IinPublic Privacy Policy</h1>
-<p class="subtitle">Updated December 25, 2026</p>
+<p class="subtitle">Updated December 29, 2026</p>
 
 <div class="callout">
   <strong>The short version:</strong> IinPublic is a decentralized, peer-to-peer app.
-  There is no sign-up with an email or password, and no central account database of
-  your conversations, profile answers, or location. The name is the design: you
+  There is no sign-up with an email or password, and no central database of your
+  conversations, private answers, or exact location. The name is the design: you
   decide what's <em>in public</em>, one answer at a time, and you can change your
-  mind later. The one exception is messages you send to TechSupport, our built-in
-  support account — see below. IinPublic is also open source (MIT license), so
-  you don't have to take our word for any of this — see below.
+  mind later. What you make public (your name, picture, public answers and the area
+  you appear in) is also kept by our relay server, so that other people can find you.
+  Messages you send to TechSupport, our built-in support account, are the one kind
+  of conversation we can read, because we are the other side of it — see below. IinPublic is also open source (MIT
+  license), so you don't have to take our word for any of this — see below.
 </div>
 
 <h2>No account, no email, no password</h2>
@@ -113,15 +115,32 @@
 
 <h2>Location</h2>
 <p>
-  <strong>Nearby and matching.</strong> Location access is optional. When you share
-  your location automatically, the map and Nearby use the center of a grid square.
-  The square is at least 400 meters across and may be larger depending on your
-  settings and GPS accuracy. People who see that area may be able to infer where you are.
+  <strong>The area others see.</strong> Location access is optional. The app divides the
+  world into fixed squares and sends the center of the square you are in, not your exact
+  position. Nearby, the map, your public record and your Talks all use this one point.
+  The square is 3 kilometers wide unless you choose another size in Settings: 400 meters,
+  or 1, 10 or 50 kilometers. A weak GPS signal makes it larger, never smaller. Squares of
+  3 kilometers and more are an approximate location. The two smaller sizes count as a
+  precise location and are used only if you choose one. People who see your area may be
+  able to infer where you are.
 </p>
 <p>
-  <strong>While the app is closed.</strong> On Android, the app uses your location when it is
-  closed or not in use only if you choose <strong>Allow all the time</strong>. It then keeps
-  your quiet places, your Nearby area and, unless you turned it off, your daily track up to date.
+  <strong>Who receives it.</strong> Other members, and our relay server, which introduces
+  people who are near each other and keeps your latest area with your public record. While
+  you are hidden, or without a location, no area is sent and the last one is taken back as
+  soon as the app reaches the server. We do not sell your location, use it for
+  advertising, or give it to other companies. The map pictures come from OpenFreeMap, whose
+  server sees your internet address and which part of the map you look at.
+</p>
+<p>
+  <strong>A Place you create</strong> is shown where you are at that moment, to about
+  1 kilometer, whatever size you chose for yourself. People have to be able to find it.
+</p>
+<p>
+  <strong>While the app is closed.</strong> The app does not use your location when it is
+  closed or not in use, unless you switch on <strong>Follow my location while the app is closed</strong>
+  in Settings (Android), agree to the explanation, and choose <strong>Allow all the time</strong>. It is off at first.
+  Switched on, it keeps, with a few updates an hour, your quiet places, your Nearby area and, unless you turned it off, your daily track up to date.
   Your exact location stays on your device. You can change this in Android's app settings or
   close the app's background service, and everything else keeps working.
 </p>
@@ -136,7 +155,7 @@
   local events. The mobile and desktop apps also keep a private daily track of your exact
   locations. It is on by default when you allow location access. You can turn it off in
   Settings → Location, or by not allowing location access. It records while the app receives
-  location updates, also while it is closed if you allowed that, and may have gaps. Your daily track stays on this device.
+  location updates, while it is closed only if you switched that on, and may have gaps. Your daily track stays on this device.
   Daily cleanup removes exact event locations older than 30 days when the app runs.
   Event times and approximate areas remain.
 </p>
@@ -183,6 +202,13 @@
   <strong>never used for location</strong>, and we do not use them to determine
   or track where you are.
 </p>
+<p>
+  These signals carry no name and no location, but they only reach a short distance.
+  Someone whose phone is connected directly with yours can tell that you are close by,
+  whatever size of area you chose. Phones on the same Wi-Fi also give each other the
+  card that people in Nearby see anyway: your stage name and the area you chose. All of
+  this stops while you are hidden, and you can switch it off in Settings.
+</p>
 
 <h2>Age verification</h2>
 <p>
@@ -202,9 +228,11 @@
 <p>
   TechSupport is the one built-in account operated by us, for in-app help.
   It may be answered by more than one person on our side, not a single
-  individual. Unlike ordinary talks and messages, conversations you have
-  with TechSupport are handled by our own server-backed system so we (the
-  people running TechSupport) can see and respond to them. Don't send
+  individual. A chat with TechSupport works like any other chat: messages are
+  encrypted between your device and ours, and our server keeps no readable copy.
+  But we are the other side of it, so we (the people running TechSupport) read what
+  you write there. If your question can help others, we may publish it with its
+  answer, without your name and without personal details. Don't send
   anything to TechSupport you wouldn't want us to read.
 </p>
 

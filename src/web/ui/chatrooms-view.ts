@@ -12,6 +12,7 @@ import type { PeerRelationshipStats } from '../../shared/peer-summary-types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { avatarInnerHtml } from './profile-avatar';
 import { personRowHtml, personRowText } from './person-row';
+import { avatarMarksHtml, travelerBadgeHtml } from './avatar-marks';
 import { sharedTagCounter, sharedTagsChipHtml, similarityCounter } from './tag-graph-view';
 import type { UiTranslationKey } from './ui-translations';
 import { exchangeStatsFor } from '../services/local-peer-derivation';
@@ -648,13 +649,14 @@ function hydrateMemberHeadshots(container: HTMLElement, members: ChatroomMember[
 /** A distinct self row is not counted as a nearby recipient. */
 function renderSelfRow(deps: ChatroomsViewDeps): string {
   if (!deps.currentUserId) return '';
-  const name = deps.currentUserName || deps.nearbyMembers?.find((member) => member.userId === deps.currentUserId)?.stageName;
+  const me = deps.nearbyMembers?.find((member) => member.userId === deps.currentUserId);
+  const name = deps.currentUserName || me?.stageName;
   return `<button type="button" class="nearby-self-row" data-testid="nearby-self-row"
     data-broadcast-self="true" data-broadcast-user-id="${deps.escapeHtml(deps.currentUserId)}"
     aria-label="${deps.text('mapOpenMe')}">
-    <span class="chatroom-member-avatar" aria-hidden="true">★</span>
+    <span class="chatroom-member-avatar-wrap"><span class="chatroom-member-avatar" aria-hidden="true">★</span>${deps.travelModeActive || me?.isTraveler ? travelerBadgeHtml(deps.text('chatroomTraveler')) : ''}</span>
     <span class="chatroom-member-info">
-      <span class="chatroom-member-name">${deps.text('mapUserSelf')}${name ? ` · ${deps.escapeHtml(name)}` : ''}${deps.travelModeActive ? ` <span title="${deps.text('chatroomTraveler')}">✈</span>` : ''}</span>
+      <span class="chatroom-member-name">${deps.text('mapUserSelf')}${name ? ` · ${deps.escapeHtml(name)}` : ''}</span>
       <span class="nearby-self-effect-space" aria-hidden="true"></span>
     </span>
     <span class="chatroom-member-arrow" aria-hidden="true">›</span>
@@ -697,9 +699,6 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
   return [...members].sort((a, b) => place.get(a)! - place.get(b)!).map((member) => {
     const summary = summaries.get(member.userId);
     const isMatched = deps.matchedUserIds.has(member.userId);
-    const travelerBadge = member.isTraveler
-      ? `<span class="chatroom-member-traveler-badge" role="img" title="${deps.text('chatroomTraveler')}" aria-label="${deps.text('chatroomTraveler')}">✈</span>`
-      : '';
     return personRowHtml({
       kind: 'nearby',
       userId: member.userId,
@@ -709,7 +708,7 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
       ...(summary?.relationship ? { relationship: summary.relationship } : {}),
       stats: summary?.stats ?? null,
       chipHtml: sharedTagsChipHtml(sharedTags(member.userId), deps.text('tagsInCommon'), similarity(member.userId), similarityText),
-      avatarBadgeHtml: travelerBadge,
+      avatarBadgeHtml: avatarMarksHtml(member.userId, deps.text, { traveler: member.isTraveler === true }),
       rowClass: 'nearby-person-item',
       rowAttrs: `data-testid="nearby-person-row" data-user-id="${deps.escapeHtml(member.userId)}" role="button" tabindex="0" data-broadcast-user-id="${deps.escapeHtml(member.userId)}" data-stage-name="${deps.escapeHtml(member.stageName)}" data-traveler="${member.isTraveler === true}"${isMatched ? ' data-matched="true"' : ''}`,
       text,
@@ -739,13 +738,11 @@ function renderOrdinaryMemberRow(
   const onlineIndicator = `<span class="presence-indicator ${online ? 'online' : 'away'}" data-user-id="${deps.escapeHtml(member.userId)}" aria-label="${deps.text(online ? 'presenceOnline' : 'presenceAway')}"></span>`;
   // A Traveler (not at their real GPS location) gets a small ✈ on the avatar's corner, outside
   // the avatar itself because a loaded headshot replaces the avatar's contents.
-  const travelerBadge = member.isTraveler
-    ? `<span class="chatroom-member-traveler-badge" role="img" title="${deps.text('chatroomTraveler')}" aria-label="${deps.text('chatroomTraveler')}">✈</span>`
-    : '';
+  const badges = avatarMarksHtml(member.userId, deps.text, { traveler: member.isTraveler === true });
   return `
     <div class="${browserRow ? 'nearby-person-item' : 'chatroom-member-item'} ${isMatched ? 'member-matched' : ''} ${relationClass}" ${browserRow ? 'data-testid="nearby-person-row"' : ''} data-user-id="${deps.escapeHtml(member.userId)}" role="button" tabindex="0" data-broadcast-user-id="${deps.escapeHtml(member.userId)}" data-stage-name="${deps.escapeHtml(member.stageName)}" data-traveler="${member.isTraveler === true}"${isMatched ? ' data-matched="true"' : ''}>
       <div class="chatroom-member-avatar-wrap">
-        <div class="chatroom-member-avatar">${avatarInnerHtml(deps.getCachedHeadshot?.(member.userId) ?? undefined, name.charAt(0).toUpperCase(), deps.escapeHtml)}</div>${travelerBadge}
+        <div class="chatroom-member-avatar">${avatarInnerHtml(deps.getCachedHeadshot?.(member.userId) ?? undefined, name.charAt(0).toUpperCase(), deps.escapeHtml)}</div>${badges}
       </div>
       <div class="chatroom-member-info">
         <div class="chatroom-member-name">${deps.escapeHtml(name)}${onlineIndicator}</div>

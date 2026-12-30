@@ -75,6 +75,17 @@ export function setWhereaboutsTrackingEnabled(enabled: boolean): void {
   settingsStorage.setItem(WHEREABOUTS_TRACKING_KEY, String(enabled));
 }
 
+const CLOSED_LOCATION_KEY = 'iinpublic_closed_location_v1';
+
+/** Off until switched on (owner, 2026-12-26): with the app closed nothing asks where the phone is. */
+export function getClosedLocationEnabled(): boolean {
+  return settingsStorage.getItem(CLOSED_LOCATION_KEY) === 'true';
+}
+
+export function setClosedLocationEnabled(enabled: boolean): void {
+  settingsStorage.setItem(CLOSED_LOCATION_KEY, String(enabled));
+}
+
 export function getUiLanguagePreference(defaultLanguage: UiLanguage = 'en'): UiLanguage {
   const stored = String(settingsStorage.getItem('iinpublic_ui_language') || '').toLowerCase();
   if (stored === 'en' || stored === 'zh') return stored;

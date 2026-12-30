@@ -9,6 +9,7 @@ import { getMyTalks, readMyTalks } from './my-talks-storage';
 import { shownName } from './person-names';
 import { uncopyIncomingTalk } from './quick-incoming-talk-actions';
 import { avatarInnerHtml } from './profile-avatar';
+import { answeredByChatbot, avatarMarksHtml } from './avatar-marks';
 import { renderRowsKeyed, type FlowRuns } from './render-rows-keyed';
 import { getPinnedIds, pinnedFirst, toggleListItemPin } from './list-pins';
 import { filterIncomingTalkClusters, getTalkIntakeFilters } from './talk-intake-filters';
@@ -122,7 +123,7 @@ export type DisplayTalksListDeps = {
   showTalkEditorDialog: (existingTalk?: any) => void;
   showTalkTemplatePicker: () => void;
   navigateToGraphNode: (target: PersonTarget) => void;
-  showChooseWhoToDmPicker: (people: Array<{ id: string; name: string }>) => void;
+  showChooseWhoToDmPicker: (people: Array<{ id: string; name: string; byChatbot?: boolean }>) => void;
   emit: (event: string, payload: unknown) => unknown;
   persistTalksTabState: () => void;
   getTalksGestureSuppressClickUntil: () => number;
@@ -559,7 +560,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   .filter((c: any) => ownIds.has(String(c.talkId || '')) && c.otherUserId)
                   .map((c: any) => ({
                     id: String(c.otherUserId),
-                    name: `${shownName(String(c.otherUserId), String(c.otherUserName || ''))}${c.respondedByBot ? ' 🤖' : ''}`,
+                    name: shownName(String(c.otherUserId), String(c.otherUserName || '')),
                   }));
                 for (const exchange of readExchanges()) {
                   if (exchange.talkId !== talkId || exchange.outcome !== 'match' || exchange.direction === 'received') continue;
@@ -567,6 +568,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   matchedPeople.push({ id: exchange.peerId, name: shownName(exchange.peerId, String(exchange.peerName || exchange.peerId)) });
                 }
                 const matchedNames = matchedPeople.map((p) => p.name);
+                const byChatbot = matchedPeople.length > 1 ? answeredByChatbot(ownIds) : null; // only the chooser shows avatars
                 const metrics = outMetrics(talkId);
                 const observedActivity = stats?.knownResponders === undefined ? '' : deps.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt ? ` · ${deps.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}` : stats.knownResponders > 0 ? ` · ${deps.t('talksLatestReceivedUnknown')}` : '');
                 const statsLine = stats || metrics.responses > 0
@@ -589,7 +591,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                     : '';
                 const matchedLine =
                   matchedPeople.length > 0
-                    ? `<div class="talk-item-matched talk-matched-people one-line" data-matched-people="${escapeHtml(JSON.stringify(matchedPeople))}" style="font-size: 0.85em; color: var(--success-text); margin-top: 4px; cursor: pointer;">${deps.tf('talksMatchedWith', { names: escapeHtml(matchedNames.join(', ')) })}</div>`
+                    ? `<div class="talk-item-matched talk-matched-people one-line" data-matched-people="${escapeHtml(JSON.stringify(matchedPeople.map((p) => (byChatbot?.has(p.id) ? { ...p, byChatbot: true } : p))))}" style="font-size: 0.85em; color: var(--success-text); margin-top: 4px; cursor: pointer;">${deps.tf('talksMatchedWith', { names: escapeHtml(matchedNames.join(', ')) })}</div>`
                     : '';
                 // TODO §Q build-order item 17: "people I've separately exchanged this same
                 // content with" (e.g. a separate broadcast round), from this device's own graph
@@ -848,7 +850,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
           ${statusBadge}
           <span class="talk-badge talk-badge-type" title="${escapeHtml(deps.formatTalkType(String(cluster?.type || 'flow')))}">${deps.formatTalkType(String(cluster?.type || 'flow'))}</span>
           <div class="talk-incoming-sender talk-sender-people" data-sender-people="${senderPeopleJson}" style="cursor:pointer;display:flex;align-items:center;gap:6px;margin-bottom:8px;margin-top:8px;">
-            <span class="talk-incoming-avatar">${avatarInnerHtml(primarySender.headshot, senderInitial, escapeHtml)}</span>
+            <span class="chatroom-member-avatar-wrap is-small"><span class="talk-incoming-avatar">${avatarInnerHtml(primarySender.headshot, senderInitial, escapeHtml)}</span>${avatarMarksHtml(String(primarySender.senderId ?? ''), deps.t)}</span>
             <span class="talk-incoming-sender-name">${escapeHtml(primarySenderName)}</span>
             ${senderNames.length > 1 ? `<span class="talk-info-chip">${deps.tf('talksSenders', { count: senderNames.length })}</span>` : ''}
           </div>
@@ -1118,7 +1120,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         const peopleEl = target.closest('.talk-matched-people, .talk-sender-people') as HTMLElement | null;
         if (peopleEl) {
           e.stopPropagation();
-          let people: Array<{ id: string; name: string }> = [];
+          let people: Array<{ id: string; name: string; byChatbot?: boolean }> = [];
           try {
             people = JSON.parse(peopleEl.dataset.matchedPeople || peopleEl.dataset.senderPeople || '[]');
           } catch {

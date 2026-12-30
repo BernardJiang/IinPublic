@@ -4,6 +4,7 @@
  * itself. Adam knocks (signed, on Eve's own channel); Eve's gate opens her side; the swap runs over
  * the mesh as `nearby-gossip` frames; the link closes when the pins expire.
  */
+import { APP_VERSION } from '../../shared/app-version';
 import SEA from 'gun/sea';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
@@ -65,6 +66,7 @@ const fakeSign = async (input: {
     countKey: input.countIdentity?.countKey ?? input.pair.pub,
     scopeRevision: input.scopeRevision ?? now.getTime(), point: input.point, traveler: false,
     scope: input.scope ?? 'nearby', issuedAt: now.toISOString(), expiresAt: new Date(now.getTime() + input.lifetimeMs).toISOString(),
+    appVersion: APP_VERSION,
     proof: { pub: input.pair.pub, timestamp: now.toISOString() } as NearbyCard['proof'],
   };
 };
@@ -83,6 +85,29 @@ describe('Nearby v3 knock', () => {
     const stolen = await fakeSign({ userId: 'eve', pair: eve, point: SD, lifetimeMs: 60_000, now });
     expect((await verifyNearbyKnock(await createNearbyKnock({ fromUserId: 'adam', pair: adam, toPub: eve.pub, card: stolen, now }), { localPub: eve.pub, now })).ok)
       .toBe(false);
+  });
+
+  it('does not open a link for a knock from an app that is too old', async () => {
+    const adam = await SEA.pair() as SeaSigningPair;
+    const eve = await SEA.pair() as SeaSigningPair;
+    const pinned: string[] = [];
+    const cards: string[] = [];
+    const gate = new NearbyKnockGate({
+      localPub: () => eve.pub,
+      mesh: { pinPeer: (userId: string) => { pinned.push(userId); }, isPinned: () => false } as never,
+      incomingLimit: () => 5,
+      onCard: (card) => { cards.push(card.userId); },
+    });
+    const card = await fakeSign({ userId: 'adam', pair: adam, point: SD, lifetimeMs: 60_000 });
+    const { appVersion: _own, ...silent } = card;
+    const knock = (appVersion?: string) => createNearbyKnock({
+      fromUserId: 'adam', pair: adam, toPub: eve.pub, card: appVersion ? { ...card, appVersion } : silent,
+    });
+    expect(await gate.receive(await knock('1.0.499'))).toBe('rejected');
+    expect(await gate.receive(await knock(undefined))).toBe('rejected');
+    expect([pinned, cards]).toEqual([[], []]);
+    expect(await gate.receive(await knock('1.0.500'))).toBe('accepted');
+    expect([pinned, cards]).toEqual([['adam'], ['adam']]);
   });
 
   it('opens the link for a knock, skips blocked people and stops at the incoming limit', async () => {
@@ -199,6 +224,25 @@ describe('Nearby v3 knocks back', () => {
 });
 
 describe('Nearby v3 broadcast loop', () => {
+  it('opens the links to people close by before the others (NEAR-1)', async () => {
+    const pair = await SEA.pair() as SeaSigningPair;
+    const gun = { getStoredPair: () => pair, getPublicUser: async () => undefined, getPrivate: async () => null, putPrivate: async () => undefined } as unknown as WebGunService;
+    const close = new Set<string>();
+    const mesh = new PeerMeshService(gun, {
+      apiBase: 'http://127.0.0.1:1', localUserId: 'adam', localStageName: 'adam', authoritativeDirectTalkDelivery: true,
+      personalConcurrency: () => ({ initial: 2, max: 2 }), createSession: fakeNetwork().createSession as never, closeUserIds: () => close,
+    });
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const members = ids.map((userId) => ({ userId, stageName: userId, pub: `pub-${userId}` }));
+    await mesh.joinRoom('nearby-v3', members, { replace: true, personal: true });
+    mesh.setGraphOwed(ids);
+    const next = () => (mesh as any).selectNeighbors(members, 8).map((member: { userId: string }) => member.userId);
+    expect(next()).toEqual(['a', 'b']);
+    close.add('d');
+    expect(next()).toEqual(['d', 'a']);
+    mesh.leaveRoom();
+  });
+
   it('opens a link to everyone the graph owes a Talk, a few at a time, although nobody lists the sender', async () => {
     const net = fakeNetwork();
     const names = ['adam', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6'];

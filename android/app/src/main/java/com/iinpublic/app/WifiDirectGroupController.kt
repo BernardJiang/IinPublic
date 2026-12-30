@@ -105,6 +105,12 @@ class WifiDirectGroupController(
     private var pendingHintedJoin: Triple<String, String, String>? = null
     private var advertised: WifiP2pDnsSdServiceInfo? = null
     private var joinSawConnecting = false
+    /** No new search starts while a join waits: discovery rounds skip while the state is "joining". */
+    private val joinAfterSearch = JoinAfterSearch(
+        stopSearch = { channel?.let { ch -> runCatching { manager?.stopPeerDiscovery(ch, null) } } },
+        post = { run, delayMs -> handler.postDelayed(run, delayMs) },
+        cancel = { run -> handler.removeCallbacks(run) },
+    )
     private var lastAdvertisedTxt: Map<String, String>? = null
     private var consecutiveJoinFailures = 0
     private var serviceDiscoveryActive = false
@@ -237,14 +243,17 @@ class WifiDirectGroupController(
                 pendingHintedJoin = Triple(networkName, passphrase, ownerDeviceAddress)
             }
             val config = builder.build()
-            // connect() fails BUSY while any group exists — including a stale client group Android
-            // keeps after the owner removed it (seen on hardware). Drop it first, as createGroup does.
-            m.requestGroupInfo(ch) { existing ->
-                if (existing == null) m.connect(ch, config, actionListener("join"))
-                else m.removeGroup(ch, object : WifiP2pManager.ActionListener {
-                    override fun onSuccess() { handler.postDelayed({ m.connect(ch, config, actionListener("join")) }, 500) }
-                    override fun onFailure(code: Int) = m.connect(ch, config, actionListener("join"))
-                })
+            joinAfterSearch.join {
+                if (state != "joining" || channel !== ch) return@join
+                // connect() fails BUSY while any group exists — including a stale client group Android
+                // keeps after the owner removed it (seen on hardware). Drop it first, as createGroup does.
+                m.requestGroupInfo(ch) { existing ->
+                    if (existing == null) m.connect(ch, config, actionListener("join"))
+                    else m.removeGroup(ch, object : WifiP2pManager.ActionListener {
+                        override fun onSuccess() { handler.postDelayed({ m.connect(ch, config, actionListener("join")) }, 500) }
+                        override fun onFailure(code: Int) = m.connect(ch, config, actionListener("join"))
+                    })
+                }
             }
             return
         }
@@ -254,6 +263,7 @@ class WifiDirectGroupController(
     }
 
     fun leaveGroup() {
+        joinAfterSearch.drop()
         val m = manager ?: return
         // ensureChannel, not `channel ?: return`: a freshly started process has no channel yet but
         // the system may still hold the group this app formed before it was killed (seen on Honor 8).
@@ -404,6 +414,7 @@ class WifiDirectGroupController(
     }
 
     fun stop() {
+        joinAfterSearch.drop()
         handler.removeCallbacks(joinTimeout)
         handler.removeCallbacks(serviceDiscoveryRound)
         serviceDiscoveryActive = false
@@ -488,6 +499,13 @@ class WifiDirectGroupController(
     private fun actionListener(step: String) = object : WifiP2pManager.ActionListener {
         override fun onSuccess() = Unit
         override fun onFailure(code: Int) {
+            val hinted = pendingHintedJoin
+            if (step == "join" && code == WifiP2pManager.ERROR && state == "joining" && hinted != null) {
+                // The PH-1 refuses to look on the group's channel alone right after Wi-Fi came back
+                // ("freq 5765 is not supported for a client"); on all channels it finds the group.
+                joinGroup(hinted.first, hinted.second, hinted.third, 0)
+                return
+            }
             pendingLegacyOwner = null
             handler.removeCallbacks(joinTimeout)
             setState("failed", "$step:${failureName(code)}")

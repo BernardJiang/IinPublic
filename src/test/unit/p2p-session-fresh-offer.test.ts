@@ -231,6 +231,65 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     expect(offers()).toHaveLength(3);
   });
 
+  // BUG-46, 2026-12-29: Bob's app restarted and answered the offer it found. Alice's connection had taken
+  // his earlier answer; nobody dialled again until the next message.
+  describe('an answer from the other app\'s new start', () => {
+    const linked = async () => {
+      const alice = harness(alicePair, bobPair.pub, true);
+      const offers = () => alice.posted.filter((post) => post.kind === 'offer');
+      void alice.session.ensureConnected(1_000).catch(() => undefined);
+      await settleUntil(() => offers().length > 0);
+      const at = Date.now();
+      const answer = (sdp: string, sentAt: number) => alice.signal({ type: 'answer', sdp: { type: 'answer', sdp }, offerId: offers()[0].payload.offerId }, sentAt);
+      await answer('bob-pc', at - 1_000);
+      const state = (next: string) => (alice.session as any).setState(next);
+      state('connected');
+      return { alice, offers, answer, state, at, pc: FakePeerConnection.instances.at(-1)! };
+    };
+
+    it('is dialled at once when the link is known to be gone', async () => {
+      const { offers, answer, state, at, pc } = await linked();
+      state('failed');
+      await answer('bob-pc', at - 1_000); // the queue delivers the taken one again
+      await answer('older', at - 2_000);
+      await settle();
+      expect(offers()).toHaveLength(1);
+      await answer('bob-pc-after-restart', at);
+      await settleUntil(() => offers().length > 1);
+      expect(offers()).toHaveLength(2);
+      expect(pc.closed).toBe(true);
+    });
+
+    it('is dialled as soon as the old link is found to be gone', async () => {
+      const { offers, answer, state, at, pc } = await linked();
+      await answer('bob-pc-after-restart', at);
+      await settle();
+      expect(pc.closed).toBe(false); // it may be his second window: the link works
+      expect(offers()).toHaveLength(1);
+      state('failed');
+      await settleUntil(() => offers().length > 1);
+      expect(offers()).toHaveLength(2);
+    });
+
+    it('is heard although the link lasted only a moment', async () => {
+      const { offers, answer, state, at, pc } = await linked();
+      state('failed');
+      await new Promise((resolve) => setTimeout(resolve, 450)); // two looks of the attempt that connected
+      expect(pc.closed).toBe(false);
+      await answer('bob-pc-after-restart', at);
+      await settleUntil(() => offers().length > 1);
+      expect(offers()).toHaveLength(2);
+    });
+
+    it('is not needed after an ordinary loss', async () => {
+      const { alice, offers, state } = await linked();
+      state('failed');
+      await settle();
+      expect(offers()).toHaveLength(1);
+      expect(alice.session.getState()).toBe('failed');
+    });
+  });
+
   it('retires an offer still applying its SDP when a newer offer arrives', async () => {
     const bob = harness(bobPair, alicePair.pub, false);
     void bob.session.ensureConnected(1_000).catch(() => undefined);
@@ -293,11 +352,14 @@ describe('P2P session: a fresh offer from a rebuilt connection (OPEN-74)', () =>
     first.setRemoteDescription = async () => new Promise<void>((resolve) => { release = resolve; });
     const oldAnswer = alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc-1' }, offerId: alice.posted[0].payload.offerId });
     await settle();
+    const offers = () => alice.posted.filter((post) => post.kind === 'offer');
     void alice.session.reconnect(1_000).catch(() => undefined);
     await settle();
     release();
     await oldAnswer;
-    const offer = alice.posted.filter((post) => post.kind === 'offer').at(-1)!;
+    // Signed with real SEA: with other suites beside it the new offer came after a fixed wait (2026-12-29).
+    await settleUntil(() => offers().length > 1);
+    const offer = offers().at(-1)!;
     await alice.signal({ type: 'answer', sdp: { type: 'answer', sdp: 'bob-pc-2' }, offerId: offer.payload.offerId });
     expect(FakePeerConnection.instances.at(-1)!.boundTo).toBe('bob-pc-2');
   });

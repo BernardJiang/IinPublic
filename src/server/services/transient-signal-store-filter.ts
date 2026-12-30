@@ -6,8 +6,7 @@
  * node — went to disk unfiltered: `GunService`'s persistence filter only covers the server's own API
  * writes. Signaling frames piled up (~1 MB Radisk chunks per phone pair); every session re-subscribe
  * re-hydrated a pair's whole history into V8, and phones crashed with V8 out-of-memory
- * (`node::OOMErrorHandler`, P30/PH-1/C10/Honor, 2026-10-04). The boot-time quarantine in
- * embedded-node.ts only cleaned up after the fact.
+ * (`node::OOMErrorHandler`, P30/PH-1/C10/Honor, 2026-10-04).
  *
  * Two parts:
  * - Gun's store (gun/lib/store.js) passes each put down the handler chain first and then skips it

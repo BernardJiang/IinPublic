@@ -3,7 +3,7 @@ import type { MeteredPermission } from '../../shared/connection-manager';
 import type { RoutePreferences } from '../../shared/connection-manager';
 import type { PathInfo } from '../../shared/connection-manager';
 import type { PeerDiscoveryProviderStatus } from '../../shared/peer-discovery-provider';
-import { isNearbyPublicMode, type NearbyPrivacyMode, type NearbyPublicMode } from '../../shared/nearby-rooms';
+import { DEFAULT_NEARBY_PUBLIC_MODE, isNearbyPublicMode, type NearbyPrivacyMode, type NearbyPublicMode } from '../../shared/nearby-rooms';
 import { settingsStorage } from '../services/core-storage';
 
 export type ConnectivityPreset = 'automatic' | 'data-saver' | 'fastest' | 'local-event' | 'private' | 'advanced';
@@ -15,10 +15,10 @@ export type NearbyExchangeMode = 'off' | 'while-open' | 'always';
  */
 export type LocationSource = 'resident' | 'traveler';
 export type ConnectivitySettings = {
-  version: 2;
+  version: 3;
   preset: ConnectivityPreset;
   nearbyMode: NearbyExchangeMode;
-  /** Area size others see (1 / 10 / 50 km; 400 m only picks the room). Exact GPS is never stored. */
+  /** Size of the square others see (400 m, 1, 3, 10 or 50 km). Exact GPS is never stored here. */
   nearbyPrivacyMode: NearbyPublicMode;
   locationSource: LocationSource;
   activeRoomSelection: 'manual';
@@ -49,20 +49,6 @@ export type ConnectivityDiagnostics = {
 };
 const KEY = 'iinpublic_connectivity_settings_v1';
 /**
- * Retired location choices. "Contacts only" is a Talk audience (Talk Behavior), not a location;
- * "Location off" became "Traveler". A saved retired value is migrated once on load.
- */
-export type LegacyPrivacyMigration = 'contacts-only' | 'location-off' | null;
-let pendingLegacyMigration: LegacyPrivacyMigration = null;
-
-/** The retired value found on the last load, cleared once the app has applied it. */
-export function takeLegacyPrivacyMigration(): LegacyPrivacyMigration {
-  const value = pendingLegacyMigration;
-  pendingLegacyMigration = null;
-  return value;
-}
-
-/**
  * Nearby Off also disables the legacy background mailbox agent. The current graph chatbot and
  * links still require their page-owned orchestration; this setting alone does not keep them alive.
  */
@@ -72,7 +58,7 @@ export function backgroundTalkAgentEnabled(settings: Pick<ConnectivitySettings, 
 
 export function defaultConnectivitySettings(): ConnectivitySettings {
   // The node switch is on by default (owner 2026-12-07); the radios' mode follows it.
-  return { version: 2, preset: 'automatic', backgroundNode: true, nearbyMode: nearbyModeOf(true), nearbyPrivacyMode: 'neighborhood', locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
+  return { version: 3, preset: 'automatic', backgroundNode: true, nearbyMode: nearbyModeOf(true), nearbyPrivacyMode: DEFAULT_NEARBY_PUBLIC_MODE, locationSource: 'resident', activeRoomSelection: 'manual', wifiOnlyForwarding: true, identityReveal: 'matches-only', freeFirst: true, directFirst: true, batteryAware: true, meteredPermission: 'wait-for-free', forwarding: { ...DEFAULT_FORWARDING_SETTINGS, wifiForwarding: true } };
 }
 
 /**
@@ -140,42 +126,29 @@ export function applyConnectivityPreset(
 export function loadConnectivitySettings(): ConnectivitySettings {
   try {
     const raw = settingsStorage.getItem(KEY); if (!raw) return defaultConnectivitySettings();
-    const value = JSON.parse(raw) as Partial<ConnectivitySettings>;
+    const value = JSON.parse(raw) as Partial<Omit<ConnectivitySettings, 'version'>> & { version?: number };
     const valid = ['automatic', 'data-saver', 'fastest', 'local-event', 'private', 'advanced'].includes(String(value.preset));
-    // `radio-nearby` used to be an audience mode; Bluetooth is now an independent provider.
-    const saved = String(value.nearbyPrivacyMode);
-    if (saved === 'contacts-only' || saved === 'location-off') {
-      pendingLegacyMigration = saved;
-      const migrated: ConnectivitySettings = {
-        ...defaultConnectivitySettings(),
-        ...(valid ? value : {}),
-        nearbyPrivacyMode: 'neighborhood',
-        locationSource: saved === 'location-off' ? 'traveler' : 'resident',
-        version: 2,
-      } as ConnectivitySettings;
-      try { saveConnectivitySettings(migrated); } catch { /* storage blocked: migrate again next load */ }
-      value.nearbyPrivacyMode = migrated.nearbyPrivacyMode;
-      value.locationSource = migrated.locationSource;
-    }
-    const nearbyPrivacyMode: NearbyPublicMode = isNearbyPublicMode(value.nearbyPrivacyMode as never)
+    // Up to version 2 everyone was saved with 1 km, chosen or not: they get the new, wider default.
+    const oldDefault = value.version !== 3 && value.nearbyPrivacyMode === 'neighborhood';
+    const nearbyPrivacyMode: NearbyPublicMode = !oldDefault && isNearbyPublicMode(value.nearbyPrivacyMode as never)
       ? value.nearbyPrivacyMode as NearbyPublicMode
-      : 'neighborhood';
+      : DEFAULT_NEARBY_PUBLIC_MODE;
     const locationSource: LocationSource = value.locationSource === 'traveler' ? 'traveler' : 'resident';
     const wifiOnlyForwarding = value.wifiOnlyForwarding !== false;
     const backgroundNode = backgroundNodeOf(value);
-    return valid ? { ...defaultConnectivitySettings(), ...value, backgroundNode, nearbyMode: nearbyModeOf(backgroundNode), nearbyPrivacyMode, locationSource, wifiOnlyForwarding, version: 2, activeRoomSelection: 'manual', forwarding: { ...defaultConnectivitySettings().forwarding, ...(value.forwarding ?? {}), wifiForwarding: wifiOnlyForwarding } } as ConnectivitySettings : defaultConnectivitySettings();
+    return valid ? { ...defaultConnectivitySettings(), ...value, backgroundNode, nearbyMode: nearbyModeOf(backgroundNode), nearbyPrivacyMode, locationSource, wifiOnlyForwarding, version: 3, activeRoomSelection: 'manual', forwarding: { ...defaultConnectivitySettings().forwarding, ...(value.forwarding ?? {}), wifiForwarding: wifiOnlyForwarding } } as ConnectivitySettings : defaultConnectivitySettings();
   } catch { return defaultConnectivitySettings(); }
 }
 
 export function saveConnectivitySettings(value: ConnectivitySettings): void {
-  settingsStorage.setItem(KEY, JSON.stringify({ ...value, version: 2 }));
+  settingsStorage.setItem(KEY, JSON.stringify({ ...value, version: 3 }));
 }
 
 /**
  * The node switch, from what was saved: a saved switch wins; before it existed, the old Nearby
  * menu said it ('always' = keep running; 'while-open' and 'off' = stop when I leave the app).
  */
-function backgroundNodeOf(value: Partial<ConnectivitySettings>): boolean {
+function backgroundNodeOf(value: Partial<Pick<ConnectivitySettings, 'backgroundNode' | 'nearbyMode'>>): boolean {
   if (typeof value.backgroundNode === 'boolean') return value.backgroundNode;
   return value.nearbyMode === undefined ? true : value.nearbyMode === 'always';
 }

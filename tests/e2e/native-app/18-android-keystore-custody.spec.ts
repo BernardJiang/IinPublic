@@ -182,9 +182,34 @@ for (const serial of SERIALS) {
           { timeout: 20_000 }).toBe(true);
         await user.window.waitForTimeout(2_000);
 
+        // "Erase my data, keep my ID" (FEAT-14): the key stays in the Keystore and the person is the same,
+        // also after the process ended; the Talk is gone from the node's disk.
+        const who = () => user!.window.evaluate(() => {
+          const me = (window as any).__iinpublic_app?.getApp?.()?.currentUser;
+          return me?.id ? `${me.id} ${me.stageName}` : '';
+        }).catch(() => '');
+        const hasMarker = () => user!.window.evaluate((id) => Boolean(((window as any).__iinpublic_collection?.('myTalks') ?? {})[id]), markerId);
+        const before = await who();
+        await openEraseDevice(user.window);
+        await user.window.getByTestId('erase-choice-keep').check();
+        await user.window.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
+        await Promise.all([
+          user.window.waitForEvent('framenavigated', { predicate: (frame) => frame === user!.window.mainFrame(), timeout: 60_000 }),
+          user.window.locator('[data-testid="erase-device-btn"]').click(),
+        ]);
+        await expect.poll(who, { timeout: 60_000 }).toBe(before);
+        expect((await readBridge(user))!.read.pair).toEqual(originalPair);
+        expect(await hasMarker()).toBe(false);
+        await closeAndroidUser(user);
+        user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial });
+        await expect.poll(who, { timeout: 60_000 }).toBe(before);
+        await user.window.waitForTimeout(3_000);
+        expect(await hasMarker(), 'the erased Talk came back after a restart').toBe(false);
+
         // The user-visible erase flow must clear the OS bridge before reloading. The new boot
         // creates an unrelated SEA identity in native custody, never a lingering v1 WebView copy.
         await openEraseDevice(user.window);
+        await user.window.getByTestId('erase-choice-all').check();
         await user.window.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
         await user.window.locator('[data-testid="erase-device-btn"]').click();
         await user.window.waitForLoadState('load').catch(() => {});

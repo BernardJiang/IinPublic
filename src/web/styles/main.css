@@ -863,17 +863,6 @@ body.keyboard-open .bottom-nav { display: none; }
   object-fit: cover;
 }
 
-.chatbot-overlay {
-  position: absolute;
-  bottom: -2px;
-  right: -2px;
-  width: 16px;
-  height: 16px;
-  background: var(--success);
-  border-radius: 50%;
-  border: 2px solid var(--surface);
-}
-
 /* Chatroom Info */
 .chatroom-info {
   padding: 12px 15px;
@@ -1299,19 +1288,18 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-map-user-dot-traveler {
   position: absolute;
-  top: -9px;
-  right: -10px;
+  top: -7px;
+  right: -7px;
   color: var(--map-ink);
-  font: 700 11px/1 system-ui, sans-serif;
+  font: 700 10px/1 system-ui, sans-serif;
   text-shadow: 0 0 2px var(--map-paper), 0 0 2px var(--map-paper);
 }
 
-/* Travelling myself: the ✈ is on my star, not beside it. */
+/* My star is larger and has no rim: the ✈ sits on its upper right arm. */
 .chatroom-map-user-dot-self > .chatroom-map-user-dot-traveler {
-  inset: 2px 0 0;
-  display: grid;
-  place-items: center;
-  font-size: 14px;
+  top: 0;
+  right: -1px;
+  font-size: 11px;
 }
 
 .chatroom-map-user-legend {
@@ -1421,7 +1409,6 @@ body.keyboard-open .bottom-nav { display: none; }
 .chatroom-map-person {
   display: flex;
   flex: none;
-  justify-content: space-between;
   gap: 8px;
   min-height: 40px;
   align-items: center;
@@ -1434,7 +1421,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-map-person + .chatroom-map-person { border-top: 1px solid var(--border); }
-.chatroom-map-person > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chatroom-map-person-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatroom-map-person-matches { flex: none; color: var(--success-text); font-weight: 700; }
 
 .chatroom-map-user-dot[role="button"] {
@@ -1557,8 +1544,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .nearby-self-row .chatroom-member-avatar {
-  margin-right: 12px;
-  flex-shrink: 0;
+  margin-right: 0;
   color: var(--on-accent);
   background: var(--accent);
 }
@@ -2088,7 +2074,7 @@ body.keyboard-open .bottom-nav { display: none; }
   flex-shrink: 0;
 }
 
-/* Holds the avatar and, for a Traveler, the ✈ badge on its top-right corner. */
+/* Holds the avatar and its tiny marks: ✈ at the top right, 🤖 at the bottom right. */
 .chatroom-member-avatar-wrap {
   position: relative;
   margin-right: 12px;
@@ -2165,12 +2151,12 @@ body.keyboard-open .bottom-nav { display: none; }
   margin-left: 8px;
 }
 
-.chatroom-member-traveler-badge {
+.avatar-badge {
   position: absolute;
-  top: -4px;
-  right: -4px;
-  width: 18px;
-  height: 18px;
+  right: -2px;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2178,10 +2164,20 @@ body.keyboard-open .bottom-nav { display: none; }
   background: var(--surface);
   color: var(--text-secondary);
   border: 1px solid var(--border-strong);
-  font-size: 11px;
+  font-size: 10px;
   line-height: 1;
   pointer-events: none;
 }
+.chatroom-member-traveler-badge { top: -2px; }
+.avatar-chatbot-badge { bottom: -2px; }
+
+/* A small avatar in a list of names (avatar-marks.ts). */
+.chatroom-member-avatar-wrap.is-small { display: inline-block; margin-right: 0; }
+.is-small > .chatroom-member-avatar { width: 28px; height: 28px; margin-right: 0; font-size: 13px; }
+.is-small > .avatar-badge { width: 14px; height: 14px; right: -3px; font-size: 9px; }
+.is-small > .chatroom-member-traveler-badge { top: -3px; }
+.is-small > .avatar-chatbot-badge { bottom: -3px; }
+.creator-reply-person { display: flex; align-items: center; gap: 10px; min-width: 0; }
 
 @keyframes flashMember {
   0%, 100% { background: transparent; }
@@ -5575,7 +5571,8 @@ body.iinpublic-debug .conversation-health-status {
   text-align: left;
   cursor: pointer;
 }
-.person-head > .user-avatar { flex: 0 0 auto; width: 48px; height: 48px; margin: 0; font-size: 1.3em; }
+.person-head .chatroom-member-avatar-wrap { margin-right: 0; }
+.person-head .user-avatar { flex: 0 0 auto; width: 48px; height: 48px; margin: 0; font-size: 1.3em; }
 .person-head-lines { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .person-head-relation { font-weight: 600; }
 .person-head-alike, .person-head-note { color: var(--text-secondary); font-size: 0.86em; }

@@ -10,9 +10,8 @@ import {
   type SupportAckLocale,
   type OnboardingTipsLocale,
 } from '../../shared/techsupport-greeting';
-import { verifyFaqBundle } from '../../shared/techsupport-faq-bundle';
 import { verifyFaqEntry } from '../../shared/techsupport-faq-entry';
-import { readCachedFaqBundle, readSeedFaqBundle } from '../services/techsupport-faq-cache';
+import { readSeedFaqBundle } from '../services/techsupport-faq-cache';
 import { fetchGrantFromCache } from '../services/techsupport-delegate-cache';
 import { readCachedRecoveryAnchor } from '../services/techsupport-recovery-cache';
 
@@ -68,25 +67,11 @@ export async function filterVerifiedSupportMessages(messages: any[], stageName: 
     }
 
     if (isFaqAnswer) {
-      // Legacy path: an answer rendered from a signed BUNDLE — either the (pre-OPEN-31) live
-      // bundle cache, or the compiled seed FAQ. The seed used to be unverifiable here (only the
-      // live cache was consulted), so a seed-sourced auto-answer was silently dropped on re-render.
-      const cached = readCachedFaqBundle();
-      // docs/TODO.md K7: fetchGrant lets a delegate-signed bundle verify here too — the local
-      // grant cache, not a live Gun read, since this render path has no Gun handle of its own.
-      // docs/TODO.md OPEN-29: recovery is the same local cache, for the same reason.
-      const verifyOptions = { fetchGrant: fetchGrantFromCache, recovery: readCachedRecoveryAnchor() };
-      let verifiedBundle = cached ? await verifyFaqBundle(cached, verifyOptions) : null;
-      if (!verifiedBundle || verifiedBundle.signature !== msg.faqSignature) {
-        const seed = await readSeedFaqBundle();
-        if (seed && seed.signature === msg.faqSignature) verifiedBundle = seed;
-      }
-      if (!verifiedBundle) continue;
-      // The message must be attributed to the exact bundle version, not merely
-      // any validly-signed bundle — otherwise a stale message could survive a bundle
-      // rotation with a mismatched answer for the same questionKey.
-      if (verifiedBundle.authorPub !== msg.faqAuthorPub || verifiedBundle.signature !== msg.faqSignature) continue;
-      const entry = verifiedBundle.entries.find((e) => e.questionKey === msg.faqQuestionKey);
+      // Answered from the starter answers compiled into the app: exactly the signed list this
+      // build carries, so an answer from another list never survives with a mismatched text.
+      const seed = await readSeedFaqBundle();
+      if (!seed || seed.authorPub !== msg.faqAuthorPub || seed.signature !== msg.faqSignature) continue;
+      const entry = seed.entries.find((e) => e.questionKey === msg.faqQuestionKey);
       if (!entry || entry.answer !== String(msg.text || '')) continue;
       kept.push(msg);
       continue;

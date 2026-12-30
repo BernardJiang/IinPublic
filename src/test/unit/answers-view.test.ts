@@ -3,86 +3,13 @@
  */
 import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage';
 
-import { answerTalkMatchesQuery, applyMeAnswerFilter, buildAnswerItemModels, displayAnswersList, getAnswerDisplayText } from '../../web/ui/answers-view';
+import { answerTalkMatchesQuery, applyMeAnswerFilter, displayAnswersList } from '../../web/ui/answers-view';
 import { longPress } from './helpers/long-press';
 import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
-import {
-  appendAutoUse,
-  createEmptyExactChatbotMemoryState,
-  saveTemporaryAnswer,
-} from '../../shared/exact-chatbot-memory';
 import { uiText } from '../../web/ui/ui-translations';
 import { tagRowDetailsHtml } from '../../web/ui/tag-row-details';
 
 describe('answers view models', () => {
-  it('renders tags as checked or unchecked choices', () => {
-    const talk = {
-      type: 'tag',
-      title: 'Tennis',
-      questions: [
-        {
-          id: 'q_0',
-          text: 'Tennis',
-          answers: [
-            { id: 'a_match', text: 'Match.', isMatch: true },
-            { id: 'a_ignore', text: 'Ignore.', isIgnore: true },
-          ],
-        },
-      ],
-    };
-
-    const variants = buildAnswerItemModels(
-      talk,
-      [{ questionId: 'q_0', answerId: 'a_match', answerText: 'Match.' }],
-      'talk-1',
-      'Tennis',
-      'match',
-      1000,
-      ['sender-1'],
-      undefined,
-    );
-
-    expect(variants).toHaveLength(1);
-    expect(variants[0].choice).toBe('Checked');
-    expect(variants[0].contextKey).toBe('');
-  });
-
-  it('preserves question answer text and context metadata', () => {
-    const talk = {
-      type: 'route',
-      title: 'Route talk',
-      questions: [
-        {
-          id: 'q_0',
-          text: 'Need coffee?',
-          answers: [{ id: 'a_0_1', text: 'Yes, please' }],
-        },
-        {
-          id: 'q_1',
-          text: 'Choose a cafe',
-          contextHashId: 'cafefeed',
-          contextPath: [{ questionId: 'q_0', answerId: 'a_0_1' }],
-          answers: [{ id: 'a_1_0', text: 'Blue Bottle' }],
-        },
-      ],
-    };
-
-    const variants = buildAnswerItemModels(
-      talk,
-      [{ questionId: 'q_1', answerId: 'a_1_0', answerText: 'Blue Bottle' }],
-      'talk-1',
-      'Route talk',
-      'match',
-      1000,
-      [],
-      undefined,
-    );
-
-    expect(variants[0].choice).toBe('Blue Bottle');
-    expect(variants[0].contextKey).toBe('Need coffee?→Yes, please');
-    expect(variants[0].contextLabel).toBe('Need coffee?→Yes, please');
-  });
-
   // Owner, 2026-12-25: Me lists question and answer pairs, never Talks.
   const pairRecord = (talkId: string, title: string, day: string, answers: Array<[question: string, answer: string, context?: string]>, type = 'flow') => ({
     id: talkId, talkId, title, type, language: 'en', outcome: 'match' as const,
@@ -323,80 +250,6 @@ describe('answers view models', () => {
     expect(content).toContain('Q1?');
     expect(content).toContain('A1');
     expect(content).toContain('Q1? -> A1 · Q2? -> A2');
-  });
-
-  it('falls back to the talk answer text when a stored answer says ignore', () => {
-    const talk = {
-      type: 'flow',
-      questions: [
-        {
-          id: 'q_0',
-          text: 'Coffee?',
-          answers: [{ id: 'a_0_1', text: 'No thanks' }],
-        },
-      ],
-    };
-
-    expect(
-      getAnswerDisplayText(talk, { questionId: 'q_0', answerId: 'a_0_1', answerText: 'ignore' }),
-    ).toBe('No thanks');
-  });
-
-  it('surfaces exact chatbot memory auto-use metrics for answer history', () => {
-    const talk = {
-      type: 'flow',
-      questions: [
-        {
-          id: 'q_0',
-          text: 'Favorite fruit?',
-          answers: [{ id: 'a_apple', text: 'Apple' }],
-        },
-      ],
-    };
-    const state = createEmptyExactChatbotMemoryState();
-    const saved = saveTemporaryAnswer(state, 'local', 'Favorite fruit?', 'Apple', 1000);
-    appendAutoUse(state, 'local', saved.questionId, saved.eventId, 2000);
-
-    const variants = buildAnswerItemModels(
-      talk,
-      [{ questionId: 'q_0', answerId: 'a_apple', answerText: 'Apple', mode: 'auto' }],
-      'talk-1',
-      'Fruit talk',
-      'match',
-      1000,
-      [],
-      undefined,
-      state,
-    );
-
-    expect(variants[0].chatbotGenerated).toBe(true);
-    expect(variants[0].autoUseCount).toBe(1);
-    expect(variants[0].latestAutoUseAt).toBe(2000);
-  });
-
-  it('does not display auto-use metrics from another language', () => {
-    const talk = {
-      type: 'flow',
-      language: 'zh',
-      questions: [{ id: 'q_0', text: 'Tea?', answers: [{ id: 'a_yes', text: 'Yes' }] }],
-    };
-    const state = createEmptyExactChatbotMemoryState();
-    const saved = saveTemporaryAnswer(state, 'local', 'Tea?', 'Yes', 1000, { language: 'en' });
-    appendAutoUse(state, 'local', saved.questionId, saved.eventId, 2000);
-
-    const variants = buildAnswerItemModels(
-      talk,
-      [{ questionId: 'q_0', answerId: 'a_yes', answerText: 'Yes', mode: 'auto' }],
-      'talk-1',
-      'Tea talk',
-      'match',
-      1000,
-      [],
-      undefined,
-      state,
-    );
-
-    expect(variants[0].autoUseCount).toBe(0);
   });
 
   it('folds the same question text asked via different talks/languages into one row', () => {
@@ -922,6 +775,33 @@ describe('applyMeAnswerFilter', () => {
 
   beforeEach(() => {
     document.body.innerHTML = '';
+  });
+
+  // BUG-34: from 2026-11-04 on the rows carried no chatbot data, so these two orders moved nothing.
+  it('sorts by the chatbot’s newest use and by how often it gave the answer', () => {
+    renderFixture('');
+    const record = (talkId: string, prompt: string, day: string, answeredBy?: 'chatbot') => ({
+      id: talkId, talkId, title: talkId, type: 'flow', language: 'en', outcome: 'match' as const,
+      answeredAt: `2026-06-${day}T00:00:00.000Z`, senderIds: ['u1'], ...(answeredBy ? { answeredBy } : {}),
+      items: [{ questionId: 'q_0', answerId: 'a_0', prompt, choice: 'Yes', kind: 'question' as const, contextPath: [] }],
+    });
+    const records = [
+      record('t1', 'Often by the chatbot', '01', 'chatbot'), record('t2', 'Often by the chatbot', '02', 'chatbot'),
+      record('t3', 'Lately by the chatbot', '05', 'chatbot'), record('t4', 'Only by me', '09'),
+    ];
+    displayAnswersList({
+      getMyTalks: () => ({}), getFlatAnswerHistory: () => Object.fromEntries(records.map((item) => [item.id, item])),
+      escapeHtml: (value: string) => value, showTalkDetail: jest.fn(), showItemDetailsPopup: jest.fn(), getTalkContentKey: jest.fn(),
+      text: (key: Parameters<typeof uiText>[1]) => uiText('en', key), formatDate: () => 'date', formatType: () => 'Flow', formatLanguage: () => 'English',
+    } as any);
+    const order = (sort: string): Array<string | null | undefined> => {
+      (document.getElementById('me-answer-sort') as HTMLSelectElement).value = sort;
+      applyMeAnswerFilter(t);
+      return Array.from(document.querySelectorAll('.answer-talk-item .qa-question'), (question) => question.textContent);
+    };
+    expect(order('answered-desc')).toEqual(['Only by me', 'Lately by the chatbot', 'Often by the chatbot']);
+    expect(order('chatbot-recent')).toEqual(['Lately by the chatbot', 'Often by the chatbot', 'Only by me']);
+    expect(order('chatbot-count')).toEqual(['Often by the chatbot', 'Lately by the chatbot', 'Only by me']);
   });
 
   it('a row with a non-empty tag-state is filtered by the tag-state checkboxes', () => {

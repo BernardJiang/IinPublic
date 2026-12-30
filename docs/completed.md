@@ -1,18 +1,454 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-26
+Last updated 2026-12-29
+
+<a id="release-1-0-512"></a>
+## 2026-12-29 — 1.0.512 released to iinpublic.com
+
+- **Live since 21:41** (commit `f8323dd7`, tag `v1.0.512`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.506: a tap next to an open Pinyin keyboard counts (BUG-44), "Erase my data, keep my ID"
+  (FEAT-14, BUG-45), the chat with TechSupport is encrypted like every other and has no copy on the server (UI-45), and a chat is linked directly again after a restart (BUG-46).
+- **Release test:** second run. The first, on 1.0.510, had two failures in the web half: one was BUG-46, the other a test that expected the old support chat. The second, on 1.0.511: zero failures, web tests
+  17 minutes, 80 of 80 phone steps 38 minutes, both at the same time; then the check on two phones with the finished build.
+- **On the server:** no old support chat was left to delete, and the address that gave them out returns an empty list and keeps nothing. The relay for direct connections has a new secret; the old one is refused.
+- **Android download on the website:** our own-key file of 1.0.512.
+- **Not on Google Play yet** (owner, 2026-12-29). People with 1.0.506 from Google Play see an answer from TechSupport only after they update.
+
+<a id="bug-46"></a>
+## 2026-12-29 — BUG-46: a chat stayed without a direct connection after a restart (1.0.511)
+
+Found by the release test on 1.0.510, where one erase journey failed once. In released versions too.
+
+- **What happened:** Bob restarted his app within 30 seconds of the last connection and opened the chat. His app found
+  Alice's old connection offer and answered it. Hers had used that offer already and ignored the answer, but its dead
+  connection still replied to network checks. So he waited 10 to 20 seconds, gave up, and nobody tried again until the
+  next message. Messages arrived all the same, through the mailbox. Forced, it failed every time.
+- **Now** a different answer to an offer already answered means that the other app has started anew: Alice's app
+  dials again, as soon as the old link is known to be gone. A link that works is left alone (it may be a second window).
+- **A second cause:** an attempt to connect noticed its success only at the next look, every 200 ms. A link lost
+  again before that counted as never made, and the app stopped listening for the other side. An attempt now ends the
+  moment it connects.
+- **Tests:** `stage2/106` (20 of 20, linked again in 0.9 to 1.9 s), four unit tests in `p2p-session-fresh-offer.test.ts`. The retry in
+  the erase journey cancelled itself before it dialled; repaired. `stage2/103` expected the app to keep asking the hub for the
+  TechSupport chat, which ended with 1.0.510; it now replays an unchanged summary itself.
+
+<a id="support-chat-2026-12-29"></a>
+## 2026-12-29 — UI-45: the chat with TechSupport is an ordinary one (1.0.510)
+
+- **The owner's rule:** "in p2p environment, one deletes his own data and can't delete his history on the other phones." This one chat was also kept by our server, readable there, and came back
+  after "Erase my data, keep my ID".
+- **Now:** each side has its own copy. Between them go letters, encrypted for the other side and signed by who writes (`src/shared/support-mail.ts`), and they wait in the mailbox while that side is away.
+  The server has no copy of the chat. A letter that TechSupport or a helper did not sign is thrown away; so is one that claims to be from a user and has another key than theirs.
+- **Nothing gets lost:** a user's mailbox keeps a letter for two days, and a restart of the hub empties it. So an answer is sent again, less and less often and for up to 30 days, until the user's app says that it
+  has it (`src/web/services/support-mail-service.ts`). A question waits in TechSupport's mailbox until it is fetched. What was written without a network goes out later.
+- **The instant replies** ("a human will get back to you", a known answer) are written by the user's own app with the signed text it has, and stay there.
+- **The list of open questions** stays on the devices that answer; it was copied to the hub. When a helper answers, the question leaves TechSupport's list as well, also when they reworded it before publishing.
+  Known limit: for another helper a reworded one stays open.
+- **The greeting stays at the head of the chat** (found by the new test, in released versions too): it was timed anew at every start, so it stood under the last answer and hid it in the list of chats.
+- **Older apps** (1.0.506 to 1.0.509) still ask the server for this chat. They get an empty list, their questions arrive encrypted as before, and they see a written answer once they are updated.
+- **Known limits:** if TechSupport's key is used on two devices, a letter reaches the one that fetches it first. On a phone a waiting message to TechSupport goes out only while the app's window is open.
+- **Checked:** the journey `support-chat-journey.ts` in a browser (`stage1/06b`) and with the data in a phone's node (`phone-path/48`): nothing the hub hands out contains the question or the reply, a forged letter
+  is not shown, the chat survives a restart and goes with an erase. TechSupport's side: `stage1/07`, `09`, `stage2/00l` to `00n`. Unit tests in `support-mail.test.ts` and
+  `techsupport-conversation-transport.test.ts`.
+
+<a id="release-test-2026-12-29"></a>
+## 2026-12-29 — The release test takes 37 minutes, not 75
+
+- **The owner:** "optimize speed of release test. 70 minutes are too long." It was 17 minutes of web tests and then 58 minutes of phones.
+- **The phones work side by side** (`scripts/lib/android-job-scheduler.mjs`): two phones for one test, the other three for the next, with measured times and rules for tests that disturb each other (radio, Wi-Fi).
+  The same 80 steps on the same five phones: 57m49s → 35m46s. A connected phone that is not in `devices.json` takes part with `ANDROID_SWEEP_EXTRA_PHONES`.
+- **Web tests and phones at the same time:** `npm run test:release`. The phones get a copy of the commit, so the two halves do not write into each other's build. `npm run release` uses it (owner's yes, 2026-12-29).
+  A port that is in use stops it at once, before the phones start.
+- **No test was dropped or made easier.** All phone steps passed in both combined runs. The web half found one failure in each: a lost tap in WebKit that could not be repeated (TEST-12), and BUG-45 below.
+  The third run, on 1.0.509: zero failures, web tests 17 minutes, 80 of 80 phone steps 36 minutes, 37 minutes in all.
+
+<a id="bug-45-2026-12-29"></a>
+## 2026-12-29 — BUG-45: the others sent the erased chats back (1.0.509, before FEAT-14 was released)
+
+- **What went wrong:** after "Erase my data, keep my ID", as soon as the direct link to a friend opened, their old messages stood in the new chat again.
+- **Why:** on a direct link the two apps compare which messages of a chat they hold, and each sends what the other lacks. An erased device holds none, so it got the last 200 of each chat. A message still in
+  the outbox or the mailbox came back the same way. The test looked at the chat before the link was open, so it failed only once in several runs.
+- **Fix:** of each message I had, a mark stays: a hash, which says neither what, when nor whose (`src/web/services/erased-messages.ts`, up to 400 for a chat). A marked message is taken as received and not shown,
+  and my app names the marks, so the other app does not send those messages again. A message I never had has no mark, and still arrives.
+- **Phones too:** the window and the phone's node receive messages with the same code. When the storage does not answer, the message waits and is not taken for a new one.
+- **Checked:** both journeys (`stage2/105`, `phone-path/47`) now look at the chat again once the direct link is up and after a restart. Unit tests in `erased-messages.test.ts`.
+- **Not changed here:** the chat with TechSupport was kept by the server, so it was there again after an erase that keeps the ID. Done in 1.0.510 ([UI-45](#support-chat-2026-12-29)).
+
+<a id="bug-44-2026-12-29"></a>
+## 2026-12-29 — BUG-44: a tap next to the open keyboard was lost (1.0.508)
+
+- **What people saw:** with a Pinyin keyboard open, scroll down in a form and tap a box or a button: the page jumped back to the text field and nothing was pressed. The second tap worked. Released versions have it too.
+- **Why:** such a keyboard keeps a word open even when nothing is typed. A press elsewhere ends that word, and Chrome then scrolls to the field before the finger is lifted, 288 px in the Talk editor on the PH-1. The
+  other four phones have keyboards that end the word at once.
+- **Fix:** the page stays where the finger went down (`src/web/ui/soft-keyboard.ts`). It holds for every page with a text field.
+- **Found by** the deal journey (`native-app/61`), the first time it ran on the PH-1. It looked like a slip of the test. Checked: a finger tap on the PH-1 before and after; `stage1/100` makes the same open word in a desktop browser and
+  failed without the fix; unit test in `graph-pages.test.ts`.
+
+<a id="feat-14-2026-12-29"></a>
+## 2026-12-29 — FEAT-14: erase my data but keep my ID (1.0.507)
+
+- **The owner's wish:** "if user id can be kept, it would be better". "Erase this device" in Settings now asks which erase is meant, and chooses neither: **"Erase my data, keep my ID"** or **"Erase everything"**.
+- **Goes:** Talks, answers, chats, contacts, groups, track, attachments, and the public answers and tags on the profile. **Stays:** key, user ID, stage name, picture, languages, settings, quiet places, Talk
+  filters and blocked people. A blocked person keeps a Contacts row, or there would be no way to unblock them. Links to other own devices end in both cases, because a linked device would send everything back.
+- **What made it more than deleting files:** the logs between two people are numbered. The same ID without its place in them would start again at 0, which the others refuse for good, and they would send all
+  that was erased. The device now keeps only these places, under names nobody else can read (`src/core/device-graph/sync/kept-logs.ts`).
+- **Stopped in the middle:** the user ID exists nowhere else, so it is on the disk before anything is deleted, and an erase the app was stopped in is finished at the next start. That is tried once: a later
+  start never erases what came after.
+- **A new stored name needs a decision:** `kept-after-erase.test.ts` fails until somebody says whether it stays or goes.
+- **Found on the way:** the erase window was in English for Chinese users. And "removed a talk, the match is gone" was shown, with the person's raw ID, for every Talk an author deleted, also without any
+  match; it now names the person and appears only when a match is lost.
+- **Limit:** what somebody had not received of mine before the erase is lost to them, as it is erased here.
+- **Checked:** `stage2/105` (two browsers) and `phone-path/47` (data in a phone's node): a friend nobody told goes on writing and sending Talks, each arrives once, nothing old comes back, and a blocked
+  person stays blocked. Unit tests on a real disk stop the node at each step of the erase. On a real phone (C10, 2026-12-29, `native-app/18`): ID, name and key pair stay, the Talk is gone, also after a restart.
+
+<a id="release-1-0-506"></a>
+## 2026-12-29 — 1.0.506 released to iinpublic.com and the five test phones
+
+- **Live since 13:11** (commit `c21c04e3`, tag `v1.0.506`, on GitHub `main`, `dev` and `dev.claude`). Everything since 1.0.490 is in it; the site was away for about four minutes.
+- **Nothing was erased, on the server or on the phones** (owner, 2026-12-29). The owner had all old data erased by hand that morning. From this version on every update has to keep the data (REL-1).
+- **Third run on the same app code.** Zero failures: `test:all`, 76 of 76 steps on the five phones, and the check on two phones with the finished build. The first two runs stopped on faults in tests:
+  - `stage2/39`: without a visible window the browser merges two size changes that follow each other at once, and the test needed both.
+  - `native-app/36` and `34` on the C10: the tablet's own home screen froze after the screen went off and on, while our app was not running, and Android's "not responding" window covered the page the test
+    waited for. The settings page that test left open then kept the app from starting in the next one. The tests now close such a window about another app; one about ours still fails them.
+- **For Google Play:** this file is the first to name the permission for location with the app closed, so [the form with the video](guides/PLAY_BACKGROUND_LOCATION.md) comes with it, and the new
+  [Data safety answers](guides/PLAY_STORE_SUBMISSION.md#data-safety-form). The website offers no Android file until Google has this version live.
+
+<a id="old-versions-2026-12-29"></a>
+## 2026-12-29 — Apps older than 1.0.500 are not talked to (1.0.505)
+
+- **The owner's rule:** apps tell each other their version first, and refuse connections and exchange with anything older than 1.0.500. `MIN_PEER_APP_VERSION` in `src/shared/app-version.ts`;
+  raise it when a change makes older apps misunderstand newer ones.
+- **The version came first:** a phone's node called itself "web" instead of its version, so two phones could not tell. The version is now one constant in the shared code, written by
+  `npm version` and checked by `npm run version:check`; browser, phone node and hub say the same.
+- **Refused where?** In the signed handshake, before anything is exchanged (ours still arrives, so the old app says that there is a newer one). And on the Nearby list: the signed card says the version;
+  who has none or an old one is not listed, their knock opens no link, and their Talks do not arrive. All apps before 1.0.505 have no version on the card, so in practice they are all refused.
+- Somebody I already have a chat with and cannot reach for this reason: "Tom's app is too old to connect with yours. Ask them to update IinPublic.", said once. Strangers are not mentioned.
+- **Not changed:** the hub serves old apps among themselves until Google Play has the new version, and counts them as online. A chat message that somebody with an old app leaves at the hub still arrives:
+  dropping it would lose it without a word.
+- A backup file now says which version of the phone app made it, so a file from a newer app is refused as intended.
+- **Checked:** unit tests of the handshake, card, list and knock; `stage3/87` and `phone-path/46`: a third app that says 1.0.499 stays unlisted and unheard (before, its Talk arrived).
+
+<a id="bug-43-2026-12-29"></a>
+## 2026-12-29 — BUG-43: a new name was replaced by the old one right after opening the app (1.0.505)
+
+- **What happened:** the app opens with the saved copy of me and reads my full record meanwhile. Whoever renamed themselves before that read was done had the new name for a moment; then the record from before
+  took its place again: on this device, while the others already saw the new one. The same held for languages, blocked people and filters. Released versions too.
+- **Found by** the release test on 1.0.504 (`stage2/21c`): expected "Jerry", received "User…". It shows only when the page is opened a second time, which that test does not do. Both of its pages were restarted by
+  something else, in visible windows on the owner's screen while the owner was typing; most likely keys that landed there (not proven, never seen in six earlier full runs).
+- **Now** what I changed since the read began stays, field by field (`withChangesSince`), and Settings is not drawn again under a name that is being typed: before, half a name was saved by itself.
+- The full test (`npm run test:all`) opens no windows on the screen any more (`PW_HEADLESS=0` shows them).
+- **Checked:** unit tests; `stage1/99-startup-rename` with a read that ends after the rename (failed before with the same picture as in the release test), also at the hub, where the others read the name.
+
+<a id="bug-42-2026-12-29"></a>
+## 2026-12-29 — BUG-42: somebody who had just left held a new Talk back from everybody else (1.0.504)
+
+- **What happened:** a phone that sends a Talk first tried for 5 seconds to reach everybody in a group of four, and only then gave it to those it was linked to already. Writing a
+  Talk and switching it on are two such rounds, so one person who had just walked off (or whose phone died) cost the others about 11 seconds. Android only, released versions too.
+- **Found by** the release test on 1.0.503: `native-app/55` waits 10 seconds for a Talk, and the C10 of a test beside it had left the Wi-Fi list 4 seconds before.
+- **Now** whoever is linked gets the Talk at once. Links to the others are opened beside that, four at a time, and each person is served when their own link opens
+  (`src/node-app/broadcast-catch-up.ts`).
+- **Checked:** unit test (10.2 s before, under 1 s now); `phone-path/45` with a phone that dies (12.1 s before the fix, no longer than with everybody there after it); the same steps in
+  three browsers, `stage3/86`, which never had the bug (3.7 s with or without the third person).
+
+<a id="avatar-marks-2026-12-28"></a>
+## 2026-12-28 — Who is a Traveler, and the tiny ✈ and 🤖 on the avatar (1.0.501, 1.0.503)
+
+- **The owner's rule:** somebody with real GPS who stays at it is a normal user. Everybody else is a Traveler ✈: a chosen point, a Place somewhere else, GPS switched off, a device without GPS
+  (a tablet knows its place from Wi-Fi only) and everyone on the website or the desktop app. To be tuned later.
+- It is the mark only. The point stays where the device is, and how someone was found (internet, Wi-Fi, Bluetooth) does not matter: a phone with GPS reached over Bluetooth stays a normal user.
+- The Android app says itself whether the device has GPS and whether it is switched on (`hasGps`). The mark travels in the person's own signed card, also while the phone's node runs without a window.
+- Settings says "Estimated without GPS" there. "Residents only" for Talks now also leaves out these people.
+- **✈** is a tiny icon on the top-right corner of the avatar, half over it, on every list, the person's page and the map's list of names. My own row had it beside the name, my star on the map in its middle.
+- **🤖** sits on the bottom-right corner in the lists a Talk's numbers open, when that person's chatbot answered that Talk: "👥 N" (the people who answered), "N matches" (their answers) and the
+  chooser behind "Matched with". It belongs to the answer, not to the person, so Nearby, the plain contact list and the person's page never show it (owner, 2026-12-29; 1.0.501 showed it there, 1.0.503 does not).
+  A survey names nobody and has no such list. Until now the robot was a loose sign after a name or a date, and the record never said who had answered (`answerMode` was always "manual"),
+  so it could not appear in these lists at all. Answers recorded before 1.0.501 stay without it.
+- What **my own** chatbot answered keeps its 🤖 on the Talk's row and on Me: no avatar stands there.
+- The full release test on 1.0.501 passed without a failure, on the computer and on all five phones (2026-12-29); 1.0.503 came after it.
+- Both come from `src/web/ui/avatar-marks.ts`. Journeys `stage2/98-traveler-without-gps` and `stage2/98-chatbot-mark-on-avatar` measure that the mark lies on the avatar's rim.
+
+<a id="bug-40-41-2026-12-28"></a>
+## 2026-12-28 — BUG-40 and BUG-41: two gaps when the app is killed at the wrong moment (1.0.501)
+
+- **BUG-40**, found by the release test on 1.0.500 (`phone-path/27`): the phone was told that a question waits up to 0.2 s before that was on disk. Killed in between, the restarted node said that nothing
+  waits, and the phone alerted again later. Now it is on disk first. The unit test fails without the fix.
+- **BUG-41**, also in released versions: when many records arrive at once, a storage file splits into three or more. A lower part could reach the disk before the one above it. Killed right then, the app did
+  not find the records in between after its restart, although they were saved; they came back only once the old file was read.
+  Found because `gun-radisk-lost-writes.test.ts` failed once on a busy computer. In simulated time 6 of 1,500 runs lost records; with the fix 0 of 1,200, the same runs among them. A new test
+  splits one file into nine: 720 of 720 rounds are clean, without the fix it fails every time. The fix is in `scripts/patch-gun-radix.js` (`patchRadiskSplitOrder`).
+
+<a id="near-1-2026-12-28"></a>
+## 2026-12-28 — NEAR-1: whoever my phone reaches over Wi-Fi or Bluetooth is on my Nearby list (1.0.500)
+
+- **Before:** the list came from the published squares only; the radios were just ways to connect. A tablet without GPS on the same Wi-Fi was listed at its random or chosen point, so far down,
+  and without the internet not at all.
+- **The owner's decision:** they belong on the list whatever point they publish; internal logic only, nothing of it on the screen.
+- Whoever this phone reaches directly over the local Wi-Fi, Wi-Fi Direct or Bluetooth is on its list, also outside a crowded area or past the end of a full one, and gets Talks first.
+  On the screen they stand where their square puts them, without a mark. No position is made of it. Neither the hub nor other people are told: a unit test reads every message of a simulated hour.
+- A phone that can be called but not named swaps cards with mine directly (`src/node-app/nearby-close-people.ts`, `POST /api/local/card`): private addresses only, signed cards of the same scope only,
+  a few visits a minute, no answer while hidden.
+- Journey `phone-path/44` (two phones, no internet, San Francisco and Chicago): on each other's list after about 2 s, each Talk there in 1.8 s. The version before did not list them in 2 minutes.
+- On real phones: `native-app/13` and `30` (offline groups) passed in the release test on 1.0.501.
+- The release test on 1.0.499 passed everywhere except one count: fewer unit tests run on phones than the guard asks for (211 files instead of 214). They are the three files
+  CLEAN-1 removed together with the old code they tested (`mesh-frame-policy`, `p2p-schema-boot`, `p2p-schema-migrations`); the guard's number should have been lowered then. Now 211 files, 2,091 tests.
+- Rule and limits: [design §3.7, "Close by"](design/nearby-and-place-chatrooms.md).
+
+<a id="bug-38-39-2026-12-28"></a>
+## 2026-12-28 — BUG-38 and BUG-39: the hand mark on Me, and "Take" for a profile photo (1.0.499)
+
+- The other two failures of the release test on 1.0.497 (TEST-11). Both were the app, not the tests.
+- **BUG-38:** an answer given "Just once" could stay without its ✋ on Me. Me reads what the chatbot remembers at most every 2 s; an answer given within that time was not
+  read, and nothing read it later. Now a change is always followed by a reading, at the end of the 2 s. A reading that began before the answer is followed by another one.
+  `stage1/00` holds the page's clock still, so the last reading always looks fresh: 3 of 3 with the fix, 0 of 2 without.
+- **BUG-39:** "Take" showed nothing until the camera answered, 2.4 s in the test. The camera window now opens at once, and Cancel works while it waits; a camera that answers after
+  that is switched off again. `stage2/04` has a camera that answers late: passes with the fix, fails without.
+
+<a id="bug-37-2026-12-28"></a>
+## 2026-12-28 — BUG-37: my languages are right from the first moment of a start (1.0.498)
+
+- Found by the release test on 1.0.497 (3 of 411 tests of the phase "light" failed, this is one of them). Also in released versions.
+- The start reads my record again in the background. When the page was closed meanwhile, or storage and hub did not answer, the record came back with a storage reference
+  in place of the lists, and that went into the start-up copy. The next start made English out of it. It corrected itself about a second later, unless something was saved before that.
+- In 37 of 40 runs the start after a quick restart had the wrong languages for that second. Now `getUser` leaves such a list out, and the start-up copy keeps what it had.
+- Journey `stage1/32` looks at the languages in the first moment: 30 of 30 with the fix, 0 of 10 without. Unit test in `web-user-service.test.ts`.
+
+<a id="area-3km-2026-12-28"></a>
+## 2026-12-28 — The area others see is 3 km wide by default; the hub never keeps a finer one (BUG-36) (1.0.497)
+
+- **Why:** Google Play refused 1.0.490 because the Data safety form did not name the precise location. For Android and Google an area under 3 km² is precise; our default was a square of 1 km.
+  The owner decided: 3 km by default (9 km², approximate), anything finer only for who picks it.
+- **One definition for the whole app:** the area is a square on a fixed grid, its size is the length of its side, and only its center is sent. No radius (its middle would be the person) and no rounded
+  coordinates (their area shrinks towards the poles: 0.02° is about 4 km² in San Diego and 2.5 km² in Oslo).
+- Settings has a new size "Part of town — about 3 km"; 400 m and 1 km are marked "(precise)". The 400 m entry used to say "others see 1 km" although the 400 m square was sent.
+- Who had 1 km saved gets 3 km once, because 1 km was saved for everybody, chosen or not. 400 m, 10 km and 50 km stay.
+- With a fix that is only good to 0.5–1.5 km, a small area now becomes 3 km instead of 10 km.
+- **BUG-36, also in 1.0.490:** the account record at the hub, which anyone can ask for, had a square of its own: a rounded one of about 1 km from the first start, whatever size was chosen, and it did
+  not follow a change or "Hide me". At every start it also got the normal square for a moment while the person was hidden. Now every copy carries the square sent last and is sent again when that changes.
+  New journey in `stage1/92`; without the start-up part of the fix it fails.
+- A new Place says that it is shown where you are, to about 1 km, whatever area you chose. That is the one exception, because people have to find it.
+- `ACCESS_BACKGROUND_LOCATION` is in every Android build now: Settings shows "Follow my location while the app is closed" to everyone, off until they agree.
+- The privacy page describes the squares, who receives them, the map service, and that a direct Bluetooth or Wi-Fi connection shows that somebody is close by. It no longer says that we keep no area at all.
+- Checked: hiding stops the Bluetooth and Wi-Fi signals (`nearby-local-search.test.ts`).
+- Versions before 1.0.497 do not accept a 3 km square in Nearby: the site has to be updated first, and people on 1.0.395 meet the others again once they have the update.
+
+<a id="desktop-icon-2026-12-28"></a>
+## 2026-12-28 — UI-43: the desktop app has the violet and yellow icon (1.0.496)
+
+- The same picture as on the phone, for Windows, macOS and Linux. `scripts/gen-app-icons.mjs` now makes these three files with all the others, so a change of colors reaches the desktop app too.
+  The Mac file can only be made on a Mac; elsewhere the script leaves it alone and says so.
+- All sizes were looked at. `iconutil -c iconset` shows a yellow line under the 16 × 16 picture: a fault of that tool when it unpacks. The file is complete, and macOS reads it correctly.
+- People see it with the next desktop build.
+
+<a id="bug-35-2026-12-28"></a>
+## 2026-12-28 — BUG-35: who leaves stays gone, also when a card was still on its way (1.0.495)
+
+- **Seen by reading the code** after `phone-path/04` (J-ROOM-03) failed once in the whole phone-route run for CLEAN-1. Leaving Nearby (hiding, signing off) sends the hub a goodbye. If the phone was
+  signing or sending its card at that moment, the card could arrive after the goodbye, and the hub listed the person for up to 6 more minutes. Released versions have this too.
+- **Fix:** after leaving, the phone sends no card any more, and says goodbye again if one was on its way (`nearby-v3-service.ts`). The hub ignores a late goodbye for an older card, so that somebody
+  who comes right back is not removed (`nearby-v3-hub.ts`). Five unit tests; of the four written before the fix, three failed without it.
+- **The failed test was something else:** it closed Alice's window before her goodbye had left it. The goodbye waits behind a swap with another phone, which may take 8 seconds, and the test gave up
+  after 5. Her node then rightly keeps her in Nearby, because a phone stays reachable with the app closed. Forcing an 8-second swap gave the same picture as the failure: gone from Bob's list, still
+  counted. The test now closes the window once the hub knows that she left.
+
+<a id="clean-1-2026-12-28"></a>
+## 2026-12-28 — CLEAN-1: the logic for earlier versions is out (1.0.493, 1.0.494)
+
+- **Rule:** what 1.0.490 writes must still open. Older data may start anew, but never hang.
+- **Out, because nobody called it any more:** the converter for record versions (all were still version 1), the choice between two ways of mesh sync, the FAQ as one signed bundle with its hub routes
+  and the tool's `migrate-faq`, the start value of the visit counter.
+- **Out, because every install has done it:** the move of the data from the app's window to its node; the retired location choices "Contacts only" and "Location off"; the one-time question about a
+  point picked before browsers could share location; the list of answers made from My Talks; the search through all data files for old connection signals.
+- **What that brings:** a new install no longer starts a second database in the window only to find it empty, and the node no longer reads every data file at each start. The half-written files of a
+  killed node are now deleted; before, they were moved to a folder that nobody ever emptied.
+- **Stays, although it says "legacy":** the identity storage without a password (browsers that cannot keep a key any other way use it daily), the signed manifest chain, the list of shared data names
+  in `sharing-policy.ts`, and what [CLEAN-2](TODO.md) names.
+- **BUG-34, found on the way:** on the Me tab the orders "Recent chatbot use" and "Most chatbot use" moved nothing since 2026-11-04, also in 1.0.490. The rows had lost the numbers when the chatbot's
+  memory moved into the device graph, and the test only checked that the order could be chosen. They work again, now tested with real rows.
+- **Updates checked from 1.0.490:** on three real phones (M10, C10, FRD: 11 Talks, 10 outcomes, 2 people, 6 messages and a block all kept, old and new version exchange Talks and messages), on the
+  phone route and on the website in one browser. The phone route and the website also open what 1.0.395 left.
+
+<a id="start-look-2026-12-28"></a>
+## 2026-12-28 — UI-41, UI-42: the start of the app looks right (1.0.492)
+
+- **UI-41:** the picture shown while the app starts had the old blue and orange. It was made by hand once; now `scripts/gen-app-icons.mjs` makes it together with the other icons.
+- **UI-42:** a violet frame around a tab nobody had touched. At a start the app goes back to the last tab by clicking it itself, and a helper for Safari puts the focus on every clicked button. On a page
+  nobody has touched yet, the browser draws the keyboard's frame around it. So everyone who had closed the app on another tab than Places saw it, not only after a tap on a notice. Now only a button
+  that somebody pressed gets the focus.
+- Found while filming for Google Play. A unit test and a browser test (`100-phone-width-layout`), which fails with the old code; the tests that depend on the focus passed (18 of 18).
+
+<a id="closed-location-agree-2026-12-27"></a>
+## 2026-12-27 — Location with the app closed: the explanation as Google wants it (1.0.491)
+
+- **Owner's three decisions** for the form and the video ([guide](guides/PLAY_BACKGROUND_LOCATION.md)): the explanation also comes when somebody saves a quiet place; its button says "Agree";
+  the exact location stays on the device "unless you send it to someone yourself".
+- **On only after "Agree".** Before, the switch was already on while the explanation was showing, and "Not now" left it on. Where Android had allowed location all the time before, it began without
+  any explanation.
+- **Settings follows Android's answer:** the line "Quiet places are noticed only while the app is open" goes as soon as Android allows it; before, it stayed until Settings was opened again.
+- Still only in the test build: release builds do not name Android's permission.
+- Checked on the C10 (Android 14) with the P30: `native-app/54` goes the whole way through the real screens, "Not now" twice first (3 of 3 passed). All unit tests passed.
+
+<a id="release-1-0-490"></a>
+## 2026-12-27 — 1.0.490 released to iinpublic.com and the five test phones
+
+- **Live since 22:19** (commit `9c35f863`, tag `v1.0.490`, on GitHub `main`, `dev` and `dev.claude`). Everything since 1.0.395 is in it.
+- **Third run of the day.** The first stopped on a real bug ([BUG-33](#join-during-search-2026-12-27)), the second on a fault in a test ([TEST-10](#closed-too-fast-2026-12-27)). The third had zero
+  failures: `test:all`, 76 of 76 steps on the five phones, and the check on two phones with the finished build.
+- **No new form for Google:** it asks for the same permissions as 1.0.395. The location permission for a closed app is in the test build only.
+- **Sent to Google Play the same evening** (protection on). The website offers no Android file until it is live there ("Coming soon"), then our own-key file of 1.0.490 (OPEN-115).
+
+<a id="closed-too-fast-2026-12-27"></a>
+## 2026-12-27 — TEST-10: a phone test closed the app faster than Android can take it (test only)
+
+- **Found by the second release test of the day** (`native-app/53` on the C10: "the app is still in recents"). The app's part was right: its window was gone after 0.2 s and its node ran on. The test
+  pressed Home and removed the app's card 0.2 s later, while Android was still changing to the home screen. Android then puts the removal off until that is over, and this once it kept the empty
+  entry until the app was cleared 21 s later. A person cannot swipe a card away that fast.
+- **Now** `closeAndroidWindow` waits until Android reports the window as stopped, which it does only after the change to the home screen, and then removes the card.
+- **Checked:** 56 closes the old way on the C10 (0 to 0.34 s after Home) did not show the fault again, so it is rare; its log shows the removal put off each time. The new way: 96 of 96 closes on the
+  C10, M10, P30 and PH-1, on the C10 and M10 gone at the first look every time.
+
+<a id="join-during-search-2026-12-27"></a>
+## 2026-12-27 — BUG-33: without internet, a phone could fail to join the others until its Wi-Fi was restarted (1.0.489)
+
+- **Found by the release test** (`native-app/30` offline: the C10 hosted, the P30 was in, the PH-1 stayed "joining" for three minutes). To join a Wi-Fi Direct group a phone looks for it with a scan
+  of its own. The app asked for the join while its own search for people was in the middle of a scan. On the PH-1 (Android 10) that scan then counted as "pending" for ever: every later search and
+  join failed, also the retries, and an app may not restart Wi-Fi. This is probably the "wedged Wi-Fi stack" noted in 1.0.89, whose cause was not known then.
+- **Now** the app stops its search first and waits 1.2 s for the last scan to end before it joins (`JoinAfterSearch.kt`). A join takes that much longer.
+- **Also:** right after Wi-Fi came back the PH-1 refuses to look on the host's channel alone ("freq 5765 is not supported for a client") and the join failed at once. The app now looks on all channels.
+- **Proof on the phones** (C10 hosts a new group each time, the PH-1 joins 0.1 to 0.2 s into a search): before the fix 2 of 16 joins got stuck, with it none of 44. With a channel the phone refuses: 5 of 5 joined. `native-app/30` offline passed twice with the C10 as host. Unit test `JoinAfterSearchTest`.
+
+<a id="next-group-after-midnight-2026-12-27"></a>
+## 2026-12-27 — BUG-32: "Meet new people" could show nobody right after midnight UTC (1.0.488)
+
+- **Found by the release test** because it ran across 16:00 in San Diego, midnight UTC: "6 nearby" and an empty second group. The order of the people nearby changes each UTC day. The app
+  continued after the last person shown, but at that person's place in the new order: whoever came before them there was skipped. The same when the day's beacon arrived after the first search.
+- **Now** the next group after such a change starts at the top of the new order and leaves out the people already shown (`meetNewPeople` in `src/core/nearby-v3-service.ts`). A unit test presses
+  the button on seven phones just after midnight.
+- **As designed before:** once a new day began and the list was searched again, the groups start over at group 1. The 20-person browser test can still see that if midnight UTC falls into its 5 minutes.
+
+<a id="greeting-after-goodbye-2026-12-27"></a>
+## 2026-12-27 — BUG-31: what was being signed when someone left a Place went out after their goodbye (1.0.487)
+
+- **Found by the release test** (the unit tests on the C10; the rest of [TEST-9](#two-test-faults-2026-12-27)). A frame is signed and then sent. Someone who left the Place while
+  their greeting was being signed sent it after "I left": the others took them for back, and what they sent them was lost. Data being signed at that moment counted as sent and was lost too.
+- **Now** a frame goes out only if its room is still mine and the person still my neighbor there (`sendFrameToNeighbor` in `src/core/peer-mesh-service.ts`). Data that is not sent is kept and sent
+  again, as with a broken link. A unit test forces this order.
+- **Test only:** clearing the app on a phone may take two minutes instead of 15 s. Android was recompiling another app on the PH-1 and the clear had to wait for it.
+
+<a id="tap-lost-in-redraw-2026-12-27"></a>
+## 2026-12-27 — BUG-29: a tap on a chat was lost when a message came in at the same moment (1.0.486)
+
+- **Found by the release test** (`platform-smoke` on Firefox, 2 of 25 when repeated). On a person's page the list of chats is drawn anew with every message. When that happened between
+  press and release, the pressed row was gone and the browser sent no click, so nothing opened. A person presses longer than a test does.
+- **Now** the redraw waits until the row is released (`holdRedrawWhilePressed` in `src/web/ui/user-detail-view.ts`). A unit test, and the platform test redraws the list in the middle of
+  the tap every time.
+
+<a id="read-message-unread-again-2026-12-27"></a>
+## 2026-12-27 — BUG-28: a message already read could show as unread after the app was opened again (1.0.485)
+
+- **Found by the release test** (`stage2/29`, 1 of 407 in its group; in versions 1.0.467 to 1.0.484 only, never released). An app confirms a message once it is saved. When the reader
+  had read a message and closed the app before that, or the confirmation got lost, the sender's app sent it once more through the mailbox. At the next start this copy got a
+  new time of arrival, and since BUG-9 a message that arrives after the last look counts as unread.
+- **Now** a thread remembers the ids of the last 50 messages that came and were read (`seen` in the read position, `src/web/ui/conversation-list-updates.ts`). A copy of one of them is
+  neither unread nor announced. A message that really comes late still is.
+- **Tests:** a unit test, and two journeys in `stage2/29`: saved, with a history slower than the mail, and closed before it was saved.
+
+<a id="kept-question-after-screen-off-2026-12-27"></a>
+## 2026-12-27 — BUG-27: a kept question could stay out of the list when the screen went off right after opening (1.0.484)
+
+- **Found while reading a failure of the phone sweep on 1.0.482** (`native-app/48`). A question that arrives while the app is closed is kept by the node and given to
+  the next window, 15 s after that one joined. If the app was out of sight at that moment (screen off, HOME), the node skipped it and never looked again:
+  the question was missing from the list until the app was started anew.
+- **Now** it is given as soon as the window is in front and listening again (`undecidedOwed` in `src/node-app/peer-host-service.ts`). New unit test, fails before.
+- **The sweep's failure of `48`** fits the P30's setting: its screen turned off after 2 minutes, left from the battery tests, and the test reopens the app after 75 s without
+  touching the phone. The sweep now keeps the screens on while it runs and restores the setting afterwards.
+- **The failure of `55` (match alert not found in the list) was the test's:** the alert was there, but below four notifications of other apps, its title just under the edge of the
+  P30's screen. The test now scrolls the list as a person does (up and down only), and says what it saw when it finds nothing.
+
+<a id="history-lists-talk-once-2026-12-27"></a>
+## 2026-12-27 — BUG-26: a person's history listed one Talk twice (1.0.483)
+
+- **Seen in the release test of 1.0.482** (`stage2/67`, once in five full runs): the history with a person showed the Talk under its title and again as "Talk".
+- **Cause:** ready-made and copied Talks have two ids, my own and the one they travel under. The conversation named the second, the exchange the first, and the
+  history compared them letter by letter. Talks written in the editor have one id and were never affected. The numbers above the list were right.
+- **Now** both ids count as the same Talk (`localTalkHistoryForPeer` in `src/web/services/local-peer-derivation.ts`, with `sameTalkIndex`).
+- **Checked:** the browser test waits for the conversation, so it meets the case every time: 3 of 3 failed with the old code, 6 of 6 pass now; one new unit test.
+- **Test only:** `stage1/53` expected the back arrow as a letter; since the toolbar icons it is a drawing.
+
+<a id="files-without-ledger-2026-12-27"></a>
+## 2026-12-27 — BUG-25: files shared from a browser depended on the ledger (1.0.481)
+
+- **Found by the release test of 1.0.480:** journey `phone-path/41` (a browser and a phone each receive the other's file, new since 2026-12-26) failed every time in
+  `test:all`, and passed every time with a release build. The file's message arrived, its content never did.
+- **Cause:** the browser connected "hand over my shared files" only after the interaction ledger had started. Test builds leave the ledger out, so the request came
+  in and was ignored. In a release build the same would happen without a word whenever the ledger does not start. Older than this week: 1.0.478 did the same.
+- **Now** files are connected first, and need no ledger (`initLedgerTransportHooks` in `app.ts`).
+- **Encrypted files** (1.0.482): the connection now working in test builds showed the next fault. An encrypted file that came over the link was kept closed,
+  counted as fetched and was never opened. Now it is opened on arrival, or asked for again (`attachmentArrived` in `src/core/attachment-share-effects.ts`).
+  The app itself only makes unencrypted files, so no user met this. Found by `talks-matching/09` and `stage3/72`.
+- **Checked:** the journey passes with both kinds of build; the unit test for encrypted files is new.
+- **Test only:** `stage1/54` looked for the map's legend, which shows for 6 s of each visit, 5.7 to 6 s after the visit began. It now starts a new visit first.
+
+<a id="gps-screen-off-2026-12-27"></a>
+## 2026-12-27 — BUG-24: GPS went on looking with the screen off (1.0.480)
+
+- **Found on the hike:** the P30 has "Follow my location while the app is closed" off, and still switched GPS on 133 times in 112 minutes, about once a
+  minute for 4 seconds, with 165 Wi-Fi scans beside it. Android billed them to the app.
+- **Cause:** the page looks again every 30 seconds while the app is visible (since 2026-12-12). When the screen goes off with the app still in front, Android
+  goes on calling the page visible. The app has a pause flag of its own for this (`isPageHidden`), which this timer did not ask. With 1.0.478 that broke the
+  rule "a closed app asks for no location". The PH-1's page did two rounds after the start and then none; probably its app was not left in front.
+- **Now** the timer asks for the pause flag and looks once, at once, when the app is opened again (`src/web/app/gps-follow.ts`).
+- **Checked:** a unit test, and a new test in `native-app/54`: with the app open the look must be seen, then the screen goes off with the app in front. FRD with
+  1.0.478: asking in 128 samples of 75 seconds; with 1.0.480: in none. The test before only closed the app, so it could not see this.
+
+<a id="two-test-faults-2026-12-27"></a>
+## 2026-12-27 — TEST-9 was a fault of the app, TEST-8 one of the test (1.0.479)
+
+- **TEST-9, a message accepted for somebody who had just left:** the signatures of arriving frames are checked side by side. When a greeting Alice sent before
+  her "I left" was done after it, Bob took her for back in the room and used the link again: what he sent was accepted and went nowhere, and the link
+  was not free for the next room. Seen once on the C10. Frames are now counted as they arrive, and a greeting from before the "I left" is ignored
+  (`peer-mesh-service.ts`). A unit test forces the order; it failed each time before the fix.
+- **TEST-8, one entry of 16 sent twice:** an entry goes out as soon as it is written. If the other phone's "I have everything up to 9" is on its way at that
+  moment, it asks for entry 10 as well and gets it again. One entry, once, and the receiver ignores it: the app stays as it is. The test now writes all entries
+  before the other side asks. It still fails when the old fault (all waiting entries sent again) is put back; 24 of 24 runs passed, eight at a time.
+
+<a id="bluetooth-stops-2026-12-27"></a>
+## 2026-12-27 — BUG-23: the many Bluetooth stops on the P30 were not ours
+
+- The P30's Bluetooth log had 15 lines "com.iinpublic.app stopScan" in 26 minutes on battery and 18 in 7 minutes on the walk. The phone's own statistics say
+  otherwise: our last scan ended at 11:35:59, before both. The phone was on "Hide me", where the app does not scan, as the code says. The same log names
+  Settings and Huawei's system manager, which have no scan in those statistics. Whose scans ended there is not known; it was not the app's.
+- The scans that were ours look right: 480 seconds each, then started again, as written.
+- **Found on the way:** four of the 45 scans on the P30, and nine of 51 on the PH-1 (both Android 10), still count as running, one since 25 December, although
+  nothing scans. Most likely each belongs to an app process that was killed or updated while scanning. Android's battery record therefore blames the app for
+  hours of Bluetooth it did not use (10 h 33 min on the P30). The M10 (Android 16) ended its scan properly. Nothing to fix in the app, but a battery
+  measurement needs Bluetooth switched off and on first. The P30 kept 1.0.476 running for 25 minutes with these entries, so they alone do not make
+  Huawei stop it.
+
+<a id="closed-location-optional-2026-12-26"></a>
+## 2026-12-26 — Location with the app closed is optional and off (part of BUG-20, 1.0.478)
+
+- **Owner's decision:** the app should not fight Android's policy but obey it, look and wake as rarely as possible, and leave following with the app closed
+  to those who switch it on.
+- **Off (the default):** a closed app asks for no location. Others go on seeing the area where the app was last open, quiet places are noticed and the daily
+  track is recorded while it is open. The versions people have (up to 1.0.395) never followed with the app closed either.
+- **On** (Settings → Location → "Follow my location while the app is closed"): Android may bring a fix every 10 minutes; GPS looks for 30 seconds at most, and
+  only after 15 minutes without any fix, then 30, then 60. The app wakes the phone for none of it. The motion sensor of 1.0.477 is gone again.
+- **No question by itself any more:** the app used to ask for "Allow all the time" at its second start, with the first quiet place and with the daily track. Now
+  only the switch asks, or a tap on the line that says quiet places need the open app.
+- **Release builds do not name the permission** (`src/debug/AndroidManifest.xml`), so Google Play asks for no form and no video. Being off by default would not
+  have been enough: the form comes with the permission in the bundle. Such a build shows neither the switch nor the permission.
+- Huawei's Android 7 (FRD) kept every answered "one fresh fix" question on a list of its own; the app withdraws them now (`NativeLocation.kt`).
+- Checked: P30 (nothing asked for 8 seconds after closing); `native-app/54` on M10 + PH-1 and C10 + FRD: Alice switches it on and is followed, Bob does not and his
+  closed app asks for nothing. Bob's phone dropped the hidden Alice at its next 5-minute check (305 s). Unit tests for the node, Settings and `LocationFollowerTest`.
 
 <a id="less-gps-2026-12-26"></a>
-## 2026-12-26 — Far less GPS with the app closed (BUG-22, part of BUG-20, 1.0.477)
+## 2026-12-26 — Far less GPS with the app closed (BUG-22, part of BUG-20, 1.0.475–1.0.476)
 
 - **Why:** Huawei's battery page says of the app "Frequently checks your location. Force stop to save power", and its power manager bills it 70 mA in
   the background, nearly all of it GPS. On the first field walk it stopped the app three times out of three.
 - **BUG-22, in every version since 1.0.184:** the app asks Android once for a fresh GPS fix. Before Android 11 such a question has no end of its own. Where
   GPS finds nothing (a building, a pocket) the chip stayed on for as long as the app ran, also closed. It is withdrawn after 30 seconds now (`NativeLocation.kt`).
 - **The daily track** took steady GPS while the phone moved. It takes one short look a minute now, until a good fix (35 m) or for 30 seconds at most, and
-  looks less often while GPS finds nothing (`LocationFollower.kt`).
-  A sleeping phone is woken for it by the motion sensor while it is carried (no permission needed), by any other location fix, and by the minute alarm
-  of the mailbox check. The alarm alone was not enough: on battery Android allows ten an hour (seen on the P30: a gap of 20 minutes).
+  looks less often while GPS finds nothing (`LocationFollower.kt`). Since 1.0.478 only while the app is open, see above.
 - **A walker counted as lying still** after 5 minutes: a move was measured from the last recorded point, and one is recorded every 25 m. It is measured from
   where the last move ended now. Without network location (in the hills) the track would have broken off.
 - Measured on the PH-1 indoors, where GPS finds nothing, in the first 3.5 minutes after closing: GPS on 17 % of the time, 70 % before.

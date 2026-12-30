@@ -1,4 +1,5 @@
 import {
+  answeredQuestionKey,
   buildSupportFaqEntry,
   isAnswerableSupportQuestion,
   lookupSupportAnswer,
@@ -54,6 +55,12 @@ describe('normalizeSupportQuestion', () => {
     expect(normalizeSupportQuestion('???')).toBe('');
     expect(normalizeSupportQuestion(null)).toBe('');
   });
+});
+
+it('an answer to an open question names that question', () => {
+  expect(answeredQuestionKey(supportHumanAnswerMessageId('sq_1'))).toBe('sq_1');
+  expect(answeredQuestionKey('msg_1')).toBe('');
+  expect(answeredQuestionKey('support_answer_')).toBe('');
 });
 
 describe('supportQuestionKey', () => {

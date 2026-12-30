@@ -5,6 +5,7 @@ import { hubDiscoveryPathAllowed } from '../shared/nearby-discovery-policy';
 import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay } from '../web/services/android-wifi-direct-native';
 import { fetchWithTimeout } from '../web/services/fetch-with-timeout';
 import type { NativeRadioLink, RadioSnapshot } from './native-radio-link';
+import type { NearbySightings } from './nearby-close-people';
 import { NearbyOfflineService } from './nearby-offline-service';
 
 export type NearbyLocalSearchPorts = {
@@ -20,6 +21,8 @@ export type NearbyLocalSearchPorts = {
   networkChanged: () => void;
   onEvent: (event: NearbyOfflineEvent) => void;
   onReadinessGap: (gap: NearbyReadinessGap) => void;
+  /** Who the radios hear; null when the search stops. */
+  onSightings?: (sightings: NearbySightings | null) => void;
   log: (message: string) => void;
 };
 
@@ -63,6 +66,8 @@ export class NearbyLocalSearch {
     this.start(pub, settings);
   }
 
+  get running(): boolean { return this.service !== null; }
+
   /** Somebody joined my list: look at the plan now. */
   checkNow(): void { this.service?.checkNow(); }
 
@@ -78,6 +83,7 @@ export class NearbyLocalSearch {
     this.native = null;
     this.runningKey = '';
     this.ports.log('[nearby-local] search stopped');
+    this.ports.onSightings?.(null);
   }
 
   dispose(): void { this.stop(); this.stopListening(); }
@@ -110,6 +116,7 @@ export class NearbyLocalSearch {
       blePresence: settings.bluetooth,
       lanDiscovery: settings.lan,
       onReadinessGap: this.ports.onReadinessGap,
+      ...(this.ports.onSightings ? { onSightings: this.ports.onSightings } : {}),
       onEvent: (event) => {
         this.ports.log(`[nearby-local] ${JSON.stringify(event)}`);
         if (event.type === 'group' && ['owner', 'client', 'idle'].includes(event.state)) this.ports.networkChanged();

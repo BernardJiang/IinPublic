@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-26. All open work, in five categories:
+Last reviewed 2026-12-29. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -14,19 +14,17 @@ do in [OWNER-TODO.md](OWNER-TODO.md), and requirements in
 [the specification](specs/iinpublic-technical-specifications.md). The website and Android come first;
 deferred items wait until the owner promotes them. Inside a category the most important item is first.
 
-**This weekend:** what can be done before the release, split so that several people can work at once: [WEEKEND-TASKS.md](WEEKEND-TASKS.md).
-
-## Current status (2026-12-26)
+## Current status (2026-12-29)
 
 | Where | Status |
 |---|---|
-| Google Play, Production | 1.0.388 live since 2026-12-22 in 12 countries; **1.0.395 sent for review 2026-12-23** (full rollout). Managed publishing is off, so it goes live once approved |
-| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted |
+| Google Play, Production | **1.0.506 live since 2026-12-29** in 12 countries (submitted 13:52, published the same afternoon). Before it: 1.0.395, and 1.0.490 refused 2026-12-28 because the Data safety form did not name the precise location |
+| Play store listing | en-US and zh-CN live; zh-TW drafted, not submitted. Since 1.0.506: a line about the closed app, the violet and yellow icon and banner. The screenshots still show the old colors |
 | Closed testing (Alpha) / Internal testing | Alpha: 1.0.388 live since 2026-12-22. Internal: paused by the owner 2026-12-22 (can be resumed to try Google's build of a release) |
-| iinpublic.com | **1.0.395 since 2026-12-23** (tag `v1.0.395`), with our own-key Android file in the downloads folder |
-| Development (`dev.claude`, pushed 2026-12-26, not released) | 1.0.477: far less GPS with the app closed. 1.0.474: whoever is hidden stays hidden while the app starts, and the hub stops introducing them at once. 1.0.473 (from `dev.codex`): a chat makes a Talk from Chinese question marks and semicolons too; the Me history of someone with many answers is put together faster. 1.0.472: the hub hears of a block made without a network; you leave a Place you walk away from with the app closed too, and the Nearby tab no longer takes you back into it; "Quiet now" counts in all windows at once; finished commands no longer pile up. 1.0.471: the word filter also finds words spelled around, Contacts no longer computes its list when nothing changed (both from `dev.codex`), and a greeting from the last room no longer counts in the next one. 1.0.470: a chat asks "make a Talk?" only for a question with two answers or more, and the keyboard stays open after Send. 1.0.469: Talks and messages survive a kill while they are being saved (BUG-17); Talks skipped while a connection was down are offered again (BUG-16). 1.0.468: a message written on a phone without a network goes out once there is one. 1.0.467: messages in the right order although two phones' clocks differ, and late messages marked as unread. 1.0.466: violet and yellow through the whole app, with Classic black and white text as a choice; people whose key starts with `_` are heard. 1.0.462: a backup file to move to another install or phone, and an update notice for website installs. 1.0.461: city marks on the map while few people are online, a TechSupport helper who may invite others. 1.0.460: every number leads to what it counts, one page per Talk, Me as question and answer pairs, "Place" for chatroom, a map that fits the people, working credit numbers, links that never open inside the app, signed 18+ marks only (1.0.454–1.0.460, not yet tried on phones). 1.0.453: Node searches and follows location with the window closed, match alerts, the simpler screens (1.0.413–1.0.424), a faster first Talk on mobile data, links kept through a room change, messages right after a network change, Talks over a line that keeps breaking, 1,300 Talks received faster, a chat connected again about 1 s after a break. All five phones have the debug build 1.0.472 |
-| Release gate for 1.0.440 | Passed 2026-12-24 with zero failures: `test:all` 16.3 min, the five-phone sweep 34m51s and the mixed browsers ([record](completed.md#release-gate-1-0-440)). A change to the app needs a new run before a release |
-| Release gate for 1.0.395 | `test:all` 17m48s and the five-phone sweep (65 of 65), zero failures; [idle night](completed.md#idle-night-2026-12-23) clean |
+| iinpublic.com | **1.0.512 since 2026-12-29, 21:41** (tag `v1.0.512`; [record](completed.md#release-1-0-512)). Android download: our own-key file of 1.0.512 (OPEN-115). The five test phones get it when the phone tests that are running end. People who still have 1.0.395 from Google Play and people here do not meet until they update ([version rule](completed.md#old-versions-2026-12-29)) |
+| New in 1.0.512 since 1.0.506, not on Google Play yet | A chat is linked directly again after a restart ([BUG-46](completed.md#bug-46)); the chat with TechSupport is encrypted like every other, with no copy on the server ([UI-45](completed.md#support-chat-2026-12-29)); until they update, people with 1.0.506 from Google Play do not see its answers; "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)) |
+| New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
+| Release gate for 1.0.512 | Passed 2026-12-29 with zero failures: `test:all` and the five-phone sweep (80 of 80 steps) at the same time in 38 minutes, and the check on two phones. Second run: the first found BUG-46. A change to the app needs a new run before a release |
 
 ## 1. Bug fixes on existing features
 
@@ -44,11 +42,13 @@ deferred items wait until the owner promotes them. Inside a category the most im
   minutes ([measurements](testing/android-transport-measurements.md#idle-1-0-472)). Measured again on 1.0.472 (2026-12-26): the traffic is
   gone (P30 1.7 MB in 12 minutes), but the P30's app took 10 % of a core, against 5.4 % on 1.0.396. **Find out why**; part of it
   is drawing on a screen where nothing should change.
+  The page is not it, at least not in a browser (2026-12-27): on all five tabs it uses 0.1 to 0.3 % and draws two to six times in 30 seconds
+  ([numbers](testing/android-transport-measurements.md#idle-page-2026-12-27)). Next: the same look on a phone, with a profile of Node beside it.
   A phone learns of a new connection by asking the hub (0.6 to 15 s apart). The hub could wake it for each such message over
   the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally); needs the new version there. Closing a tab abruptly loses nothing ([checked](completed.md#closed-right-after-2026-12-26)).
-- [ ] **BUG-20 — Huawei's power manager stops the app about 9 minutes after it is left.** On battery the P30's system force-stopped it three times
+- [ ] **BUG-20 — Huawei's power manager stopped the app about 9 minutes after it was left.** Not with 1.0.478 (hike, below). On battery the P30's system force-stopped it three times
   out of three (2026-12-26); nothing runs until the app is opened again: no track, no messages. Known since that evening:
   - Huawei bills the app 70 mA in the background, nearly all of it GPS, against a budget of 45 mAh a day. Its battery page tells the owner "Frequently
     checks your location. Force stop to save power." On the walk GPS was on for the 9 minutes before the second and the third stop.
@@ -57,17 +57,25 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - 2026-12-26, P30 on real battery, screen off, lying still, a test build with GPS always on: force-stopped 4 minutes after the cable was pulled
     (`stopped=true`; battery history). It is quick to repeat, then, but only with the cable out: pulling it also ends every script started over adb. The
     hub's log shows it from outside: the phone calls in once a minute until it is stopped.
-  - The same evening, same phone and settings, 1.0.476 (no steady GPS): still running after 25 minutes. Lying still it takes no GPS looks at all, so
-    this does not cover a phone that is carried around; the hike on 2026-12-27 does.
-  - The same test showed that the minute alarm behind the GPS looks came at minutes 0, 1 and 21: on battery Android allows an app that was not opened
-    for a while ten alarms an hour. Nothing is limited on a cable. 1.0.477 lets the motion sensor wake the looks (Android log tag `IinPublicLocation`:
-    what woke each look, no positions). The hike is its first real test. The two tablets have no such sensor.
-  - After an app update, or when Android restarts the node by itself, the location is not followed until the app is opened once.
-  - Only if it is stopped again: "Manage manually", then Android's battery exemption.
-  - 1.0.476 uses far less GPS ([record](completed.md#less-gps-2026-12-26)): whether that is enough shows only on a phone that is carried around.
+  - The same evening, same phone and settings, 1.0.476 (no steady GPS): still running after 25 minutes, lying still.
+  - The same test showed that the minute alarm came at minutes 0, 1 and 21: on battery Android allows an app that was not opened for a while ten alarms
+    an hour. Nothing is limited on a cable, so only an unplugged phone shows it.
+  - **Decision (owner, 2026-12-26):** the app does not work around Android's limits. 1.0.478 asks for no location with the app closed, unless that is
+    switched on, and then a few times an hour ([record](completed.md#closed-location-optional-2026-12-26)).
+  - **Hike, 2026-12-27, 1.0.478: not stopped in just under two hours on battery** ([record](testing/field-runs.md)), although GPS still looked once a minute
+    ([BUG-24](completed.md#gps-screen-off-2026-12-27), fixed in 1.0.480). Huawei did note the app over its daily budget 1½ minutes before the cable came.
+  - Left: a longer run on battery with 1.0.480, half a day or more. Only if it is stopped again: tell Huawei users about "Manage manually".
+  - Left: on the P30 no mail check finished for 45 minutes of the hike. No network, or held back? Belongs with FEAT-12.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
-  - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 77 points in 33 minutes out of 7 hours, because of
+  - [ ] Owner: offer it to everyone later? The coming release goes out without the switch (owner, 2026-12-27). Since 1.0.478 it is off until switched on, and only test builds have the switch: Google asks for its form and video as
+    soon as an uploaded bundle names the permission. To offer it: move the permission to the main manifest, fill in the
+    [form](guides/PLAY_PRODUCTION_LISTING.md). After an app update, or when Android restarts the node, it pauses until the app is opened once.
+  - [ ] A real walk again: the [first](testing/field-runs.md) (2026-12-26, P30) has a track only while the app was alive, 55 points in 33 minutes out of 7 hours, because of
     BUG-20. Battery in those minutes, by Android's estimate: 39 mAh, 28 of it GPS, so about 1.7 % an hour while recording.
+
+- [ ] **BUG-30 — A tap can still be lost on a row that changes at that moment (Contacts, Talks, Me).** These lists replace only the rows that changed, so
+  it takes a change of exactly the pressed row; seen in the code, not in use. The rest of [BUG-29](completed.md#tap-lost-in-redraw-2026-12-27). Let
+  `renderRowsKeyed` wait for the release as the list of chats does.
 
 ### Watch — not reproduced lately, act only if seen again
 
@@ -99,20 +107,16 @@ deferred items wait until the owner promotes them. Inside a category the most im
   active hour (OPEN-76). [Steps](OWNER-TODO.md#open-81-g7--walk-and-transit-field-qualification)
 - [ ] **TEST-4 — The mixed browsers are not part of `test:all`** (`test:e2e:mixed-browsers`): run them on each candidate. The three gaps are
   [filled](completed.md#codex-weekend-2026-12-26).
-- [ ] **TEST-8 — A unit test of the Talk exchange fails now and then on a busy computer.** "a slow receiver with a backlog is not sent the waiting
-  entries again" (`device-graph-sync.test.ts`): one entry of 16 was sent twice. Seen by Claude and by Codex on different versions; 1 of 24 runs with
-  eight at once (2026-12-26), never alone. Nothing is lost by it, but find out whether the app sends too much or the test waits too little.
-
-- [ ] **TEST-9 — A unit test of a kept link failed once on the C10.** "goes on in the next room, whoever gets there first, and is not built again"
-  (`peer-mesh-service.test.ts`): a message was accepted for somebody who had just left the room. Once on the phone's Node (2026-12-26), passed on the repeat.
 
 ### Speed
 
-- [ ] **TEST-5 — Android sweep in 10 minutes (OPEN-129).** 50 cases took 25m01s. Next: shorten the serial tail, overlap the
-  sleeping-receiver case, stop repeating the Place setup. Done after three comparable passing runs within 10 minutes.
-  [History](TODO-HISTORY.md#open-129)
-- [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17m10s and 17m48s lately. The light phase sets the pace; most of its time is
-  creating users. [History](TODO-HISTORY.md#open-121-android-speed)
+- [ ] **TEST-5 — Android sweep in 10 minutes (OPEN-129).** 35m46s for 80 steps on five phones since 2026-12-29
+  ([how](completed.md#release-test-2026-12-29)). 10 minutes would need more phones or shorter tests: the work adds up to far more than five phones
+  can do in that time. [History](TODO-HISTORY.md#open-129)
+- [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
+  The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
+- [ ] **TEST-12 — A lost tap in WebKit, seen once (2026-12-29).** `platform-smoke/00`: a tap on a chat row opened no chat. 508 tries did not repeat
+  it, nor did 12 runs before and the one after. The test now writes down where the tap went; look at that if it fails again.
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
 
 ## 3. GUI and layout
@@ -142,6 +146,12 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
   The main app bar has line icons and a common button height. The [review](design/color-and-shape-review.md) still covers control sizing,
   corners, type sizes, and icons in the other headers.
 
+UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
+UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
+UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
+- [ ] **UI-44 — Turning a phone sideways while its keyboard is open (2026-12-29, not yet seen on a phone).** The app takes a page that got shorter for an open keyboard, but only at the same width
+  (`src/web/ui/soft-keyboard.ts`). Turned with the keyboard open, width and height change at once, so the bottom tabs would stay and take room from the chat. Look at it on the FRD, then decide.
+
 ### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
@@ -168,7 +178,55 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.
 
+### Next — after the coming release
+
+- [ ] **FEAT-12 — Every radio adapts to the moment while the app is off screen (owner, 2026-12-27).** Wi-Fi, Wi-Fi Direct, Bluetooth, mobile data and
+  GPS search more or less often by what the phone knows (charging, battery, what was found lately, a new place, people around, someone waiting), with no
+  fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
+  [Plan](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned). Belongs with BUG-1, BUG-4 and BUG-20.
+  - Known from the hike (2026-12-27): on mobile data the mail check every minute kept the PH-1's radio on for 50 of 116 minutes, 167 of the app's 171 mAh.
+  - [ ] Measure first: two unplugged phones that see each other, screens off, on our own hub. Switch Bluetooth off and on before: a phone goes on
+    counting the scan of an app that was killed ([why](completed.md#bluetooth-stops-2026-12-27)).
+  - [ ] End what works against Android: the mail alarm every minute, the Bluetooth scan restarted every 8 minutes at medium power, several open
+    requests and timers instead of one.
+  - [ ] Count for each radio how often it looked, why, what it found and what it cost.
+  - [ ] A first rule for each radio, one at a time, not one formula for all. Unit tests play through whole days.
+  - [ ] Rules for how the radios affect each other: a Wi-Fi Direct search disturbs Wi-Fi, Bluetooth finds people for Wi-Fi Direct, a new Wi-Fi saves a GPS look.
+  - [ ] The hub and other phones keep a resting phone listed until it said it will report again (today 6 minutes).
+  - [ ] **Ongoing, not one-time (owner, 2026-12-27):** measure on the same phones, change one rule, compare, keep what is better. The first version need not be
+    the best one.
+
+- [ ] **REL-1 — No update and no release erases data by itself (owner, 2026-12-29; replaces the rule of 2026-12-28).** Old data on the server and the test phones is erased by hand, when the
+  owner says so; done once more on 2026-12-29, everything starts from zero. Data and versions before the coming release do not count. From that release on, each later one is tested as an
+  update of it: Talks, answers, people, messages and the user ID must still be there (`phone-path/22`, `native-app/52`).
+- [ ] **CLEAN-2 — What is left of the old logic, each for a reason** ([CLEAN-1 is done](completed.md#clean-1-2026-12-28)).
+  - The start still takes in lists that lie in the browser's old storage (`importLegacy` in `exchange-view.ts` and `core-collection-view.ts`, `core-storage.ts`).
+    The app writes nothing there any more, but about 50 tests put their data in that way. First give the tests another way in, then remove it.
+  - `--own-key` of the website's Android file: used for 1.0.506 (2026-12-29). It can go once the website offers Google Play's own file (OPEN-115).
+  - `GET` and `POST /api/support/messages/:id` answer apps before 1.0.510 with an empty list and keep nothing. They go when those apps are refused (`MIN_PEER_APP_VERSION`).
+  - Emptying the old rows with exact positions when somebody enters or leaves a Place (`web-chatroom-service.ts`): stays as long as such rows can still be on the live
+    hub. Clearing the hub needs the owner's word.
+  - Account records from before 1.0.497 at the live hub still have a square of about 1 km. Each is replaced when that person starts the new version; those who never do keep it (owner's word needed).
+  - The hub still listens to `update_location` over the socket; no app sends it any more.
+
+### Google Play's three recommended actions (owner, 2026-12-29)
+
+Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.
+
+- [ ] **PLAY-1 — "Edge-to-edge may not display for all users".** From Android 15 on, an app draws under the status bar and the navigation bar. `MainActivity` already keeps the page
+  out of them and of the camera cutout. Left: look at every kind of page on Android 15 or later (the M10 has 16), upright, sideways and with the keyboard open; then
+  decide on `enableEdgeToEdge()`, which makes older phones look the same. Belongs with UI-44.
+- [ ] **PLAY-2 — "Your app uses deprecated APIs or parameters for edge-to-edge".** `setStatusBarColor` and `setNavigationBarColor`, both called only by the date picker of Google's
+  Material library. Our code uses nothing of that library (the theme is AppCompat's), so first try the app without `com.google.android.material:material`; the file gets smaller too.
+- [ ] **PLAY-3 — "Improve your app's memory and performance with R8 optimization".** Google asks for the Android Gradle plugin 9.0 or higher; we have 8.7.3, with Gradle 8.9 and Kotlin
+  1.9.22, which have to go up with it. R8 is already on for releases. After the change: the five-phone sweep on a build shrunk with the release rules (`IINPUBLIC_MINIFY_DEBUG=1`),
+  the 16 KB check, and the size and memory of the app before and after.
+
 ### New — not now (waits until the owner starts it)
+
+- [ ] **FEAT-13 — A new Place is looked up on the map (owner, 2026-12-28; not needed now).** Found there: the Place gets the exact spot and name from the map. Not found: a 3 km square around the creator
+  instead of 1 km. The map data has names and spots of places but no postal address; no lookup at another company (that would share the user's location).
+  Idea: "New Place" lists the named places around me; tap one, or type an own name. Leaving a Place by itself (`place-leave-rules.ts`) then needs a rule for 3 km.
 
 - [ ] **FEAT-10 — [My trail: replay my day on the map](FEATURE-TODO.md#feature-open-130) (OPEN-130, owner, 2026-12-23).** Optional, like a hiking
   or biking tracker, and only for myself: a whole day of my past track plays as an animation, with figures along the way, such as how

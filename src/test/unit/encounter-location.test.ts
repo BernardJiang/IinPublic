@@ -12,10 +12,9 @@ import {
   isGpsFixUnavailable,
   setGpsFixUnavailable,
   deviceHasGps,
-  keepEarlierBrowserEncounterChoice,
+  deviceHasRealGps,
   readDeviceLocation,
 } from '../../web/services/encounter-location';
-import { loadConnectivitySettings } from '../../web/ui/connectivity-settings';
 import { showEncounterLocationPicker } from '../../web/ui/encounter-location-picker';
 import { snapPublicLocation } from '../../shared/public-location';
 import { CHATROOM_MAP_LOCATIONS } from '../../shared/chatroom-map-locations';
@@ -56,22 +55,32 @@ describe('encounter location storage', () => {
     expect(usesSelfDefinedEncounterLocation('web', 'resident', false, false)).toBe(true);
   });
 
-  it('keeps a point picked before browsers could share location as a Traveler choice, once', () => {
-    localStorage.clear();
-    setEncounterLocation(48.85, 2.35);
-    keepEarlierBrowserEncounterChoice('web');
-    expect(loadConnectivitySettings().locationSource).toBe('traveler');
+  it('only a phone with GPS switched on has real GPS: tablets without it, the website and the desktop do not', () => {
+    const shell = globalThis as { IinPublicNearby?: { hasGps?: () => boolean } };
+    try {
+      shell.IinPublicNearby = { hasGps: () => true };
+      expect(deviceHasRealGps('android', false)).toBe(true);
+      shell.IinPublicNearby = { hasGps: () => false };
+      expect(deviceHasRealGps('android', false)).toBe(false);
+      // It still knows roughly where it is, so it does not have to choose a point.
+      expect(usesSelfDefinedEncounterLocation('android', 'resident', false)).toBe(false);
+    } finally {
+      delete shell.IinPublicNearby;
+    }
+    expect(deviceHasRealGps('web', false)).toBe(false);
+    expect(deviceHasRealGps('electron', false)).toBe(false);
   });
 
-  it('asks again when the earlier point was random, and never touches phones', () => {
-    localStorage.clear();
-    assignRandomEncounterLocation(() => 0.5);
-    keepEarlierBrowserEncounterChoice('web');
-    expect(loadConnectivitySettings().locationSource).toBe('resident');
-    localStorage.clear();
-    setEncounterLocation(48.85, 2.35);
-    keepEarlierBrowserEncounterChoice('android');
-    expect(loadConnectivitySettings().locationSource).toBe('resident');
+  it('a test build plays a device with GPS, or without it on request', () => {
+    const page = window as { __test_location?: unknown };
+    try {
+      page.__test_location = { latitude: 1, longitude: 2 };
+      expect(deviceHasRealGps()).toBe(true);
+      page.__test_location = { latitude: 1, longitude: 2, gps: false };
+      expect(deviceHasRealGps()).toBe(false);
+    } finally {
+      delete page.__test_location;
+    }
   });
 
   it('places a location-less device near a built-in city, marked auto until the person picks', () => {

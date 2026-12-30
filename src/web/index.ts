@@ -9,6 +9,7 @@ import { IDENTITY_CUSTODY_DATABASE_NAME } from './services/identity-custody-stor
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './services/identity-password-free-custody-store';
 import { getCachedLocation } from './services/location-cache';
 import { hasMoved, startAfterRestore } from './services/device-backup';
+import { startAfterErase } from './services/erase-keeping-id';
 import { showMovedScreen } from './ui/device-backup-dialog';
 import { getUiLanguagePreference } from './ui/ui-settings-storage';
 import { deviceUiLanguage, uiText } from './ui/ui-translations';
@@ -18,7 +19,7 @@ const GPS_FIX_FALLBACK_MS = 15_000;
 /** After a failed first fix on a phone, look for the platform GPS's fresh fix this often, this many times. */
 const NATIVE_FIX_RETRY_MS = 30_000;
 const NATIVE_FIX_RETRIES = 3;
-import { encounterLocationCoordinate, getEncounterLocation, isLocationPermissionDenied, keepEarlierBrowserEncounterChoice, usesSelfDefinedEncounterLocation } from './services/encounter-location';
+import { encounterLocationCoordinate, getEncounterLocation, isLocationPermissionDenied, usesSelfDefinedEncounterLocation } from './services/encounter-location';
 import { markStartupPhase } from './performance/startup-metrics';
 import { loadConnectivitySettings } from './ui/connectivity-settings';
 
@@ -51,6 +52,7 @@ class WebApp {
         showMovedScreen({ t: (key) => uiText(getUiLanguagePreference(deviceUiLanguage()), key) });
         return;
       }
+      await startAfterErase();
       await startAfterRestore();
       const stageSeed = resolveDevStageSeed();
       if (stageSeed) {
@@ -90,7 +92,6 @@ class WebApp {
       let location: GPSCoordinate;
       let locationConfirmed = true;
       // A user who chose Traveler appears at their chosen point even in dev/test builds.
-      keepEarlierBrowserEncounterChoice();
       const chosenTraveler = loadConnectivitySettings().locationSource === 'traveler';
       if (USE_TEST_LOCATION && !chosenTraveler) {
         // Check if test has set a custom location

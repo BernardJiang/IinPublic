@@ -145,6 +145,7 @@ test.describe('device handoff transfer (§J)', () => {
       await a.page.locator('[data-testid="erase-sync-done"]').click();
       await afterSync();
       await expect(a.page.locator('[data-testid="erase-device-btn"]')).toBeDisabled();
+      await a.page.getByTestId('erase-choice-all').check();
       await a.page.fill('[data-testid="erase-confirm-input"]', 'ERASE');
       await expect(a.page.locator('[data-testid="erase-device-btn"]')).toBeEnabled();
     } finally {

@@ -8,20 +8,22 @@
  * mean instead of each re-deriving it slightly differently.
  */
 
+import { APP_VERSION } from '../../shared/app-version';
+
 export type NativeHostInfo = {
   version: string;
   platform: string;
 };
 
-/** `platform` is `'web'` and `version` falls back to the build-time baked-in app version
- * (`process.env.IINPUBLIC_APP_VERSION`, webpack's `DefinePlugin`) when nothing native answers —
- * every real build has that; the literal `'web'` version fallback only ever fires outside webpack. */
+/** `platform` is `'web'` and `version` is this build's own (`APP_VERSION`) when nothing native
+ * answers. A number everywhere: until 1.0.504 a phone's node said 'web' here, so two phones could not
+ * tell each other's version. */
 export function readNativeHostInfo(): NativeHostInfo {
   // The embedded node runs the same WebRTC session code without a page (Android unattended
   // service): it reports the build's version and its own platform.
   if (typeof window === 'undefined') {
     return {
-      version: String(process.env.IINPUBLIC_APP_VERSION || 'web'),
+      version: String(process.env.IINPUBLIC_APP_VERSION || APP_VERSION),
       platform: String(process.env.IINPUBLIC_NATIVE_PLATFORM || 'node'),
     };
   }
@@ -29,7 +31,7 @@ export function readNativeHostInfo(): NativeHostInfo {
     window as unknown as { iinpublicNative?: { version?: string; platform?: string } }
   ).iinpublicNative;
   const query = new URLSearchParams(window.location.search);
-  const version = String(nativeHost?.version || query.get('app_version') || process.env.IINPUBLIC_APP_VERSION || 'web');
+  const version = String(nativeHost?.version || query.get('app_version') || process.env.IINPUBLIC_APP_VERSION || APP_VERSION);
   const platform = nativeHost?.platform || query.get('native_platform') || 'web';
   return { version, platform };
 }

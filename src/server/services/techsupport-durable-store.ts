@@ -3,7 +3,6 @@ import fs from 'fs';
 import { logger } from '../logger';
 import { durableStoreDir } from './durable-store-dir';
 import { MAILBOX_MAX_CIPHERTEXT_BYTES, type MailboxEnvelope, type StoreEnvelopeResult } from './mailbox-store';
-import type { TechSupportStoredMessage } from './techsupport-message-store';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
 
 /**
@@ -74,17 +73,6 @@ export class TechSupportDurableStore {
       file: this.dataDir,
       localStorage: false,
     });
-  }
-
-  // ── Support message thread (replaces TechSupportMessageStore) ──────────────
-
-  async appendMessage(message: TechSupportStoredMessage): Promise<void> {
-    await this.put(['techsupport', 'messages', message.conversationId, message.id], message);
-  }
-
-  async listMessages(conversationId: string): Promise<TechSupportStoredMessage[]> {
-    const raw = (await this.collectMap(['techsupport', 'messages', conversationId])) as TechSupportStoredMessage[];
-    return raw.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
   }
 
   // ── Durable support mailbox (replaces MailboxStore, TechSupport recipient only) ────────────

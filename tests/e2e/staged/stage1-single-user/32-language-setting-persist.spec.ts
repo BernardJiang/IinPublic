@@ -128,8 +128,12 @@ test.describe('Settings: language selections persist across reload', () => {
     await expect(page.locator('.bottom-nav .nav-btn .nav-label')).toHaveText(enNavLabels, { timeout: 5000 });
     await expect(uiLanguageSelectAfterReload).toHaveValue('en', { timeout: 5000 });
 
-    // Reload and verify en persists
+    // Reload and verify en persists. The start before may still be reading my record when it is cut
+    // off here: the next one has my languages from its first moment, not a second later.
     await page.reload();
+    await expect.poll(() => page.evaluate(() => (window as any).__iinpublic_app?.getApp?.()?.currentUser?.languages ?? null), { intervals: [20] })
+      .not.toBeNull();
+    expect(await page.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.languages)).toEqual(['en', 'zh']);
     await afterLoad();
 
     // Navigate to settings

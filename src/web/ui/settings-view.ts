@@ -10,7 +10,7 @@ import { getDistanceUnit } from './distance-units';
 import { normalizeProfileAttributeVisibility } from '../../shared/profile-privacy';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
 import { escapeHtml } from './ui-formatters';
-import { deviceHasGps, getEncounterLocation, isGpsFixUnavailable, usesSelfDefinedEncounterLocation } from '../services/encounter-location';
+import { deviceHasGps, deviceHasRealGps, getEncounterLocation, isGpsFixUnavailable, usesSelfDefinedEncounterLocation } from '../services/encounter-location';
 import {
   discoveryProviderAvailability,
   type DiscoveryProviderAvailability,
@@ -148,6 +148,10 @@ function datetimeLocalValue(value: string | undefined): string {
 }
 
 export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
+  // Drawn again from the background (my record arrived, I moved): not under a name being typed.
+  const nameInput = document.getElementById('settings-stage-name-input') as HTMLInputElement | null;
+  if (nameInput && nameInput === document.activeElement && nameInput.value !== nameInput.defaultValue
+    && nameInput.value.trim() !== user.stageName) return;
   const connectivity = loadConnectivitySettings();
   const { version: appVersion, platform: appPlatform } = readNativeHostInfo();
   const container = document.getElementById('settings-content');
@@ -527,6 +531,7 @@ export function renderSettingsView(user: User, deps: SettingsViewDeps): void {
             t: deps.t,
             connectivity,
             hasGps: deviceHasGps(),
+            realGps: deviceHasRealGps(),
             traveler: usesSelfDefinedEncounterLocation(),
             whereaboutsTracking: getWhereaboutsTrackingEnabled(),
             whereaboutsAvailable: appPlatform !== 'web',

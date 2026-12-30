@@ -46,6 +46,10 @@ export const PHONE_PATH_SPEC_PORTS = {
   movingPhone: 18179 + OFFSET,
   /** phone-path/40: a phone that writes a message while it has no network. */
   tunnelPhone: 18178 + OFFSET,
+  /** phone-path/45: a phone that dies while others are near it. */
+  leavingPhone: 18177 + OFFSET,
+  /** phone-path/46: a phone whose app is too old for the others. */
+  oldAppPhone: 18176 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

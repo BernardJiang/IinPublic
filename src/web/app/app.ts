@@ -38,7 +38,8 @@ import { placeCatalogueDue, placesMissingFromCatalogue } from '../ui/room-list-v
 import { ACTIVE_ROOMS_PAGE } from '../../shared/active-rooms';
 import { loadQuietSettings, onQuietSettingsChange } from '../services/quiet-settings-store';
 import { quietStateFor, type QuietState } from '../../shared/quiet-places';
-import { LOCATION_FOLLOW_MS, movedEnough, shouldFollowGps } from '../../shared/location-follow';
+import { movedEnough, shouldFollowGps } from '../../shared/location-follow';
+import { installGpsFollow } from './gps-follow';
 import { setCachedLocation } from '../services/location-cache';
 import type { MapBounds, MapPresenceDot } from '../../shared/map-dots';
 import { areasWithoutPeople, VisitedAreas } from '../services/visited-areas';
@@ -46,7 +47,7 @@ import { freshBroadcastPoint, placePinPoint } from './public-point-sources';
 import { baselineRoomCheckpoint, manifestRoomCheckpoint, nearbyExchangeRoom } from './room-checkpoint';
 import { PlaceLeaving } from './place-auto-leave';
 import { isAtPlace } from '../../shared/place-leave-rules';
-import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, type PublicLocation } from '../../shared/public-location';
+import { publicLocationWithHysteresis, snapPublicLocation, publicLocationPrecisionMeters, publicLocationRegion, type PublicLocation } from '../../shared/public-location';
 import { isNearbyAudienceCandidate } from '../../shared/nearby-v3-audience';
 import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
@@ -59,7 +60,7 @@ import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-s
 import { DeclinedRetry } from '../../core/declined-retry';
 import { BlockSignalEffects } from '../../core/block-signal-effects';
 import { BATCH_MAX_ITEMS } from '../../core/device-graph/sync/batch-limits';
-import { loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, takeLegacyPrivacyMigration, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
+import { loadConnectivitySettings, nearbyAreaMode, routePreferencesFromSettings, saveConnectivitySettings, type ConnectivitySettings, backgroundTalkAgentEnabled } from '../ui/connectivity-settings';
 import { WebConversationService } from '../services/web-conversation-service';
 import { WebContentNodeService, type WebContentNode } from '../services/web-content-node-service';
 import { WebLedgerService } from '../services/web-ledger-service';
@@ -70,6 +71,7 @@ import { UIManager } from '../ui/ui-manager';
 import { registerProfileEventHandlers } from './profile-event-handlers';
 import { registerMessagingEventHandlers } from './messaging-event-handlers';
 import { registerTalkEventHandlers } from './talk-event-handlers';
+import { setTravelers } from '../ui/avatar-marks';
 import { registerRoomEventHandlers, type CustomRoomRequest } from './room-event-handlers';
 import {
   registerTechSupportDelegateHandlers,
@@ -129,6 +131,7 @@ import {
 } from '../../shared/techsupport-greeting';
 import techsupportSupportAckBundle from '../../shared/techsupport-support-ack.signed.json';
 import {
+  answeredQuestionKey,
   buildSupportFaqEntry,
   lookupSupportAnswer,
   supportAutoAnswerMessageId,
@@ -170,6 +173,7 @@ import {
   fetchDelegateGrantsFromServer,
   publishDelegateGrantToServer,
   applyRawDelegateGrant,
+  isTechSupportKey,
 } from '../services/techsupport-delegate-cache';
 import {
   createDelegateInvite,
@@ -189,10 +193,10 @@ import {
   type TechSupportDelegateRequest,
 } from '../../shared/techsupport-delegate-invite';
 import { uiLanguageFromProfile, uiText, type UiTranslationKey } from '../ui/ui-translations';
-import { getChatbotTemplates, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
+import { getChatbotTemplates, getClosedLocationEnabled, getMatchCollectionEnabled, getNearbyBluetoothEnabled, getNearbyProviderEnabled, getNearbyWifiDirectEnabled, getUiLanguagePreference, getWhereaboutsTrackingEnabled, NEARBY_SETTINGS_EVENT, setMatchCollectionEnabled } from '../ui/ui-settings-storage';
 import { hubDiscoveryPathAllowed, type DiscoveryNetworkPath } from '../../shared/nearby-discovery-policy';
 import { CONFIG } from '../../shared/config';
-import { assignRandomEncounterLocation, deviceHasGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
+import { assignRandomEncounterLocation, deviceHasGps, deviceHasRealGps, readDeviceLocation, ENCOUNTER_LOCATION_EVENT, encounterLocationCoordinate, getEncounterLocation, isGpsFixUnavailable, setEncounterLocation, setGpsFixUnavailable, usesSelfDefinedEncounterLocation, type EncounterLocation } from '../services/encounter-location';
 import {
   endMatchCollectionSession,
   getActiveMatchCollectionSession,
@@ -213,6 +217,8 @@ import type { GraphLinksPort, NearbyRuntimePort, PeerHostClient, PeerMeshPort, R
 import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHostEventHandler, peerHostIdentity, pinnedIdentitiesOf, presentNodeBroadcast, windowHidden, unattendedAnswerFinisher, unattendedPolicy } from './peer-host-events';
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
+import { eraseKeepingId, takeUpAfterErase } from '../services/erase-keeping-id';
+import { erasedMarksHook } from '../services/erased-messages';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
 import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
 import { WifiDirectLinkService } from '../services/wifi-direct-link-service';
@@ -220,7 +226,6 @@ import { AndroidWifiDirectNative, EmbeddedNodeLocalRelay, readAndroidWifiDirectB
 import { readNearbyBridge } from '../services/nearby-bridge';
 import type { LocalSearchSettings, LocalSearchState, LocalSearchView, NearbyReadinessGap, NearbyStatus } from '../../shared/nearby-local-search';
 import type { LocationPlan, QuietPlan } from '../../peer-host/protocol';
-import { askForBackgroundLocation, askForBackgroundLocationOnce } from '../ui/background-location-dialog';
 import {
   ActiveExchangeRoomController,
   roomDeliveryMatchesActiveRoom,
@@ -265,8 +270,10 @@ import { decodePairResponse, encryptPairResponse, firstKeyHint, pairSecret, type
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
 import { answeredBeforeFor, isDealEligibleTalk, talkRevisionPairKey } from '../../core/talk-rules';
 import { conversationReferencesTalk, isDealMutuallyConfirmed, planRetractionReceipt } from '../../core/retraction';
-import { appStorage, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
-import { MIGRATION_MARKS, resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
+import { appStorage, appStorageItems, settingsStorage, settingsStorageAsStorage } from '../services/core-storage';
+import { SupportMailService } from '../services/support-mail-service';
+import { supportChatUser } from '../../shared/support-mail';
+import { resolveNativeNode, type CoreRequester, type NativeNode } from '../services/node-core-link';
 import type { OfferBatcher } from '../services/offer-batcher';
 import { filterVerifiedSupportMessages } from '../ui/verified-support-messages';
 import { GraphWaitingOffers } from '../services/graph-waiting-offers';
@@ -289,7 +296,7 @@ import { dmOutboxEntryOf, dmOutboxHooks } from '../services/dm-outbox-hooks';
 import { readCredit } from '../services/credit-reader';
 import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
-import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime } from './startup-session-runtime';
+import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime, userFields, withChangesSince } from './startup-session-runtime';
 import { TechSupportRuntime } from './tech-support-runtime';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
@@ -393,7 +400,7 @@ export class IinPublicApp {
   /** Quiet places / schedule / "Quiet now" (shared/quiet-places.ts), re-checked every minute. */
   private quietState: QuietState = { active: false };
   private quietTimer: ReturnType<typeof setInterval> | undefined;
-  private quietGpsTimer: ReturnType<typeof setInterval> | undefined;
+  private stopGpsFollow: (() => void) | undefined;
   private quietGpsInFlight = false;
   /** A point was set directly (a test or dev build): the GPS follow leaves it alone. */
   private locationPinned = false;
@@ -449,6 +456,7 @@ export class IinPublicApp {
   private readonly blockSignalEffects: BlockSignalEffects;
   /** Portable encrypted-mailbox sender; this page supplies key custody and network adapters. */
   private readonly mailboxDelivery: MailboxDeliveryService<GunPair>;
+  private readonly supportMail: SupportMailService;
   /** Portable matched-attachment send/ingest policy; crypto, IPFS and UI remain host ports. */
   private readonly attachmentShareEffects: AttachmentShareEffects;
   /** Portable chatbot scheduling/idempotency; graph, transport and rendering are host ports. */
@@ -701,6 +709,7 @@ export class IinPublicApp {
     });
     // Phase 4: queue undeliverable DMs to the recipient's offline mailbox.
     this.conversationService.setMessageUndeliverableHandler((...args) => this.postConversationMessageToMailbox(...args));
+    this.conversationService.setSupportMailbox(this.supportMail);
     this.conversationService.setMessageLogHooks({
       recordMessage: async (conversationId, otherUserId, message, outbox) => {
         const me = this.currentUser?.id;
@@ -719,6 +728,7 @@ export class IinPublicApp {
         }]);
       },
       ...dmOutboxHooks(() => this.coreRequest ?? undefined, () => this.currentUser?.id),
+      ...erasedMarksHook(() => this.coreRequest ?? undefined, () => this.gunService.getStoredPair()?.epriv),
       listMessages: async (conversationId, otherUserId, limit = 500) => {
         const core = this.coreRequest;
         const me = this.currentUser?.id;
@@ -737,15 +747,9 @@ export class IinPublicApp {
           }));
       },
     });
-    if (!this.ledgerService) return;
-    const ledger = this.ledgerService;
-    this.conversationService.setLedgerHandshakeHooks({
-      getLedgerState: () => ledger.getState(),
-      getLedgerDelta: (state) => ledger.buildDeltaForPeer(state),
-      onRemoteLedgerEvents: (otherUserId, events) => ledger.ingestRemoteEvents(otherUserId, events),
-    });
     // P2P media (no server/gateway): serve our own shared-file bytes to a peer on request,
     // and store bytes a peer streams to us so the conversation card can render them.
+    // Before the ledger: shared files must not wait for it, or stop when it does not start.
     this.conversationService.setAttachmentHooks({
       getAttachmentBytesForCid: async (cid: string, requesterId?: string) => {
         try {
@@ -754,11 +758,14 @@ export class IinPublicApp {
           return null;
         }
       },
-      onAttachmentBytes: (cid: string, bytes: Uint8Array) => {
-        if (!cid || !bytes?.length) return;
-        this.fetchedAttachmentBytesByCid.set(String(cid).trim(), bytes);
-        this.uiManager.refreshOpenConversationForAttachment();
-      },
+      onAttachmentBytes: (cid: string, bytes: Uint8Array) => { void this.attachmentShareEffects.attachmentArrived(cid, bytes); },
+    });
+    if (!this.ledgerService) return;
+    const ledger = this.ledgerService;
+    this.conversationService.setLedgerHandshakeHooks({
+      getLedgerState: () => ledger.getState(),
+      getLedgerDelta: (state) => ledger.buildDeltaForPeer(state),
+      onRemoteLedgerEvents: (otherUserId, events) => ledger.ingestRemoteEvents(otherUserId, events),
     });
   }
 
@@ -782,6 +789,7 @@ export class IinPublicApp {
   private observeNearbyRoomRoster(roomId: string, members: Array<{ userId: string; pub?: string; isTraveler?: boolean }>): void {
     if (roomId !== this.currentChatroomId) return;
     this.roomTravelerIds = new Set(members.filter((member) => member.isTraveler === true).map((member) => member.userId));
+    setTravelers(this.roomTravelerIds);
   }
 
   /**
@@ -897,6 +905,7 @@ export class IinPublicApp {
   }
 
   private async ingestAttachmentShareFromMailbox(payload: MailboxAttachmentSharePayload): Promise<void> {
+    if (await this.conversationService.hadBeforeErase(payload.conversationId, String(payload.messageId))) return;
     await this.attachmentShareEffects.ingestAttachmentShareFromMailbox(payload);
   }
 
@@ -954,6 +963,26 @@ export class IinPublicApp {
         }
       },
     });
+    this.supportMail = new SupportMailService({
+      me: () => this.currentUser,
+      pair: () => this.gunService.getStoredPair() as GunPair | undefined,
+      items: appStorageItems,
+      setItem: (name, value) => appStorage.setItem(name, value),
+      removeItem: (name) => appStorage.removeItem(name),
+      supportEpub: async () => (await this.discoverTechSupportIdentityFromGun())?.epub ?? '',
+      userEpub: (userId) => this.resolvePeerEpub(userId),
+      publishedPub: async (userId) => (await this.gunService.getPublicUser(userId)).pub,
+      isSupport: (pub) => isTechSupportKey(pub, this.getBackendApiBase()),
+      isOperator: () => this.isTechSupportOperatorSession(),
+      deliver: (request) => this.mailboxFallbackDisabledForE2e ? Promise.resolve({ stored: false }) : this.mailboxDelivery.deliver(request),
+      take: async (conversationId, message, from) => {
+        this.ensureChatWithAsker(supportChatUser(conversationId), from.name);
+        await this.conversationService.keepSupportMessage(conversationId, message);
+        // A helper answered it: it leaves my list of open questions too, also when they published it reworded.
+        const answered = from.id === supportChatUser(conversationId) ? '' : answeredQuestionKey(message.id);
+        if (answered && this.isTechSupportOperatorSession()) this.closeSupportQuestion(answered);
+      },
+    });
     this.blockSignalEffects = new BlockSignalEffects({
       currentUser: () => this.currentUser,
       recordReceived: (userId, targetIdentity, signalId) =>
@@ -980,8 +1009,8 @@ export class IinPublicApp {
     // Travel is room-membership metadata, not a private UI decoration: peers in the room must
     // agree that a user deliberately visiting away from their saved home is a traveler.
     this.chatroomService.setMembershipTravelerResolver((chatroomId) => {
-      // A chosen-point user (every website user) is always a Traveler.
-      if (usesSelfDefinedEncounterLocation() && (isNearbyRoomId(chatroomId) || isPlaceRoomId(chatroomId))) return true;
+      // At a chosen point, or without GPS (every website user): always a Traveler.
+      if ((usesSelfDefinedEncounterLocation() || !deviceHasRealGps()) && (isNearbyRoomId(chatroomId) || isPlaceRoomId(chatroomId))) return true;
       if (isNearbyRoomId(chatroomId)) return this.pendingNearbyTravel != null || (this.travelModeActive && this.travelNearbyPoint != null);
       if (!isPlaceRoomId(chatroomId)) return false;
       return !this.placeIsAtMyGps(chatroomId);
@@ -1041,6 +1070,10 @@ export class IinPublicApp {
           senderEpub,
           recipientPair: pair as GunPair,
         });
+      },
+      openAttachmentBytes: async (payload, senderEpub, bytes) => {
+        const pair = this.gunService.getStoredPair();
+        return pair?.priv ? this.contentNodeService.openAttachmentBytes({ enc: payload.enc, senderEpub, recipientPair: pair as GunPair }, bytes) : null;
       },
       storeFetched: (cid, bytes) => this.fetchedAttachmentBytesByCid.set(cid, bytes),
       attachmentFetched: () => this.uiManager.refreshOpenConversationForAttachment(),
@@ -1214,8 +1247,8 @@ export class IinPublicApp {
         gun.get(`users/${ordinaryUserId}`).get('conversations').get(conversationId).put({ conversationId, otherUserId: TECHSUPPORT_ROOT_USER_ID, otherUserName: TECHSUPPORT_STAGE_NAME, createdAt, supportChannel: true, transportMode: 'star-gun' });
       },
       addConversation: (record) => this.uiManager.addNewConversation(record),
-      upsertGreeting: (conversationId, message, ordinaryUserId) => this.conversationService.upsertMessageRecord(conversationId, message, { otherUserId: ordinaryUserId }),
-      conversationPreview: (conversationId) => (this.uiManager.getMyConversations() as Record<string, { lastMessage?: string }>)[conversationId]?.lastMessage,
+      upsertGreeting: (conversationId, message) => this.conversationService.keepSupportMessage(conversationId, message),
+      conversation: (conversationId) => this.uiManager.getMyConversations()[conversationId],
       updatePreview: (conversationId, text, timestamp) => this.uiManager.updateConversationMessage(conversationId, text, timestamp),
       notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
       notify: (message) => this.uiManager.showNotification(message, 'info'),
@@ -1611,6 +1644,7 @@ export class IinPublicApp {
     // layer already dedupes to one notification per live connection (see
     // maybeNotifyVersionMismatch in p2p-webrtc-session.ts).
     onP2PVersionMismatch((event: P2PVersionMismatchEvent) => {
+      if (event.direction === 'remote-too-old') { this.uiManager.showPeerAppTooOld(event.otherUserId); return; }
       const message = event.direction === 'local-older'
         ? this.uiManager.formatP2PVersionMismatchOlder(event.localVersion, event.remoteVersion)
         : this.uiManager.formatP2PVersionMismatchNewer(event.localVersion, event.remoteVersion);
@@ -1647,12 +1681,9 @@ export class IinPublicApp {
     // Initialize services (stage-zero server wipe happens in index.ts before init; do not purge
     // here — clearing the graph before SEA auth breaks gun.user().auth()).
     // Native (OPEN-91 P5): the app's node holds the device's one Gun and its core; the WebView runs
-    // no Gun, and keeps its worker only until what an earlier version stored there is copied over.
+    // no Gun and no worker.
     const nativeNode = await resolveNativeNode();
-    if (nativeNode) {
-      const marks = await nativeNode.core({ name: 'collection.snapshot', collection: 'appData' }).catch(() => ({})) as Record<string, unknown>;
-      this.gunService.useNativeNode({ ...nativeNode, keepWorker: !marks[MIGRATION_MARKS.collections] || !marks[MIGRATION_MARKS.privates] });
-    }
+    if (nativeNode) this.gunService.useNativeNode(nativeNode);
     await this.gunService.initialize();
     // The exchange log lives in the device core (OPEN-91 P1): load it before the first screen reads it.
     await this.resolveCoreHost(nativeNode);
@@ -1678,7 +1709,11 @@ export class IinPublicApp {
     } else {
       await this.gunService.ensureKeypairAndAuth();
     }
-    await this.finishMoveToNativeNode();
+    const keepId = { gun: this.gunService, users: this.userService, core: () => this.coreRequest ?? undefined };
+    const erased = await takeUpAfterErase(keepId);
+    if (erased === 'reload') await new Promise(() => undefined); // the page starts again
+    if (erased === 'failed') this.uiManager.showNotification(this.uiText('eraseDeviceFailed'), 'warning');
+    this.uiManager.setEraseKeepingId((revokeLinks) => eraseKeepingId(keepId, this.currentUser!, revokeLinks));
     this.gunService.getGun().get('public').get('chatroom-hierarchy').on((raw: unknown) => {
       applyPublicChatroomHierarchy(raw);
     });
@@ -1929,13 +1964,6 @@ export class IinPublicApp {
       this.startStageZeroHeadcountWatchdog();
     }
     this.initialized = true;
-    if (takeLegacyPrivacyMigration() === 'contacts-only' && this.currentUser) {
-      // "Contacts only" moved from the location list to the Talk audience.
-      const filters = { ...getTalkIntakeFilters(), contactsOnlyTalks: true };
-      setTalkIntakeFilters(filters);
-      setTalkIntakeFiltersOwner(this.currentUser.id);
-      this.currentUser.talkFilters = filters;
-    }
     this.startQuietWatch();
     await this.startNearbyV3();
     this.refreshNearbyPoint();
@@ -2158,11 +2186,18 @@ export class IinPublicApp {
   /**
    * A Traveler is a cyber traveler: someone who does not appear at their own real GPS location
    * (product definition 2026-10-24). A Resident with a real fix is at home wherever that fix is —
-   * moving with the phone is not travel. Travelers are: no usable GPS or the Traveler setting
-   * (every website user), Nearby at a point picked on the map, and a Place that is not where the
-   * real GPS is.
+   * moving with the phone is not travel. Everyone else is marked: a device without GPS, also where
+   * its Wi-Fi places it (every website user), and whoever appears somewhere else.
    */
   private appearsAsTraveler(): boolean {
+    return !deviceHasRealGps() || this.appearsElsewhere();
+  }
+
+  /**
+   * I do not appear where this device is: the Traveler setting or no location at all, Nearby at a
+   * point picked on the map, or a Place that is not where I am.
+   */
+  private appearsElsewhere(): boolean {
     if (usesSelfDefinedEncounterLocation()) return true;
     const roomId = this.currentChatroomId;
     if (roomId && isPlaceRoomId(roomId)) return !this.placeIsAtMyGps(roomId);
@@ -2204,7 +2239,7 @@ export class IinPublicApp {
 
   private readonly placeLeaving = new PlaceLeaving({
     currentPlaceId: () => (this.currentChatroomId && isPlaceRoomId(this.currentChatroomId) ? this.currentChatroomId : null),
-    atPlace: () => !this.appearsAsTraveler(), // a Resident there, not a visitor from afar
+    atPlace: () => !this.appearsElsewhere(), // really there, not a visitor from afar
     here: () => this.currentLocation,
     place: (placeId) => this.uiManager.getCustomChatroomMeta(placeId),
     text: (key) => this.uiText(key),
@@ -2218,16 +2253,12 @@ export class IinPublicApp {
     if (this.quietTimer) return;
     // At a start while quiet, say so once.
     if (!this.refreshQuietState() && this.quietState.active) this.sayQuietState();
-    askForBackgroundLocationOnce((key) => this.uiText(key));
     this.placeLeaving.start();
     this.quietTimer = setInterval(() => this.applyQuietStateIfChanged(), 60_000);
     onQuietSettingsChange(() => this.applyQuietStateIfChanged());
     // On the move (a car, a train) or arriving at a quiet place while the app stays open: re-read
     // GPS every 30 s, and at once when the app returns to the foreground (e.g. unlocked at home).
-    this.quietGpsTimer = setInterval(() => { void this.followGps(); }, LOCATION_FOLLOW_MS);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void this.followGps();
-    });
+    this.stopGpsFollow = installGpsFollow(() => { void this.followGps(); });
   }
 
   /** Follow my GPS while the app is open: a move of 50 m or more updates me, my cell and the map. */
@@ -2236,7 +2267,7 @@ export class IinPublicApp {
       resident: !usesSelfDefinedEncounterLocation(),
       // Only a real phone GPS; dev/test builds keep their injected test location.
       hasRealGps: deviceHasGps(undefined, false),
-      visible: document.visibilityState === 'visible',
+      visible: !isPageHidden(),
       pinned: this.locationPinned,
     })) return;
     this.quietGpsInFlight = true;
@@ -2471,7 +2502,7 @@ export class IinPublicApp {
     this.graphPresenceWrites = this.graphPresenceWrites.then(async () => {
       await locationReady;
       const kind = isPlaceRoomId(scopeId) ? 'place'
-        : this.appearsAsTraveler() ? 'travel'
+        : this.appearsElsewhere() ? 'travel'
           : scopeId === NEARBY_V3_ROOM_ID ? 'home' : 'nearby';
       await core({
         name: 'graph.recordNearbyScope',
@@ -2523,7 +2554,7 @@ export class IinPublicApp {
     const location = this.nearbyPublicPoint();
     const traveler = this.appearsAsTraveler();
     // Only the local map receives this fix. Presence, Talks and other people's dots stay snapped.
-    const selfGpsPoint = location && !traveler && this.locationConfirmed && this.currentLocation
+    const selfGpsPoint = location && !this.appearsElsewhere() && this.locationConfirmed && this.currentLocation
       ? { latitude: this.currentLocation.latitude, longitude: this.currentLocation.longitude }
       : undefined;
     const key = JSON.stringify({ location, traveler, selfGpsPoint });
@@ -2727,6 +2758,7 @@ export class IinPublicApp {
       }
     }
     let isNewUser = false;
+    let fromSavedCopy = false;
 
     if (existingUserId) {
       const cached = await this.startupSession.readNewestCachedUser(existingUserId);
@@ -2738,21 +2770,7 @@ export class IinPublicApp {
         // arrives like email — asynchronously, whenever it lands — never blocking this boot.
         this.currentUser = cached;
         console.log('👤 Existing user loaded from local cache (instant):', this.currentUser.stageName);
-        void this.userService.getUser(existingUserId).then(async (freshRecord) => {
-          const pair = this.gunService.getStoredPair();
-          // Merge onto the cached copy: a partial refresh (fields missing) must not erase them.
-          const fresh = mergeUserRecord(cached, freshRecord);
-          let merged = fresh;
-          if (pair && !fresh.pub) {
-            merged = { ...fresh, pub: pair.pub, epub: pair.epub };
-            await this.userService.publishIdentityKeys(fresh.id, pair).catch(() => {});
-          }
-          this.currentUser = merged;
-          this.writeCachedUser(merged);
-          this.uiManager.adoptSessionUser(merged);
-        }).catch((error) => {
-          console.warn('Background user refresh failed (non-fatal, using cached identity):', error);
-        });
+        fromSavedCopy = true;
       } else {
         try {
           this.currentUser = withUsableStageName(await this.userService.getUser(existingUserId));
@@ -2788,6 +2806,7 @@ export class IinPublicApp {
     // then paint from this identity right away instead of sitting blank for the full boot.
     this.uiManager.adoptSessionUser(this.currentUser);
     this.writeCachedUser(this.currentUser);
+    if (fromSavedCopy) this.refreshSavedUser(this.currentUser);
     this.conversationService.setLocalUser(this.currentUser.id, this.currentUser.stageName);
 
     // Phase E: re-initialize ledger now that currentUser is known (userId was not available earlier)
@@ -2800,6 +2819,7 @@ export class IinPublicApp {
     // production hub may never send at all — see WebGunService.put's doc comment) used to make
     // every boot pay for a network round trip it didn't actually need to open the app.
     if (this.currentLocation && this.locationConfirmed) {
+      this.refreshQuietState(); // else someone hidden or blurred was published at their normal square at every start
       void this.userService.updateUserLocation(this.currentUser.id, this.publicHomeLocation()).catch((error) => {
         console.warn('Boot-time location publication skipped (non-fatal):', error);
       });
@@ -2811,6 +2831,27 @@ export class IinPublicApp {
       ...(pair?.epub ? { epub: pair.epub } : {}),
     }).catch((error) => {
       console.warn('Boot-time relay sync skipped (non-fatal):', error);
+    });
+  }
+
+  /** The app started from the saved copy of me: reads my full record meanwhile. */
+  private refreshSavedUser(saved: User): void {
+    const asked = userFields(saved);
+    void this.userService.getUser(saved.id).then(async (freshRecord) => {
+      const pair = this.gunService.getStoredPair();
+      // Merge onto the saved copy: a partial refresh (fields missing) must not erase them.
+      let fresh = mergeUserRecord(saved, freshRecord);
+      if (pair && !fresh.pub) {
+        fresh = { ...fresh, pub: pair.pub, epub: pair.epub };
+        await this.userService.publishIdentityKeys(fresh.id, pair).catch(() => {});
+      }
+      if (this.currentUser?.id !== saved.id) return;
+      const merged = withChangesSince(asked, this.currentUser, fresh);
+      this.currentUser = merged;
+      this.writeCachedUser(merged);
+      this.uiManager.adoptSessionUser(merged);
+    }).catch((error) => {
+      console.warn('Background user refresh failed (non-fatal, using cached identity):', error);
     });
   }
 
@@ -2848,9 +2889,8 @@ export class IinPublicApp {
     // Show user creation UI
     const userData = await this.uiManager.showUserCreationDialog();
 
-    const blurredLocation = this.locationConfirmed
-      ? LocationPrivacy.blurLocation(this.currentLocation!)
-      : { region: '', chatrooms: [] };
+    const square = this.publicHomeLocation();
+    const blurredLocation = { region: square ? publicLocationRegion(square) : '', chatrooms: [] };
     const pair = this.gunService.getStoredPair();
 
     if (options.rootTechSupport) {
@@ -3517,7 +3557,9 @@ export class IinPublicApp {
       fixAt: Number.isFinite(fixAt) ? fixAt : 0,
       moves: !travelling && (hidden || isNearbyRoomId(this.currentChatroomId ?? '')),
       travelling,
+      traveler: !deviceHasRealGps(),
       record: getWhereaboutsTrackingEnabled(),
+      whileClosed: getClosedLocationEnabled(),
       areaMode: nearbyAreaMode(),
       square: this.lastPublicHomeLocation,
       ...this.placeLeaving.forNode(() => nearbyExchangeRoom(this.currentRoomProtocolCheckpoint())),
@@ -3617,6 +3659,7 @@ export class IinPublicApp {
         },
         // A link that opened after the neighbor connected (their keys came late): offer what waited.
         linkOpened: (userId) => this.graphWaiting.opened(userId),
+        peerTooOld: (userId) => this.uiManager.showPeerAppTooOld(userId),
         broadcastOffered: (event) => presentNodeBroadcast(event, this.currentChatroomId, (id, peer) => this.noteNearbyDelivery(id, peer), (peers) => this.uiManager.showExchangeActivity('outgoing', peers)),
         manifestCompatibility: () => { void this.syncActiveRoomProtocolCheckpoint(); },
         // Another phone's node linked with ours: ask it for the room's members now, and once more
@@ -4128,6 +4171,7 @@ export class IinPublicApp {
         ingestSupportQuestion: (payload) => this.ingestSupportQuestionFromMailbox(
           payload as MailboxSupportQuestionPayload,
         ),
+        ingestSupportMail: (payload) => this.supportMail.receive(payload),
         ingestBlockSignal: async (payload) => {
           await this.blockSignalEffects.ingest(payload as BlockSignalPayload);
         },
@@ -4201,6 +4245,7 @@ export class IinPublicApp {
   private async ingestConversationMessageFromMailbox(payload: MailboxConversationMessagePayload): Promise<void> {
     if (!this.currentUser?.id) return;
     if (payload.kind !== 'conversation-message-v1' || !payload.wire?.id) return;
+    if (await this.conversationService.hadBeforeErase(payload.conversationId, payload.wire.id)) return;
     await this.conversationService.ensureIncomingConversation({
       ownerUserId: this.currentUser.id,
       conversationId: payload.conversationId,
@@ -4349,11 +4394,19 @@ export class IinPublicApp {
         else resolve();
       });
     });
-    // The operator answers in the ordinary DM overlay, which needs the conversation record; since
-    // TechSupport is Contacts-only it never meets the asker through a room member list.
-    if (payload.askedBy && payload.askedBy !== TECHSUPPORT_ROOT_USER_ID) this.techSupportRuntime.ensureConversation(payload.askedBy);
+    this.ensureChatWithAsker(payload.askedBy);
     console.log('[Support] Ingested pending question', payload.questionKey, 'from', payload.askedBy);
     return true;
+  }
+
+  /**
+   * TechSupport answers in the ordinary chat window, which needs the conversation record; it is Contacts-only
+   * and never meets a user through a room member list. A name learned from their letter stays.
+   */
+  private ensureChatWithAsker(userId: string, name = ''): void {
+    if (!userId || userId === TECHSUPPORT_ROOT_USER_ID || this.currentUser?.id !== TECHSUPPORT_ROOT_USER_ID) return;
+    const known = Object.values(this.uiManager.getMyConversations()).find((chat) => chat?.otherUserId === userId)?.otherUserName;
+    this.techSupportRuntime.ensureConversation(userId, name || known);
   }
 
   /**
@@ -4501,7 +4554,6 @@ export class IinPublicApp {
     await applyRawFaqEntry(gun, signedEntry);
     this.supportAnsweredKeys.add(input.questionKey);
     this.supportAnsweredKeys.add(entry.questionKey);
-    const faqEntryJson = JSON.stringify(signedEntry);
 
     await this.conversationService.sendMessage(
       input.conversationId,
@@ -4513,34 +4565,13 @@ export class IinPublicApp {
         isFromChatbot: false,
       },
     );
-    if (!isMaster) {
-      // K7: a delegate is authenticated as their OWN account, not TechSupport's — unlike the
-      // master's case (a genuinely-authenticated TechSupport session needs no extra proof), the
-      // asker's client must independently verify this delivered answer, so it needs the same
-      // signed provenance the auto-answer path attaches (`filterVerifiedSupportMessages`'s
-      // `isFaqAnswer` branch already checks exactly these fields against the delegate-aware
-      // `verifyFaqBundle`). Belt pattern matching `handleSupportQuestion`'s hit branch: merge
-      // onto the message node after the transport send, rather than threading new fields through
-      // `SendMessageOptions`.
-      try {
-        gun
-          .get(`conversations/${input.conversationId}`)
-          .get('messages')
-          .get(supportHumanAnswerMessageId(input.questionKey))
-          .put({
-            faqQuestionKey: entry.questionKey,
-            faqAuthorPub: signedEntry.authorPub,
-            faqSignature: signedEntry.signature,
-            faqEntryJson,
-          });
-      } catch {
-        /* local Gun write failure is non-fatal — the message text itself already delivered */
-      }
-    }
-
-    gun.get('techsupport-inbox').get(input.questionKey).put({ status: 'answered' });
+    this.closeSupportQuestion(input.questionKey);
     if (this.currentUser.id === TECHSUPPORT_ROOT_USER_ID) this.refreshDelegateAdminPanel();
     console.log('[Support] Answered and published', input.questionKey);
+  }
+
+  private closeSupportQuestion(questionKey: string): void {
+    this.gunService.getGun().get('techsupport-inbox').get(questionKey).put({ status: 'answered' });
   }
 
   private async resolveMeshTalkData(talkId: string): Promise<any | null> {
@@ -4889,11 +4920,8 @@ export class IinPublicApp {
     });
     void refreshExchangeState();
 
-    // 1. Surface the retraction (a log entry is applied once).
-    this.uiManager.showNotification(
-      `${payload.authorId} removed a talk — the match is gone · ${new Date(payload.retractedAt).toLocaleTimeString()}`,
-      'info',
-    );
+    // 1. Say so where a match goes with it; any other Talk just leaves the list (one I erased is in none).
+    if (receipt.withdraw) this.uiManager.showNotification(this.uiManager.formatTalkRemovedByPeer(payload.authorId), 'info');
     void this.contentNodeService.unpinTalkAttachments(payload.talkId);
 
     // 2. Mark any conversation involving this talkId as withdrawn — unless our own deal on it
@@ -5596,71 +5624,11 @@ export class IinPublicApp {
 
     if (result.status === 'known') {
       if (!faqProvenance) return;
-      // Deliver like handleAnswerSupportQuestion does: via the resolved transport, which
-      // persists to the DURABLE server store in addition to local Gun. The known-branch
-      // historically used conversationService.upsertMessageRecord (local Gun only, no
-      // server, "NOT used as a conversation transport") — reliable at conversation-open
-      // time (the K2 greeting does this too) but racy when the conversation is already
-      // open and depends solely on the live Gun subscription observing the put. Under
-      // parallel test:all load (and under real-world Gun lag), that observation
-      // intermittently failed and the answer bubble silently never rendered. Sending
-      // through the techsupport transport adds the same 5s server-poll backstop the
-      // human-answer path already has, so a missed Gun put is still recovered.
-      //
-      // The message is still TECHSUPPORT-authored (senderId = TECHSUPPORT_ROOT_USER_ID).
-      // This is NOT a "send to peer" — the transport's sendMessage here is its Gun+server
-      // persist, no WebRTC/direct-p2p hop (mode = star-gun, channel = public →
-      // shouldEncrypt = false).
-      //
-      // The transport's server POST is awaited and can throw (e.g. server temporarily
-      // unavailable). The question in this same handler is already rendered/sent at the
-      // point we get here, so the answer's delivery path MUST NOT allow that to escape
-      // into the caller (which would surface a send-failed toast for an already-sent
-      // question). Fall back to the previous local-only render on any failure — the
-      // subscription-based recovery is best-effort; the fallback preserves prior behavior
-      // rather than regressing to a toast.
-      let delivered = false;
-      try {
-        await this.conversationService.sendMessage(
-          conversationId,
-          TECHSUPPORT_ROOT_USER_ID,
-          result.entry.answer,
-          {
-            otherUserId: this.currentUser.id,
-            messageId: supportAutoAnswerMessageId(userMessageId),
-            channel: 'public',
-            isFromChatbot: true,
-          },
-        );
-        delivered = true;
-      } catch (err) {
-        console.warn('[Support] known-branch transport send failed — falling back to local record', err);
-      }
-      // Belt: record the FAQ provenance fields on the local Gun message node (idempotent
-      // under the same deterministic messageId; harmless when the transport path already
-      // wrote it). When the transport path worked, this is a duplicate put that adds the
-      // provenance fields; when it failed, it is the only local delivery the subscription
-      // can recover from.
-      try {
-        const gun = this.gunService.getGun();
-        gun
-          .get(`conversations/${conversationId}`)
-          .get('messages')
-          .get(supportAutoAnswerMessageId(userMessageId))
-          .put({
-            ...(delivered ? {} : {
-              id: supportAutoAnswerMessageId(userMessageId),
-              senderId: TECHSUPPORT_ROOT_USER_ID,
-              text: result.entry.answer,
-              timestamp: now,
-              channel: 'public',
-              isFromChatbot: true,
-            }),
-            ...faqProvenance,
-          });
-      } catch {
-        // local Gun write failure is non-fatal in both paths
-      }
+      // Written by this device in TechSupport's name, with the signed record it comes from; it is not sent.
+      await this.conversationService.keepSupportMessage(conversationId, {
+        id: supportAutoAnswerMessageId(userMessageId), senderId: TECHSUPPORT_ROOT_USER_ID,
+        text: result.entry.answer, isFromChatbot: true, ...faqProvenance,
+      });
       // Same 🤖 convention a talk's own saved-answer chatbot already uses
       // (conversation-list-updates.ts's `respondedByBot`, sticky once true) — surface that this
       // support conversation has an auto-repeated answer in it, not only a human one. Merges
@@ -5684,64 +5652,11 @@ export class IinPublicApp {
     const verifiedAck = ackEntry ? await verifySupportAck(ackEntry) : null;
     if (verifiedAck) {
       const renderedAck = renderGreeting(verifiedAck.template, this.currentUser.stageName);
-      // Same delivery guarantee as the 'known' branch (see above): a local-
-      // upsertMessageRecord render of a TECHSUPPORT-authored ack into an
-      // already-open conversation can be dropped (the open subscription's
-      // Gun-event delivery is the only recovery path for a local-only put, and
-      // it intermittently misses — observed as 06-support-new-question-ack's
-      // ack never rendering in a full test:all run). Route through the
-      // support transport so the message is durable on the server too, and
-      // the 5s server-poll in TechSupportConversationTransport.subscribe-
-      // ToMessages will recover any missed Gun put. A verify failure suppresses
-      // the ack but never blocks the mailbox delivery below (K2-3 discipline
-      // unchanged).
-      const ackProvenance = {
-        ackLocale: verifiedAck.locale,
-        ackSignature: verifiedAck.signature,
-        ackAuthorPub: verifiedAck.authorPub,
-      };
-      const ackMessageId = `support_ack_${userMessageId}`;
-      let ackDelivered = false;
-      try {
-        await this.conversationService.sendMessage(
-          conversationId,
-          TECHSUPPORT_ROOT_USER_ID,
-          renderedAck,
-          {
-            otherUserId: this.currentUser.id,
-            messageId: ackMessageId,
-            channel: 'public',
-            isFromChatbot: true,
-          },
-        );
-        ackDelivered = true;
-      } catch (err) {
-        console.warn('[Support] miss-branch transport send failed — falling back to local record', err);
-      }
-      // Belt: ensure the local Gun message node carries the ack provenance + full
-      // record as a fallback if the transport POST failed (or, when it succeeded,
-      // just add the provenance fields as a harmless duplicate put under the same
-      // deterministic messageId).
-      try {
-        const gun = this.gunService.getGun();
-        gun
-          .get(`conversations/${conversationId}`)
-          .get('messages')
-          .get(ackMessageId)
-          .put({
-            ...(ackDelivered ? {} : {
-              id: ackMessageId,
-              senderId: TECHSUPPORT_ROOT_USER_ID,
-              text: renderedAck,
-              timestamp: now,
-              channel: 'public',
-              isFromChatbot: true,
-            }),
-            ...ackProvenance,
-          });
-      } catch {
-        // local Gun write failure is non-fatal in both paths
-      }
+      // A verify failure suppresses the ack; one that cannot be saved must not hold the question back either.
+      await this.conversationService.keepSupportMessage(conversationId, {
+        id: `support_ack_${userMessageId}`, senderId: TECHSUPPORT_ROOT_USER_ID, text: renderedAck, isFromChatbot: true,
+        ackLocale: verifiedAck.locale, ackSignature: verifiedAck.signature, ackAuthorPub: verifiedAck.authorPub,
+      }).catch((error) => console.warn('[Support] could not save the acknowledgement:', error));
       this.uiManager.updateConversationMessage(conversationId, renderedAck, now);
     }
     // A verify failure suppresses the ack (K2-3 discipline) but must never block delivery —
@@ -6026,43 +5941,6 @@ export class IinPublicApp {
     }
   }
 
-  /**
-   * The rest of the move to the app's node (OPEN-91 P5), once the owner's keypair is known: the
-   * WebView worker's private records (re-encrypted here, stored on the node) and its device-local
-   * mirrors. When everything is across, the worker is shut down for good — the WebView then runs no
-   * Gun at all. A failure leaves the marks unset, so the next start tries again.
-   */
-  private async finishMoveToNativeNode(): Promise<void> {
-    if (!this.gunService.isNativeNode() || !this.gunService.isBridgeReady() || !this.coreRequest) return;
-    const core = this.coreRequest;
-    // Before the user loads (private records must be on the node before anything rewrites them),
-    // but each WebView-store call is bounded: one that no longer answers held start-up for 45 s per
-    // request, on every start (Honor FCP 2026-10-30). A timeout fails this attempt; the next start
-    // retries.
-    const bounded = <T>(work: Promise<T>, what: string): Promise<T> => Promise.race([
-      work,
-      new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`${what}: the WebView store did not answer in 6 s`)), 6_000)),
-    ]);
-    try {
-      const copied = await this.gunService.copyPrivateFromWorker(6_000);
-      const bridge = this.gunService.getBridge();
-      for (const path of [IinPublicApp.DEVICE_LOCAL_USER_ID_PATH, DEVICE_LOCAL_CACHED_USER_PATH]) {
-        const value = await bounded(bridge.get(path), path).catch(() => null);
-        if (!value || typeof value !== 'object' || await this.gunService.getDeviceLocal(path)) continue;
-        const { _: _meta, ...rest } = value as Record<string, unknown>;
-        await this.gunService.putDeviceLocal(path, rest);
-      }
-      await core({ name: 'collection.upsert', collection: 'appData', entries: { [MIGRATION_MARKS.privates]: new Date().toISOString() } });
-      const marks = await core({ name: 'collection.snapshot', collection: 'appData' }) as Record<string, unknown>;
-      if (marks[MIGRATION_MARKS.collections]) {
-        this.gunService.retireWorker();
-        console.log(`[core] the WebView keeps no Gun now (${copied} private record(s) moved to the app's node)`);
-      }
-    } catch (error) {
-      console.warn('[core] moving private records to the app node failed (retried next start):', error);
-    }
-  }
-
   private async connectExchangeLog(): Promise<void> {
     const core = this.coreRequest;
     if (!core) return;
@@ -6138,6 +6016,7 @@ export class IinPublicApp {
       respondedAt?: string;
       answers?: any[];
       direction?: 'sent' | 'received';
+      byChatbot?: boolean;
       /** Native background replies retain the exact outing that authored the delivery. */
       collectionSessionId?: string;
     },
@@ -7851,8 +7730,8 @@ export class IinPublicApp {
     this.uiManager.on('whereaboutsTrackingChanged', ({ enabled }: { enabled?: boolean }) => {
       this.whereaboutsTracking.sync(enabled === true);
       void this.peerHost?.syncSettings?.();
-      if (enabled) askForBackgroundLocation((key) => this.uiText(key));
     });
+    this.uiManager.on('closedLocationChanged', () => { void this.peerHost?.syncSettings?.(); });
     this.uiManager.on('eraseWhereaboutsPrecise', () => { void this.whereaboutsTracking.erasePrecise(); });
 
     registerConversationSessionHandlers({
@@ -8364,12 +8243,12 @@ export class IinPublicApp {
     if (this.activeRoomsTimer) clearInterval(this.activeRoomsTimer);
     this.activeRoomsTimer = undefined;
     if (this.quietTimer) clearInterval(this.quietTimer);
-    if (this.quietGpsTimer) clearInterval(this.quietGpsTimer);
+    this.stopGpsFollow?.();
     this.declinedRetry.stop();
     if (this.publishExchangeTimer) clearTimeout(this.publishExchangeTimer);
     this.publishExchangeTimer = undefined;
     this.quietTimer = undefined;
-    this.quietGpsTimer = undefined;
+    this.stopGpsFollow = undefined;
     if (this.incomingApiRefreshTimer) {
       clearTimeout(this.incomingApiRefreshTimer);
       this.incomingApiRefreshTimer = undefined;

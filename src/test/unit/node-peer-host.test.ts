@@ -28,7 +28,8 @@ import { RemotePeerHost } from '../../peer-host/client';
 import type { PeerHostEvent } from '../../peer-host/peer-host';
 import { PEER_HOST_CAPABILITY } from '../../peer-host/protocol';
 import { NEARBY_V3_DEFAULTS } from '../../shared/nearby-v3-config';
-import { setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
+import * as p2pSessions from '../../web/services/p2p-webrtc-session';
+import { setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../../web/services/p2p-webrtc-session';
 
 jest.setTimeout(60_000);
 
@@ -146,6 +147,34 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     expect(await pending).toEqual([
       expect.objectContaining({ events: [] }), expect.objectContaining({ events: [] }),
     ]);
+  });
+
+  it('tells the window once per person that their app is too old, and nothing after it stopped', async () => {
+    const listeners: Array<(event: P2PVersionMismatchEvent) => void> = [];
+    const stopped = jest.fn();
+    const subscribe = jest.spyOn(p2pSessions, 'onP2PVersionMismatch').mockImplementation((listener) => {
+      listeners.push(listener);
+      return stopped;
+    });
+    try {
+      const service = new PeerHostService({
+        core: async () => undefined, gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'too-old'),
+      });
+      hosts.push(service);
+      const refused = (otherUserId: string, direction: P2PVersionMismatchEvent['direction']) =>
+        listeners[0]!({ conversationId: 'c', otherUserId, direction, localVersion: '1.0.505', remoteVersion: '1.0.395' });
+      refused('tom', 'remote-too-old');
+      refused('tom', 'remote-too-old');
+      refused('ann', 'local-newer');
+      refused('olga', 'remote-too-old');
+      const { events } = await service.handle({ name: 'peer.events', waitMs: 0 }) as { events: Array<{ event?: PeerHostEvent } & PeerHostEvent> };
+      expect(events.map((entry) => entry.event ?? entry).filter((event) => event.type === 'peer-too-old').map((event) => (event as { userId: string }).userId))
+        .toEqual(['tom', 'olga']);
+      service.retire();
+      expect(stopped).toHaveBeenCalledTimes(1);
+    } finally {
+      subscribe.mockRestore();
+    }
   });
 
   it('keeps a replacement host offline until the new identity permits the network', async () => {
@@ -314,7 +343,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         quietAtHome.settings.places = [{ id: 'h', name: 'Home', ...home, radiusMeters: 500, action }] as any;
         made.service.settings = {
           position: { point, traveler: false }, quiet: quietAtHome,
-          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, record: true, areaMode: 'close-nearby', square: null, ...location },
+          location: { fixAt: Date.now() - 9_000, moves: true, travelling: false, traveler: false, record: true, whileClosed: true, areaMode: 'close-nearby', square: null, ...location },
         };
         return { ...made, report, core };
       };
@@ -326,7 +355,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         try {
           await report();
           service.applySearch();
-          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['track'] })]);
+          expect((await report()).commands).toEqual([expect.objectContaining({ name: 'followLocation', args: ['places'] })]);
           expect(made).toHaveLength(1);
           await report(fixAt(home, 2_000));
           expect(made[0]!.stopped).toBe(true);
@@ -337,6 +366,36 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
           const shown = (made[1]!.position() as any).point;
           expect(Math.abs(shown.latitude - away.latitude)).toBeLessThan(0.1);
           expect(shown).not.toMatchObject(away);
+        } finally { service.retire(); }
+      });
+
+      it('a tablet without GPS stays marked as a Traveler when the node moves its card', async () => {
+        for (const traveler of [true, false]) {
+          const { service, made, report } = start(`follow-mark-${traveler}`, { traveler });
+          try {
+            await report();
+            service.applySearch();
+            await report(fixAt({ latitude: 33.5, longitude: -117.9 }, 3_000));
+            expect(made.at(-1)!.position()).toMatchObject({ traveler, point: expect.objectContaining({ precisionMeters: expect.any(Number) }) });
+          } finally { service.retire(); }
+        }
+      });
+
+      it('asks the phone for nothing while the app is closed, unless that is switched on', async () => {
+        const { service, report } = start('follow-closed-off', { whileClosed: false });
+        const last = async () => (await report()).commands.at(-1);
+        try {
+          await report();
+          service.applySearch();
+          expect((await report()).commands).toEqual([]);
+          service.setNativeForeground(true); // the window opens: its daily track
+          expect(await last()).toMatchObject({ name: 'followLocation', args: ['track'] });
+          await report({ following: 'track' });
+          service.setNativeForeground(false);
+          expect(await last()).toMatchObject({ name: 'followLocation', args: [''] });
+          service.settings.location.whileClosed = true;
+          service.applySearch();
+          expect(await last()).toMatchObject({ name: 'followLocation', args: ['places'] });
         } finally { service.retire(); }
       });
 
@@ -649,6 +708,45 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     }
   });
 
+  // The look-up runs some seconds after the window joined. With the screen off just then it was skipped
+  // for good: a question the node had kept was missing from the list until the next start (BUG-27).
+  it('gives a window that was out of sight the undecided arrivals once it is back in front', async () => {
+    const service = new PeerHostService({
+      core: async (request) => request.name === 'graph.undecided' && !request.exclude?.length ? [{ talkId: 't1', from: 'bob', when: 1, talk: { title: 't1' } }] : undefined,
+      gun: memoryPubSub(), apiBase: 'http://127.0.0.1:1', dataDir: path.join(DATA, 'undecided-hidden'), nativeForeground: true,
+      log: () => undefined,
+    });
+    Object.assign(service as any, { undecidedOfferMs: 20, undecidedRetryMs: 20 });
+    jest.spyOn((service as any).unattended, 'handle').mockResolvedValue('kept');
+    let ack = 0;
+    const got: string[] = [];
+    const poll = async () => {
+      const answer = await service.handle({ name: 'peer.events', ack, waitMs: 0 }) as any;
+      ack = answer.seq || ack;
+      for (const e of answer.events) if (e.type === 'graph' && e.event.type === 'talk') got.push(e.event.talkId);
+    };
+    const identity = { userId: 'alice', stageName: 'Alice', pair: await (SEA as any).pair() };
+    const start = () => service.handle({ name: 'peer.start', identity,
+      settings: { authoritativeDirectTalkDelivery: true, nearbyConfig: { ...NEARBY_V3_DEFAULTS } } });
+    try {
+      await start();
+      await until(async () => { await poll(); return got.length > 0; }, 5_000);
+      await poll(); // this window has it
+      await start(); // a new window on the running node …
+      service.setNativeForeground(false); // … and the screen goes off at once
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await poll();
+      expect(got).toEqual(['t1']);
+      service.setNativeForeground(true);
+      await until(async () => { await poll(); return got.length > 1; }, 2_000);
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await poll();
+      expect(got).toEqual(['t1', 't1']); // once more, for this window
+    } finally {
+      service.retire();
+    }
+  });
+
   it('leaves a recovered offer from another room for the visible window to decide', async () => {
     const offer = { talkId: 'talk', from: 'bob', talk: { title: 'Question' }, context: { roomId: 'place_previous' } };
     const logged: string[] = [];
@@ -709,8 +807,7 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
     // What was looked at is not read again, so older arrivals get their turn.
     await first.check();
     expect(asked.at(-1)).toEqual(['t1|bob|1']);
-    await new Promise((resolve) => setTimeout(resolve, 350)); // the storage file is written behind
-    clearInterval(first.inner.unattendedTimer);
+    clearInterval(first.inner.unattendedTimer); // killed right after the phone heard of the question
 
     const second = open();
     expect(second.service.waiting()).toEqual(before); // at once, before anything is looked up

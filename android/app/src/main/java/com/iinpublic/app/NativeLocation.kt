@@ -32,6 +32,12 @@ internal object NativeLocation {
     fun precise(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** This device has a GPS receiver and it is switched on (not a tablet that only knows its Wi-Fi, nor Android 7's "battery saving"). */
+    fun hasGps(context: Context): Boolean =
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_LOCATION_GPS) && runCatching {
+            context.getSystemService(LocationManager::class.java)?.isProviderEnabled(LocationManager.GPS_PROVIDER) == true
+        }.getOrDefault(false)
+
     /** `{latitude, longitude, accuracy, timeMs}` of the newest fix any provider holds, or null. */
     @SuppressLint("MissingPermission")
     fun lastFix(context: Context): JSONObject? {
@@ -78,7 +84,11 @@ internal object NativeLocation {
                     manager.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(context)) { _: Location? -> }
                 } else {
                     val listener = object : LocationListener {
-                        override fun onLocationChanged(location: Location) { waiting.remove(this) }
+                        override fun onLocationChanged(location: Location) {
+                            waiting.remove(this)
+                            // Android forgets an answered question; Huawei's Android 7 keeps it on its list for a source of its own.
+                            runCatching { manager.removeUpdates(this) }
+                        }
                         @Deprecated("Deprecated in Java")
                         override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
                         override fun onProviderEnabled(provider: String) {}

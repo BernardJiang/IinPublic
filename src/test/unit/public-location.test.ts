@@ -8,7 +8,9 @@ import {
   publicLocationRegion,
   publicLocationWithHysteresis,
   snapPublicLocation,
+  publicLocationBounds,
 } from '../../shared/public-location';
+import { DEFAULT_NEARBY_PUBLIC_MODE } from '../../shared/nearby-rooms';
 
 const SD = { latitude: 32.715738, longitude: -117.161084 };
 const metersBetween = (a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) =>
@@ -18,13 +20,26 @@ describe('public location', () => {
   it('publishes the selected 400 m minimum, follows coarser settings, and publishes nothing for private ones', () => {
     expect(publicLocationPrecisionMeters('close-nearby')).toBe(PUBLIC_LOCATION_MIN_METERS);
     expect(publicLocationPrecisionMeters('neighborhood')).toBe(1_000);
+    expect(publicLocationPrecisionMeters('district')).toBe(3_000);
     expect(publicLocationPrecisionMeters('citywide')).toBe(10_000);
     expect(publicLocationPrecisionMeters('regional')).toBe(50_000);
     expect(publicLocationPrecisionMeters('contacts-only')).toBeNull();
     expect(publicLocationPrecisionMeters('location-off')).toBeNull();
     // A vague fix moves up a grid, never down.
-    expect(publicLocationPrecisionMeters('neighborhood', 900)).toBe(10_000);
+    expect(publicLocationPrecisionMeters('neighborhood', 900)).toBe(3_000);
+    expect(publicLocationPrecisionMeters('district', 2_000)).toBe(10_000);
     expect(publicLocationFor({ ...SD, accuracy: 10 }, 'location-off')).toBeNull();
+  });
+
+  // Android and Google Play: an area under 3 km² is a precise location. Everyone starts with an approximate one.
+  it('starts with a square that counts as an approximate location, wherever it is', () => {
+    const precision = publicLocationPrecisionMeters(DEFAULT_NEARBY_PUBLIC_MODE)!;
+    for (const latitude of [0, 32.7157, 51.5074, -33.8688, 69.6492]) {
+      const { west, south, east, north } = publicLocationBounds(snapPublicLocation({ latitude, longitude: 10 }, precision));
+      const height = (north - south) * 111.32;
+      const width = (east - west) * 111.32 * Math.cos((latitude * Math.PI) / 180);
+      expect(height * width).toBeGreaterThan(3);
+    }
   });
 
   it('uses the viewer cell as an exact, potentially asymmetric containment boundary', () => {
@@ -81,10 +96,10 @@ describe('public location', () => {
   // OPEN-81 walk 2026-12-13: the P30's fixes alternated between ~20 m and ~600 m accuracy; each poor
   // one moved it to a 10 km square centred 5 km west, so the people next to it fell outside its area.
   it('keeps the finer square while a less accurate fix still agrees with it', () => {
-    const home = { latitude: 32.9186, longitude: -117.1782 };
+    const home = { latitude: 37.7694, longitude: -122.48 };
     const previous = snapPublicLocation(home, 1_000);
     const fuzzy = { latitude: home.latitude + 0.002, longitude: home.longitude - 0.003, accuracy: 600 };
-    expect(publicLocationFor(fuzzy, 'neighborhood')?.precisionMeters).toBe(10_000);
+    expect(publicLocationFor(fuzzy, 'neighborhood')?.precisionMeters).toBe(3_000);
     expect(publicLocationWithHysteresis(fuzzy, 'neighborhood', previous)).toEqual(previous);
 
     // A fuzzy fix that rules the square out (moved well beyond its uncertainty) switches.

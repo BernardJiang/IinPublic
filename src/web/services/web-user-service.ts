@@ -191,6 +191,14 @@ export class WebUserService {
     });
   }
 
+  /**
+   * The square last published for me. Every copy of my public record carries this one: the record's own
+   * `location` can be older and finer than the size I chose since (BUG-36).
+   */
+  private publicRegion = '';
+  /** The one the hub's copy has, once it has confirmed one. */
+  private syncedRegion: string | undefined;
+
   private buildPublicUserRecord(user: User): Omit<User, 'headshot'> & { headshot: string } {
     const publicProfile = (user.profile || []).filter((entry) =>
       String((entry as QuestionAnswer & { visibility?: string }).visibility || 'public') === 'public',
@@ -200,7 +208,7 @@ export class WebUserService {
       stageName: user.stageName,
       profile: publicProfile,
       reputation: user.reputation,
-      location: LocationPrivacy.sanitizeBlurredLocation(user.location),
+      location: { region: this.publicRegion, chatrooms: [] },
       languages: user.languages || ['en'],
       interests: user.interests || [],
       createdAt: user.createdAt,
@@ -291,14 +299,18 @@ export class WebUserService {
       const controller = new AbortController();
       // The phone node now waits for its hub publish before acknowledging the public key.
       const timeout = setTimeout(() => controller.abort(), 10_000);
+      const record = this.buildPublicUserRecord(user);
       try {
         const response = await fetch(`${apiBase}/api/users`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(this.buildPublicUserRecord(user)),
+          body: JSON.stringify(record),
           signal: controller.signal,
         });
-        if (response.ok) return;
+        if (response.ok) {
+          this.syncedRegion = record.location.region;
+          return;
+        }
       } catch {
         // Retry below; local Gun remains source of truth if the API path is unavailable.
       } finally {
@@ -326,6 +338,7 @@ export class WebUserService {
     const entry = { latest: user, running: Promise.resolve() };
     this.apiSyncs.set(user.id, entry);
     entry.running = (async () => {
+      await Promise.resolve(); // what is asked for in one go is sent once
       let sent: User | undefined;
       // Whatever arrives while one sync is in flight is sent next, merged, so the last word wins.
       while (sent !== entry.latest) {
@@ -336,7 +349,8 @@ export class WebUserService {
   }
 
   async syncPublicUserForRelay(user: User): Promise<void> {
-    await this.syncPublicUserToApi(user);
+    this.syncPublicUserToApiBestEffort(user);
+    await this.apiSyncs.get(user.id)?.running;
   }
 
   private async putPublicTalkFilters(userId: string, talkFilters: TalkIntakeFilters): Promise<void> {
@@ -619,6 +633,7 @@ export class WebUserService {
     const user: User = userData.headshot ? { ...userBase, headshot: userData.headshot } : userBase;
     if (userData.pub) user.pub = userData.pub;
     if (userData.epub) user.epub = userData.epub;
+    this.publicRegion = user.location.region;
 
     // `user` is fully known right now — nothing below reads any of it back before returning.
     // These writes land on independent Gun keys with no cross-reads between them either, so fire
@@ -687,6 +702,11 @@ export class WebUserService {
     // Contacts are private-only: the public record's `knownPeople: []` comes back from Gun as a
     // node reference object, which must never stand in for the list when there is no private data.
     const user = { ...rest, id: userId, knownPeople: Array.isArray(rest.knownPeople) ? rest.knownPeople : [] } as User;
+    // The same reference stands in the other lists. With neither the profile nor the private data at
+    // hand (page closing, slow storage) it went into the start-up copy, and my languages became English.
+    for (const list of ['languages', 'profile', 'interests'] as const) {
+      if (!Array.isArray(user[list])) delete (user as Partial<User>)[list];
+    }
     const reputation = await this.readReputationSubNode(userId);
     const publicProfile = await this.mergePublicProfileFoundation({ ...user, reputation });
     const merged = await this.mergePrivateUserData(publicProfile.user);
@@ -703,10 +723,14 @@ export class WebUserService {
    * `null` (Contacts only / Location off) clears the public record instead of leaving a stale one.
    */
   async updateUserLocation(userId: string, location: PublicLocation | null): Promise<void> {
-    await this.gunService.put(
-      `users/${userId}/location`,
-      LocationPrivacy.sanitizeBlurredLocation({ region: location ? publicLocationRegion(location) : '', chatrooms: [] }),
-    );
+    this.publicRegion = location ? publicLocationRegion(location) : '';
+    // The hub answers everyone from its own copy, which a Gun write does not change.
+    const me = this.currentUserProvider?.();
+    if (me?.id === userId && this.syncedRegion !== this.publicRegion) {
+      const pair = this.gunService.getStoredPair?.();
+      this.syncPublicUserToApiBestEffort({ ...me, ...(pair ? { pub: pair.pub, epub: pair.epub } : {}) });
+    }
+    await this.gunService.put(`users/${userId}/location`, { region: this.publicRegion, chatrooms: [] });
   }
 
   async setUserStatus(userId: string, status: 'online' | 'away' | 'offline'): Promise<void> {
@@ -776,6 +800,22 @@ export class WebUserService {
       this.syncPublicProfileFoundationToApiBestEffort(nextUser);
     });
     return nextUser;
+  }
+
+  /** After "erase my data, keep my ID" (FEAT-14): my record in the empty store, and the hub hears again whom I block. */
+  async startAgainAs(user: User): Promise<void> {
+    await this.withPrivateDataLock(() => this.putPrivateUserData(user));
+    for (const targetId of user.blockedUserIds ?? []) if (this.getApiBase()) this.hubBlocks.say(user.id, targetId, true);
+  }
+
+  /** What others see of me without the erased answers and tags. `before`: me with them, to take each tag back. */
+  async publishErased(user: User, before?: User): Promise<void> {
+    if (before) this.lastPublishedTags.set(user.id, buildUserTagsEnvelope(before.interests ?? [], new Date()));
+    const tell = async (): Promise<void> => {
+      await Promise.all([this.putPublicProfileFoundation(user), this.putUserTags(user), this.syncPublicProfileFoundationToApi(user)]);
+    };
+    if (!before && typeof navigator !== 'undefined' && navigator.onLine === false) window.addEventListener('online', () => void tell().catch(() => {}), { once: true });
+    await tell();
   }
 
   /** Persist every reusable answer as owner-private ciphertext; Auto is behavior, not visibility. */

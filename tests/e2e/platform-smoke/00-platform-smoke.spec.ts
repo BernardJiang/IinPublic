@@ -109,9 +109,31 @@ test.describe('@smoke platform smoke set', () => {
     const p = page!;
     await p.locator('.nav-btn[data-view="contacts"]').click({ timeout: 30_000 });
     await p.locator('.contact-item[data-support-contact="true"] .contact-item-name').first().click({ timeout: 30_000 });
-    await p.locator('#peer-detail-overlay .peer-thread-item').first().click({ timeout: 15_000 });
+    // The list is redrawn between press and release, as when a message comes in: the tap must count (BUG-29).
+    await p.locator('#peer-detail-overlay .peer-thread-item').first().hover({ timeout: 15_000 });
+    // Lost once in WebKit (2026-12-29), not again in 500 tries: a repeat has to say where the tap went.
+    await p.evaluate(() => {
+      const log: string[] = (window as any).__tapLog = [];
+      const say = (what: string) => {
+        const row = document.querySelector('#peer-conversations-section .peer-thread-item')?.getBoundingClientRect();
+        log.push(`${Math.round(performance.now())} ${what}, row ${row ? `${Math.round(row.top)}-${Math.round(row.bottom)}` : 'gone'}`);
+      };
+      for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'popstate']) {
+        window.addEventListener(type, (event) => say(`${type} on ${(event.target as Element | null)?.outerHTML?.slice(0, 80) ?? 'window'}`), true);
+      }
+      for (const id of ['peer-conversations-section', 'peer-detail-overlay', 'conversation-detail-overlay']) {
+        const element = document.getElementById(id)!;
+        new MutationObserver(() => say(`${id} changed, display "${element.style.display}"`)).observe(element, { childList: true, attributes: true });
+      }
+    });
+    await p.mouse.down();
+    await p.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.refreshOpenPeerThreadList());
+    await p.mouse.up();
     const field = p.locator('#conversation-message-input');
     const send = p.locator('#send-conversation-message');
+    if (!await field.waitFor({ state: 'visible', timeout: 10_000 }).then(() => true, () => false)) {
+      throw new Error(`The tap opened no chat:\n${(await p.evaluate(() => (window as any).__tapLog as string[])).join('\n')}`);
+    }
     await field.click();
     await p.keyboard.type('hello');
     await send.click();

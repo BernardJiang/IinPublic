@@ -66,7 +66,7 @@ test.describe('Nearby and Place navigation — back, list/map, create, return ho
     const nearbyId = await openCurrentChatroom(p);
     expect(nearbyId).toMatch(/^nearby-v3$/);
     await expect(back).toBeVisible();
-    await expect(back).toHaveText('‹');
+    await expect(back.locator('svg')).toBeVisible();
     await expect(p.locator('#chatroom-detail-container')).toBeVisible();
 
     await back.click();

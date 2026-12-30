@@ -19,7 +19,6 @@ type PrivateServiceHarness = {
   nativeNode: {
     token: string;
     baseUrl: string;
-    keepWorker: boolean;
     core: jest.Mock<Promise<unknown>, [unknown]>;
   } | null;
   getGun: jest.Mock;
@@ -104,7 +103,7 @@ describe('WebGunService private/control Gun boundary', () => {
       if (key === 'slow') await slowGate;
       return { ok: true };
     });
-    service.nativeNode = { token: 'token', baseUrl: 'http://native', keepWorker: false, core };
+    service.nativeNode = { token: 'token', baseUrl: 'http://native', core };
     const encrypt = jest.spyOn(getSEA(), 'encrypt').mockImplementation(async (value: unknown) => `SEA${JSON.stringify(value)}`);
 
     try {

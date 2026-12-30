@@ -1,3 +1,5 @@
+import { smallAvatarHtml } from './avatar-marks';
+
 /**
  * Where a tap on the map's people leads (owner 2026-12-25): my star opens Me, one person opens their
  * page, with or without a ♥. An icon with a number zooms in while that separates the people; when
@@ -23,7 +25,7 @@ export const PEOPLE_ICON = '<svg class="chatroom-map-crowd-icon" viewBox="0 0 24
 
 /** The names behind one icon, each a link to the person's page. */
 export function peopleListElement(
-  people: ReadonlyArray<{ userId: string; stageName: string; matchCount: number; traveler: boolean }>,
+  people: ReadonlyArray<{ userId: string; stageName: string; matchCount: number; marksHtml: string }>,
   open: (userId: string, stageName: string) => void,
 ): HTMLDivElement {
   const list = document.createElement('div');
@@ -39,8 +41,10 @@ export function peopleListElement(
     row.className = 'chatroom-map-person';
     row.setAttribute('data-testid', 'map-person');
     row.dataset.userId = person.userId;
+    row.innerHTML = smallAvatarHtml(person.stageName, person.marksHtml);
     const name = document.createElement('span');
-    name.textContent = `${person.stageName}${person.traveler ? ' ✈' : ''}`;
+    name.className = 'chatroom-map-person-name';
+    name.textContent = person.stageName;
     row.appendChild(name);
     if (person.matchCount) {
       const matches = document.createElement('span');

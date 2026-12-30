@@ -130,6 +130,8 @@ type SyncDigestWirePayload = {
   type: 'sync-digest';
   conversationId: string;
   messageIds: string[];
+  /** Marks of messages I had and erased (`messageMark`, BUG-45). */
+  had?: string[];
 };
 
 /** Parts of files still arriving; kept by the transport, so a new session goes on where one ended. */
@@ -241,6 +243,8 @@ export const P2P_WEBRTC_RETRY_COOLDOWN_MS = 15_000;
  * sessions stayed "connected" forever with every frame undeliverable (seen on phones 2026-10-18).
  */
 export const P2P_SECURE_HANDSHAKE_TIMEOUT_MS = 15_000;
+/** How long a connection to a too old app stays open for my handshake to arrive. */
+const TOO_OLD_GOODBYE_MS = 500;
 
 /** HTTP signaling poll interval while a connect attempt is under way. */
 export const P2P_CONNECTING_SIGNAL_POLL_MS = 600;
@@ -484,7 +488,9 @@ export type P2PSessionConfig = {
    */
   getLocalMessageDigest?: () => Promise<string[]>;
   /** Phase 5: given the peer's digest ids, return the local wires the peer is missing. */
-  getMessagesForBackfill?: (remoteMessageIds: string[]) => Promise<DmWirePayload['message'][]>;
+  getMessagesForBackfill?: (remoteMessageIds: string[], remoteHad: string[]) => Promise<DmWirePayload['message'][]>;
+  /** Marks of this conversation's messages that I had before I erased my data and kept my ID (BUG-45). */
+  getErasedMessageMarks?: () => Promise<string[]>;
   /**
    * P2P media (no server/gateway): the peer asked for a shared attachment's bytes by cid —
    * return them if this device holds them (the sender reads from its own content node), or
@@ -589,6 +595,7 @@ export class P2PConversationSession {
   private readonly servingAttachments = new Map<string, object>();
   // P2P-Q: handshake state
   private localHandshakePayload: P2PHandshakePayload | null = null;
+  private handshakeSent: Promise<void> = Promise.resolve();
   private handshakeDiagnostics: HandshakeDiagnostics | null = null;
   // Stash remote payload if it arrives before localHandshakePayload is ready
   private pendingRemoteHandshake: P2PHandshakePayload | null = null;
@@ -637,6 +644,9 @@ export class P2PConversationSession {
   /** When (their clock) the other side answered my current offer, and when I posted it. */
   private remoteAnswerAt = 0;
   private offerPostedAt = 0;
+  /** The answer my current connection took, and when a different one to the same offer came (`answeredAnew`). */
+  private takenAnswer: string | null = null;
+  private answeredAnewAt = 0;
   private connectedSince = 0;
   private applyingRemoteOffer = 0;
   private applyingRemoteAnswer = false;
@@ -799,6 +809,23 @@ export class P2PConversationSession {
     for (let i = 0; i < 100 && !this.pc && (this._state as P2PConnectionState) === 'connecting'; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+  }
+
+  /**
+   * A second, different answer to an offer already answered: the other app was started again and found
+   * that offer, still fresh enough to take. Mine cannot take the answer, but still replies to network
+   * checks, so they saw their attempt get somewhere, waited it out, and nobody dialled again until
+   * the next message (BUG-46, 2026-12-29). A link that works stays: it may be their second window.
+   */
+  private async answeredAnew(sentAt: number): Promise<void> {
+    if (!(sentAt > this.remoteAnswerAt) || Date.now() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+    this.answeredAnewAt = Date.now();
+    if (this._state === 'failed') await this.dialTheirNewStart();
+  }
+
+  private dialTheirNewStart(): Promise<void> {
+    console.info(`[p2p] ${this.config.conversationId.slice(-8)} dials again: the other side restarted and answered my old offer`);
+    return this.rebuildForRemote('restarted');
   }
 
   /**
@@ -1015,6 +1042,9 @@ export class P2PConversationSession {
     else if (state === 'connected') { if (changed) { this.connectedSince = Date.now(); this.signaling.connected?.(); } this.lastFailedAt = null; this.attemptFromStandby = false; this.standbyFailures = 0; this.standbyQuietUntil = 0; }
     if (state === 'failed' && this.config.standbyAfterFailure) queueMicrotask(() => this.enterStandby());
     if (!changed) return;
+    if (state === 'failed' && was === 'connected' && Date.now() - this.answeredAnewAt < P2P_STANDBY_OFFER_MAX_AGE_MS) {
+      queueMicrotask(() => { if (this._state === 'failed' && !this.disposed) void this.dialTheirNewStart(); });
+    }
     // What the lost link had taken is not coming back over it: its senders use the mailbox now.
     if (state !== 'connected') for (const waiters of [...this.dmAckWaiters.values()]) for (const done of [...waiters]) done(false);
     for (const listener of [...this.stateListeners]) {
@@ -1143,10 +1173,16 @@ export class P2PConversationSession {
         settled = true;
         clearTimeout(timer);
         if (check) clearInterval(check);
+        this.stateListeners.delete(connected);
         if (this.cancelConnectAttempt === cancel) this.cancelConnectAttempt = null;
         if (error) reject(error);
         else resolve();
       };
+      // It ends the moment it connects. The look every 200 ms below (later still in a busy page) could
+      // come after such a link was lost again: it then counted as never made, and closing it ended
+      // the listening for the other side's next signals too (BUG-46).
+      const connected = (state: P2PConnectionState) => { if (state === 'connected') finish(); };
+      this.stateListeners.add(connected);
       const cancel = (error = new Error('WebRTC connection replaced')) => finish(error);
       let graceGiven = false;
       const onTimeout = () => {
@@ -1241,6 +1277,8 @@ export class P2PConversationSession {
     this.currentOfferId = null;
     this.remoteAnswerAt = 0;
     this.offerPostedAt = 0;
+    this.takenAnswer = null;
+    this.answeredAnewAt = 0;
     this.pendingRemoteIce = [];
   }
 
@@ -1439,7 +1477,8 @@ export class P2PConversationSession {
     });
     this.localHandshakePayload = payload;
     const frame: HandshakeWirePayload = { type: 'handshake', payload };
-    await this.sendSignedHandshake(frame);
+    this.handshakeSent = this.sendSignedHandshake(frame);
+    await this.handshakeSent;
     if (generation !== this.secureGeneration) return;
     if (this.pendingRemoteHandshake) {
       const remote = this.pendingRemoteHandshake;
@@ -1493,7 +1532,13 @@ export class P2PConversationSession {
       ...buildHandshakeDiagnostics(this.localHandshakePayload, remote, result),
       buildTrust: this.computeBuildTrust(remote),
     };
-    this.maybeNotifyVersionMismatch();
+    this.maybeNotifyVersionMismatch(!result.ok && result.tooOld === true);
+    if (!result.ok && result.tooOld) {
+      // Mine arrives first: from it their app sees that it is the older one and says so.
+      await this.handshakeSent.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, TOO_OLD_GOODBYE_MS));
+      if (generation !== this.secureGeneration) return;
+    }
     if (!result.ok || result.selectedProtocol !== 'iinpublic-p2p-v2') {
       return this.failSecureHandshake(result.ok ? 'encrypted protocol required' : result.reason);
     }
@@ -1603,19 +1648,19 @@ export class P2PConversationSession {
    * handshake reveals a different app version — upgrade reminder if we're older, a feature-
    * compatibility heads-up if we're newer. Fires at most once per live session (see
    * versionMismatchNotified); listeners (app.ts) decide how/whether to surface it. */
-  private maybeNotifyVersionMismatch(): void {
+  private maybeNotifyVersionMismatch(tooOld: boolean): void {
     if (this.versionMismatchNotified) return;
     const diagnostics = this.handshakeDiagnostics;
-    if (!diagnostics) return;
-    if (diagnostics.versionMismatch !== 'local-older' && diagnostics.versionMismatch !== 'local-newer') return;
-    if (!diagnostics.remoteAppVersion) return;
+    if (!diagnostics?.remoteAppVersion) return;
+    const direction = tooOld ? 'remote-too-old' : diagnostics.versionMismatch;
+    if (direction === 'same' || direction === 'unknown') return;
     this.versionMismatchNotified = true;
     const event: P2PVersionMismatchEvent = {
       conversationId: this.config.conversationId,
       otherUserId: this.config.otherUserId,
       localVersion: diagnostics.localAppVersion,
       remoteVersion: diagnostics.remoteAppVersion,
-      direction: diagnostics.versionMismatch,
+      direction,
     };
     versionMismatchListeners.forEach((listener) => listener(event));
   }
@@ -1680,10 +1725,12 @@ export class P2PConversationSession {
     if (!this.config.getLocalMessageDigest) return;
     try {
       const messageIds = await this.config.getLocalMessageDigest();
+      const had = await this.config.getErasedMessageMarks?.() ?? [];
       await this.sendChannelFrame({
         type: 'sync-digest',
         conversationId: this.config.conversationId,
         messageIds: messageIds ?? [],
+        ...(had.length ? { had } : {}),
       });
     } catch (err) {
       console.warn(`P2P sync-digest send failed for ${this.config.conversationId}:`, err);
@@ -1719,7 +1766,7 @@ export class P2PConversationSession {
   private async handleSyncDigest(frame: SyncDigestWirePayload): Promise<void> {
     if (!this.config.getMessagesForBackfill || frame.conversationId !== this.config.conversationId) return;
     try {
-      const missing = await this.config.getMessagesForBackfill(frame.messageIds ?? []);
+      const missing = await this.config.getMessagesForBackfill(frame.messageIds ?? [], Array.isArray(frame.had) ? frame.had : []);
       for (const wire of missing) {
         await this.sendChannelFrame({ type: 'dm', message: { ...wire, transport: wire.transport ?? 'direct-p2p' } });
       }
@@ -2087,10 +2134,13 @@ export class P2PConversationSession {
       // applying them would consume `remoteDescriptionSet` and the real answer
       // for the current offer would then be ignored.
       if (payload.offerId && payload.offerId !== this.currentOfferId) return;
+      const answer = payload.sdp.sdp ?? '';
+      if (this.takenAnswer !== null && this.takenAnswer !== answer) return this.answeredAnew(sentAt);
       if (Number.isFinite(sentAt)) this.remoteAnswerAt = sentAt;
       if (this.config.isInitiator && !this.remoteDescriptionSet && !this.applyingRemoteAnswer) {
         const pc = this.pc;
         this.applyingRemoteAnswer = true;
+        this.takenAnswer = answer;
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
           if (this.pc !== pc) return;
@@ -2210,8 +2260,8 @@ export type P2PVersionMismatchEvent = {
   localVersion: string;
   remoteVersion: string;
   /** 'local-older': remind this device to upgrade. 'local-newer': remind this device that the
-   * peer may not understand newer features yet. */
-  direction: 'local-older' | 'local-newer';
+   * peer may not understand newer features yet. 'remote-too-old': the connection was refused. */
+  direction: 'local-older' | 'local-newer' | 'remote-too-old';
 };
 
 /**

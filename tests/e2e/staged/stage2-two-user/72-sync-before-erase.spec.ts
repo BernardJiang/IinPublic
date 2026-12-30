@@ -87,6 +87,7 @@ test.describe('Sync before erase', () => {
     await afterSync();
 
     await expect(p.locator('[data-testid="erase-device-btn"]')).toBeDisabled();
+    await p.getByTestId('erase-choice-all').check();
     await p.fill('[data-testid="erase-confirm-input"]', 'ERASE');
     await expect(p.locator('[data-testid="erase-device-btn"]')).toBeEnabled();
   });

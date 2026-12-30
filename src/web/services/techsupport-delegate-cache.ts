@@ -2,6 +2,7 @@ import {
   DELEGATE_REVOCATIONS_ROOT,
   isDelegateGrantInForce,
   isDelegateGrantRollback,
+  isTrustedTechSupportAuthorPub,
   verifyDelegateGrant,
   delegateGrantPath,
   type TechSupportDelegateGrant,
@@ -126,6 +127,18 @@ export async function publishDelegateGrantToServer(apiBase: string, grant: TechS
 /** The `fetchGrant` callback shape `isTrustedTechSupportAuthorPub`/`verifyFaqBundle` expect, backed by the local cache. */
 export async function fetchGrantFromCache(delegatePub: string): Promise<unknown> {
   return readCachedDelegateGrant(delegatePub);
+}
+
+/**
+ * Whether what `pub` signs counts as TechSupport's word now: its own key, or a helper's with a grant in force.
+ * A helper this device has not heard of is looked up; when the list cannot be read this rejects, for "not
+ * from TechSupport" would be a guess.
+ */
+export async function isTechSupportKey(pub: string, apiBase: string): Promise<boolean> {
+  const known = () => isTrustedTechSupportAuthorPub(pub, fetchGrantFromCache, readCachedRecoveryAnchor());
+  if (await known()) return true;
+  await fetchDelegateGrantsFromServer(apiBase);
+  return known();
 }
 
 /**

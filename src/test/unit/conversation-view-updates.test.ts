@@ -474,6 +474,32 @@ describe('conversation view and list update extraction', () => {
     expect(conversations.c1.unreadCount).toBe(0);
   });
 
+  // Closed before a message was saved and confirmed, the app gets it once more by mail (stage2/29, 2026-12-27).
+  it('a message already read stays read, and quiet, when it comes again after a restart (BUG-28)', () => {
+    const conversations: Record<string, any> = { c1: { conversationId: 'c1', otherUserId: 'peer', otherUserName: 'Tom' } };
+    let open: string | undefined = 'c1';
+    const before = listDeps(conversations, { getCurrentConversationId: () => open });
+    const at = (id: string, minutes: number, receivedAt?: number) => ({ id, senderId: 'peer', text: id,
+      timestamp: new Date(Date.now() - minutes * 60_000).toISOString(), ...(receivedAt ? { receivedAt } : {}) });
+    const [m1, m2, m3] = [at('m1', 3, Date.now()), at('m2', 2, Date.now()), at('m3', 1, Date.now())];
+    syncConversationMessageSummary('c1', [m1, m2, m3], 'me', before);
+    open = undefined;
+
+    const deps = listDeps(conversations, { getCurrentConversationId: () => undefined });
+    const again = (message: typeof m1) => ({ ...message, receivedAt: Date.now() + 60_000 });
+    const { receivedAt: _receivedAt, ...stored } = m2;
+    syncConversationMessageSummary('c1', [stored], 'me', deps); // only this one had been saved
+    syncConversationMessageSummary('c1', [again(m1), stored], 'me', deps);
+    syncConversationMessageSummary('c1', [again(m1), stored, again(m3)], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(0);
+    expect(deps.showNotification).not.toHaveBeenCalled();
+
+    // One that really comes late is still unread and announced.
+    syncConversationMessageSummary('c1', [again(m1), stored, again(at('late', 2)), again(m3)], 'me', deps);
+    expect(conversations.c1.unreadCount).toBe(1);
+    expect(deps.showNotification).toHaveBeenCalledTimes(1);
+  });
+
   it('a re-synced conversation record keeps its thread previews (stage2/69)', () => {
     const conversations: Record<string, any> = {
       c1: { conversationId: 'c1', otherUserId: 'peer', otherUserName: 'Peer', talkId: 'talk-a' },

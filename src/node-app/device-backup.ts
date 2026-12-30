@@ -326,6 +326,8 @@ export function setMoved(dataDir: string, at: number | null): void {
   else fs.writeFileSync(file, JSON.stringify({ at }), { mode: 0o600 });
 }
 /** An erased device is a new one. */
-export function forgetRestore(dataDir: string): void {
-  for (const name of [RESTORED, MOVED, STAGING]) fs.rmSync(path.join(dataDir, name), { recursive: true, force: true });
+export function forgetRestore(dataDir: string, options: { sameDevice?: boolean } = {}): void {
+  // Erased with the ID kept (FEAT-14) this is still the device that was restored: someone not met since
+  // the restore may be further in my log than I know (`graph-sync.ts` `restoredAt`).
+  for (const name of options.sameDevice ? [MOVED, STAGING] : [RESTORED, MOVED, STAGING]) fs.rmSync(path.join(dataDir, name), { recursive: true, force: true });
 }

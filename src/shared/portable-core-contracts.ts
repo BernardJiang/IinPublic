@@ -117,6 +117,7 @@ export function portableCoreContracts(): PortableCoreContract[] {
         assert(!isNearbyPublicMode('contacts-only'), 'contacts-only should not publish location');
         assertEqual(nearbyBasePrecisionMeters('close-nearby'), 400, 'close range');
         assertEqual(nearbyBasePrecisionMeters('neighborhood'), 1_000, 'neighborhood range');
+        assertEqual(nearbyBasePrecisionMeters('district'), 3_000, 'district range');
       },
     },
     {

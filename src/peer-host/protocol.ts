@@ -49,8 +49,12 @@ export type LocationPlan = {
   moves: boolean;
   /** Nearby shows me at a point picked on the map: my own location is not reported or recorded. */
   travelling: boolean;
+  /** Others see me marked as a Traveler also at my own location: this device has no GPS. */
+  traveler: boolean;
   /** The daily track is on in Settings. */
   record: boolean;
+  /** "Follow my location while the app is closed" is on in Settings (off by default; owner, 2026-12-26). */
+  whileClosed: boolean;
   areaMode: NearbyPrivacyMode;
   /** The square I was last shown in: it stays until I am clearly out of it. */
   square: PublicLocation | null;

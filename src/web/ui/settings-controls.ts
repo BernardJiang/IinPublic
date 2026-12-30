@@ -2,6 +2,7 @@ import { showRestoreBackupDialog } from './device-backup-dialog';
 import { STAGE_NAME_MAX_LENGTH, STAGE_NAME_MIN_LENGTH, stageNameLength } from '../../shared/user-utils';
 import { clearEncounterLocation, getEncounterLocation, setEncounterLocation } from '../services/encounter-location';
 import { bindAppPermissionsSettings } from './app-permissions-settings';
+import { askForClosedLocation } from './background-location-dialog';
 import { bindQuietPlaces } from './location-settings';
 import { setDistanceUnit } from './distance-units';
 import { showEncounterLocationPicker } from './encounter-location-picker';
@@ -22,6 +23,7 @@ import {
   setTextColorPreference,
   setKeepOldTalkOnEdit,
   setLocationAutoMatchConsent,
+  setClosedLocationEnabled,
   setWhereaboutsTrackingEnabled,
   setMatchCollectionEnabled,
   setUiLanguagePreference,
@@ -146,6 +148,21 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     const enabled = (event.currentTarget as HTMLInputElement).checked;
     setWhereaboutsTrackingEnabled(enabled);
     deps.emit('whereaboutsTrackingChanged', { enabled });
+  });
+  const redraw = (): void => { if (deps.currentUser && document.querySelector('[data-testid="settings-quiet-places"]')) deps.renderSettingsView(deps.currentUser); };
+  const followClosed = (): void => askForClosedLocation(deps.t, {
+    agreed: () => { setClosedLocationEnabled(true); deps.emit('closedLocationChanged', undefined); redraw(); },
+    granted: redraw,
+  });
+  document.getElementById('settings-closed-location')?.addEventListener('change', (event) => {
+    const box = event.currentTarget as HTMLInputElement;
+    if (box.checked) {
+      box.checked = false; // on only once the explanation was agreed to
+      followClosed();
+      return;
+    }
+    setClosedLocationEnabled(false);
+    deps.emit('closedLocationChanged', undefined);
   });
   document.getElementById('settings-whereabouts-erase')?.addEventListener('click', () => {
     if (confirm(deps.t('whereaboutsEraseConfirm'))) deps.emit('eraseWhereaboutsPrecise', undefined);
@@ -274,7 +291,7 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
   document.querySelectorAll('.settings-filter-language-option, input[name="settings-talk-audience"]').forEach((el) => {
     el.addEventListener('change', sync);
   });
-  bindQuietPlaces({ t: deps.t, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
+  bindQuietPlaces({ t: deps.t, followClosed, myPoint: deps.ownPoint, rerender: () => { if (deps.currentUser) deps.renderSettingsView(deps.currentUser); } });
   document.getElementById('settings-distance-unit')?.addEventListener('change', (event) => {
     setDistanceUnit((event.currentTarget as HTMLSelectElement).value === 'mi' ? 'mi' : 'km');
     if (deps.currentUser) deps.renderSettingsView(deps.currentUser);
@@ -470,18 +487,6 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       deps.showNotification(message, 'error');
       return;
     }
-    let stream: MediaStream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user' },
-        audio: false,
-      });
-    } catch {
-      const message = deps.t('settingsCameraDenied');
-      showCameraStatus(message);
-      deps.showNotification(message, 'error');
-      return;
-    }
     document.getElementById('settings-camera-capture-modal')?.remove();
     const modal = document.createElement('div');
     modal.id = 'settings-camera-capture-modal';
@@ -504,24 +509,22 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
     const capture = modal.querySelector(
       '[data-testid="settings-camera-capture"]',
     ) as HTMLButtonElement | null;
+    // The window stands before the camera answers: asking for it can take seconds.
+    let stream: MediaStream | null = null;
     const stopAndClose = (): void => {
-      stream.getTracks().forEach((track) => track.stop());
+      stream?.getTracks().forEach((track) => track.stop());
       modal.remove();
     };
-    if (video) {
-      video.srcObject = stream;
-      video.addEventListener(
-        'loadedmetadata',
-        () => {
-          if (capture) capture.disabled = false;
-        },
-        { once: true },
-      );
-      void video.play().catch(() => undefined);
-    }
     modal
       .querySelector('[data-testid="settings-camera-cancel"]')
       ?.addEventListener('click', stopAndClose);
+    video?.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (capture) capture.disabled = false;
+      },
+      { once: true },
+    );
     capture?.addEventListener('click', async () => {
       if (!video || video.videoWidth < 1 || video.videoHeight < 1) return;
       const size = Math.min(video.videoWidth, video.videoHeight);
@@ -545,6 +548,26 @@ export function bindSettingsControls(deps: SettingsControlsDeps): void {
       showCameraStatus('');
       if (await confirmPhoto(dataUrl)) await saveHeadshot(dataUrl);
     });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false,
+      });
+    } catch {
+      if (!modal.isConnected) return;
+      modal.remove();
+      const message = deps.t('settingsCameraDenied');
+      showCameraStatus(message);
+      deps.showNotification(message, 'error');
+      return;
+    }
+    if (!modal.isConnected) { // cancelled meanwhile
+      stopAndClose();
+      return;
+    }
+    if (!video) return;
+    video.srcObject = stream;
+    void video.play().catch(() => undefined);
   };
   const photoInput = document.getElementById('settings-photo-input') as HTMLInputElement | null;
   const cameraInput = document.getElementById('settings-camera-input') as HTMLInputElement | null;

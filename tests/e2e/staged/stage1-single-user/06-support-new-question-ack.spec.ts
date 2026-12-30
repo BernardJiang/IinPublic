@@ -4,7 +4,7 @@ import { injectIdbClear, gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { ensureWindowFitsViewport } from '../../helpers/browser-window';
 import { afterLoad, afterSync, afterNav, delay, headless } from '../../helpers/timing';
-import { webBaseURL, gunBaseURL } from '../../helpers/ports';
+import { webBaseURL } from '../../helpers/ports';
 import { attachE2eBrowserTabLabel } from '../../helpers/e2e-tab-title';
 import { waitForTabActive } from '../../helpers/talks-matching-flow';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../../../src/shared/techsupport';
@@ -80,47 +80,17 @@ test.describe('TechSupport — a brand-new question renders a signed ack (docs/T
     await expect(page.locator('#conversation-messages')).toContainText(expectedText, { timeout: 15_000 });
     await expect(page.locator('#conversation-messages')).not.toContainText('TechSupport received it and will keep helping here');
 
-    // Find the message id the app assigned (support_ack_<userMessageId> — poll since the
-    // messageId is generated client-side with Date.now()/random, not known in advance).
-    // Two server-durable persists happen in quick succession for one question (the user's own
-    // message, then this ack) — TechSupportDurableStore's own writes are individually bounded
-    // (~2s worst case per write, see its own put() doc comment), but back-to-back writes can
-    // push the ack's round trip past a short window under real (non-memory) load. This test's prior history already
-    // documents it ("06-support-new-question-ack's ack never rendering in a full test:all
-    // run", see handleSupportQuestion's doc comment in app.ts). Poll generously rather than
-    // assume a short timeout means the write never happened — confirmed live: an identical run
-    // that failed at 15s succeeded once given up to 20s to settle, with no code change.
-    let records: AckRecord[] = [];
-    await expect
-      .poll(async () => {
-        const res = await fetch(`${gunBaseURL()}/api/test/export-snapshot`);
-        const snapshot = (await res.json()) as { gunGraph?: Record<string, any> };
-        records = Object.entries(snapshot.gunGraph || {})
-          .filter(([soul]) => soul.includes('/messages/support_ack_'))
-          .map(([, record]) => record as AckRecord);
-        return records.length;
-      }, { timeout: 45_000 })
-      .toBe(1);
+    // The record lies on this device only (UI-45), under an id made from the question's: read it there.
+    const records = async (): Promise<AckRecord[]> => (await page.evaluate(async (chat) => {
+      const service = (window as any).__iinpublic_app.getApp().conversationService;
+      return service.supportTransport.gunStore.listLocalWires(chat);
+    }, `conv_support_${TECHSUPPORT_ROOT_USER_ID}_${userId}`)).filter((record: AckRecord) => record.id.startsWith('support_ack_'));
+    await expect.poll(async () => (await records()).length, { timeout: 30_000 }).toBe(1);
+    const [record] = await records();
+    expect(record!.senderId).toBe(TECHSUPPORT_ROOT_USER_ID);
+    expect(record!.text).toBe(expectedText);
 
-    const [record] = records;
-    expect(record.senderId).toBe(TECHSUPPORT_ROOT_USER_ID);
-    expect(record.text).toBe(expectedText);
-    // The provenance fields (ackLocale/ackSignature/ackAuthorPub) land in a second, separate
-    // Gun put after the base message fields — poll for them the same way, rather than assuming
-    // their absence the instant the base record appears means they were never written.
-    await expect
-      .poll(async () => {
-        const res = await fetch(`${gunBaseURL()}/api/test/export-snapshot`);
-        const snapshot = (await res.json()) as { gunGraph?: Record<string, any> };
-        const [latest] = Object.entries(snapshot.gunGraph || {})
-          .filter(([soul]) => soul.includes('/messages/support_ack_'))
-          .map(([, r]) => r as AckRecord);
-        if (latest) records = [latest];
-        return latest?.ackSignature ?? '';
-      }, { timeout: 30_000 })
-      .not.toBe('');
-
-    const [{ ackLocale, ackAuthorPub, ackSignature }] = records;
+    const { ackLocale, ackAuthorPub, ackSignature } = record!;
     const verified = await verifySupportAck({
       locale: ackLocale,
       template: TECHSUPPORT_SUPPORT_ACK_TEMPLATES[ackLocale],
