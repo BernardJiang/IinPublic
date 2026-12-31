@@ -13,53 +13,22 @@
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/60-android-back-key-keyboard-and-notices.spec.ts
  */
 import type { Page } from '@playwright/test';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import type { TestActor } from '../helpers/test-actor';
 import { openSettingsSection } from '../helpers/settings-nav';
 import { dmToastJourney } from '../journeys/dm-toast-journey';
 import { reopenConversationFromContacts } from '../journeys/talk-match-chat-journey';
 import { withdrawnFileJourney } from '../journeys/withdrawn-file-journey';
 import { clickAppBarAction, createPlace, currentRoomId, memberItem, openCurrentRoom, userId, waitForRoomRow } from '../phone-path/phone-path-helpers';
+import { pressBack, shell, touch } from './helpers/glass';
 import { enterNearbyAt } from './helpers/native-app';
 import { ANDROID_MAIN_ACTIVITY, ANDROID_PACKAGE, androidFocusedWindow } from './helpers/native-app-android';
 import { aliceAndBob, expect, needPhones, phoneSerials, test } from './helpers/phone-pair';
 import { RELEASE_HUB_LOCATION, setPlaceMinFriendMarks } from './helpers/release-hub';
 
-const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_JOURNEYS === '1';
 
-
-const shell = async (serial: string, ...args: string[]): Promise<string> =>
-  String((await execFileAsync('adb', ['-s', serial, 'shell', ...args], { timeout: 20_000 })).stdout);
-
-const back = (serial: string) => shell(serial, 'input', 'keyevent', 'KEYCODE_BACK');
 const appInFront = async (serial: string) => (await androidFocusedWindow(serial)).includes(ANDROID_PACKAGE);
 const tab = (page: Page, view: string) => page.locator(`.nav-btn[data-view="${view}"]`).evaluate((element) => (element as HTMLElement).click());
-
-/** Where the page lies on the glass: it does not move, and the tool that knows fails while anything on the screen does. */
-const pageOnGlass = new Map<string, [number, number, number]>();
-async function findPageOnGlass(serial: string): Promise<[number, number, number]> {
-  await expect.poll(async () => {
-    const xml = await shell(serial, 'uiautomator', 'dump', '/sdcard/iinpublic-ui.xml')
-      .then(() => shell(serial, 'cat', '/sdcard/iinpublic-ui.xml')).catch(() => '');
-    const bounds = xml.match(/class="android\.webkit\.WebView"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-    if (bounds) pageOnGlass.set(serial, bounds.slice(1, 4).map(Number) as [number, number, number]);
-    return pageOnGlass.has(serial);
-  }, { timeout: 45_000, message: `${serial}: no page on the glass` }).toBe(true);
-  return pageOnGlass.get(serial)!;
-}
-
-/** Touch the glass where the page shows `selector`. A script's click opens no keyboard and hits covered things. */
-async function touch(serial: string, page: Page, selector: string): Promise<void> {
-  const [left, top, right] = pageOnGlass.get(serial) ?? await findPageOnGlass(serial);
-  const at = await page.locator(selector).first().evaluate((element) => {
-    const box = element.getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2, width: window.innerWidth };
-  });
-  const scale = (right - left) / at.width;
-  await shell(serial, 'input', 'tap', String(Math.round(left + at.x * scale)), String(Math.round(top + at.y * scale)));
-}
 
 /** Write as a person does: a finger on the field, the keyboard opens, a finger on Send while it is open. */
 async function writeByFinger(serial: string, page: Page, text: string): Promise<void> {
@@ -74,7 +43,7 @@ async function writeByFinger(serial: string, page: Page, text: string): Promise<
 /** Back until the chat is gone: the first may only close the keyboard. */
 async function leaveChat(serial: string, page: Page): Promise<void> {
   for (let i = 0; i < 4 && await page.locator('#conversation-detail-overlay, #peer-detail-overlay').filter({ visible: true }).count(); i += 1) {
-    await back(serial);
+    await pressBack(serial);
     await page.waitForTimeout(900);
   }
   await expect(page.locator('#conversation-detail-overlay')).toBeHidden();
@@ -105,7 +74,7 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
       const otherId = await userId(actors[1 - index]!.page);
       const chat = page.locator('#conversation-detail-overlay');
       const gone = async (selector: string, what: string) => {
-        await back(serial);
+        await pressBack(serial);
         await expect(page.locator(selector), `Back did not leave ${what}`).toBeHidden({ timeout: 10_000 });
         expect(await appInFront(serial), `Back left the app instead of ${what}`).toBe(true);
       };
@@ -139,7 +108,7 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
       await expect(page.locator('#conversation-message-input'), 'the keyboard does not write into the field').toHaveValue(everyday, { timeout: 15_000 });
       await touch(serial, page, '#send-conversation-message');
       await expect(page.locator('#conversation-messages .message-text').filter({ hasText: everyday }), 'a finger on Send did not send, or the message is out of sight').toBeInViewport({ ratio: 0.95, timeout: 15_000 });
-      await back(serial);
+      await pressBack(serial);
       await expect(page.locator('body')).not.toHaveClass(/keyboard-open/, { timeout: 10_000 });
       await expect(chat, 'Back closed more than the keyboard').toBeVisible();
       await expect(page.locator('.bottom-nav')).toBeVisible();
@@ -149,7 +118,7 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
       await tab(page, 'contacts');
       await page.locator(`#contacts-list .contact-item[data-contact-user-id="${otherId}"] .contact-item-name`).first().evaluate((element) => (element as HTMLElement).click());
       for (let steps = 0; steps < 2 && await page.locator('#conversation-detail-overlay, #peer-detail-overlay').filter({ visible: true }).count(); steps += 1) {
-        await back(serial);
+        await pressBack(serial);
         await page.waitForTimeout(700);
       }
       await expect(page.locator('#peer-detail-overlay')).toBeHidden();
@@ -171,7 +140,7 @@ test.describe.serial('Two real phones: notices, keyboard, Back key, late message
       await gone('#settings-section-appearance', 'a settings page');
 
       // Nothing left to leave: the app goes to the back, and comes back as it was.
-      await back(serial);
+      await pressBack(serial);
       await expect.poll(() => appInFront(serial), { timeout: 10_000, message: 'Back on a first page did not leave the app' }).toBe(false);
       expect((await shell(serial, 'pidof', ANDROID_PACKAGE)).trim(), 'the app stopped').not.toBe('');
       await shell(serial, 'am', 'start', '-n', ANDROID_MAIN_ACTIVITY);

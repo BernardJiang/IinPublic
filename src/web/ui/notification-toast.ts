@@ -34,6 +34,7 @@ const PHONE_WIDTH = 767;
  */
 export function placeNotifications(): void {
   const items = Array.from(document.querySelectorAll<HTMLElement>('.notification'));
+  if (!items.length) return;
   const navTop = document.querySelector('.bottom-nav')?.getBoundingClientRect().top ?? 0;
   const under = navTop > 0 ? document.elementsFromPoint?.(window.innerWidth / 2, navTop + 12).find((el) => !el.closest('.notification')) : undefined;
   const onMainPage = !!under?.closest('.bottom-nav');
@@ -49,12 +50,45 @@ export function placeNotifications(): void {
   const openWindow = onMainPage ? null : under?.closest<HTMLElement>('.modal-overlay, .peer-detail-overlay, .conversation-detail-overlay');
   const title = openWindow?.querySelector('.modal-header, .app-bar') ?? document.getElementById('top-header');
   let top = Math.round(title?.getBoundingClientRect().bottom ?? 0) + 4;
-  if (top <= 4) top = 62;
+  // Beside the keyboard of a phone on its side the bars are gone, and the field needs the room below.
+  if (top <= 4 && !document.body.classList.contains('keyboard-open')) top = 62;
   for (const item of items) {
     item.style.bottom = 'auto';
     item.style.top = `${top}px`;
     top += item.offsetHeight + 6;
   }
+}
+
+/** `slideIn` in main.css, and a little more. */
+const SLIDE_MS = 350;
+let pressing = false;
+const afterPress: Array<() => void> = [];
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', () => { pressing = true; }, { capture: true, passive: true });
+  for (const type of ['pointerup', 'pointercancel'] as const) {
+    document.addEventListener(type, (event) => {
+      pressing = false;
+      // Some touch browsers deliver the click in a later task (pointer-redraw.ts).
+      if (afterPress.length) setTimeout(runAfterPress, event.pointerType === 'touch' ? 400 : 0);
+    }, { capture: true, passive: true });
+  }
+  // The bars take their new sizes first.
+  window.addEventListener('resize', () => requestAnimationFrame(placeNotifications));
+}
+
+function runAfterPress(): void {
+  if (pressing) return;
+  for (const run of afterPress.splice(0)) run();
+}
+
+/**
+ * What comes or goes under a finger takes its tap: the browser gives the click neither to what was pressed nor to what
+ * was let go on. A notice sliding over a row did that (TEST-12).
+ */
+function whenNothingIsPressed(run: () => void): void {
+  if (pressing) afterPress.push(run);
+  else run();
 }
 
 /** A notice raised together with the window it belongs to is not an old one. */
@@ -170,6 +204,9 @@ export function showNotification(
   notification.dataset.shownAt = String(Date.now());
   if (isMatchNotification || type === 'error' || type === 'warning'
     || options?.conversationId || options?.peerId || options?.retry || options?.safetyToast) notification.dataset.keep = 'true';
+  // While it slides in, a tap is meant for what lies there.
+  notification.style.pointerEvents = 'none';
+  setTimeout(() => whenNothingIsPressed(() => { notification.style.pointerEvents = ''; }), SLIDE_MS);
   document.body.appendChild(notification);
   placeNotifications();
   watchForWindows();
@@ -181,9 +218,5 @@ export function showNotification(
       : options?.retry
         ? 8000
         : 3000);
-  setTimeout(() => {
-    if (document.body.contains(notification)) {
-      document.body.removeChild(notification);
-    }
-  }, hideAfter);
+  setTimeout(() => whenNothingIsPressed(() => notification.remove()), hideAfter);
 }

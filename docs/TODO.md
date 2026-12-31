@@ -24,7 +24,7 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | iinpublic.com and the five test phones | **1.0.521 since 2026-12-30** (the site 16:16, the phones 16:19) (tag `v1.0.521`; [record](completed.md#release-1-0-521)). Android download: our own-key file of 1.0.521 (OPEN-115). People who still have 1.0.395 from Google Play and people here do not meet until they update ([version rule](completed.md#old-versions-2026-12-29)) |
 | New in 1.0.521 since 1.0.506, not on Google Play yet | [A user ID belongs to its keys](completed.md#user-id-keys-2026-12-30); [only its owner looks into a mailbox](completed.md#mailbox-look-2026-12-30); [my public record and my blocks carry my signature](completed.md#own-word-2026-12-30); [row presses, shared controls and the Nearby link](completed.md#shared-ui-controls-2026-12-30). [A waiting message is taken out of the mailbox only by its two people](completed.md#mailbox-lock-2026-12-29). A chat is linked directly again after a restart ([BUG-46](completed.md#bug-46)); the chat with TechSupport is encrypted like every other, with no copy on the server ([UI-45](completed.md#support-chat-2026-12-29)); until they update, people with 1.0.506 from Google Play do not see its answers; "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)) |
 | New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
-| `dev.claude`, not released | Nothing but notes |
+| `dev.claude`, not released | 1.0.522: [the app on its side, with its keyboard and in split screen; a notice no longer takes a tap meant for a row](completed.md#turned-phone-2026-12-30) (BUG-49). Checked on the five test phones, which have a test build of it now |
 | Release gate for 1.0.521 | Passed 2026-12-30 on the second run with zero failures: `test:all` and the five-phone sweep (76 of 76 steps) at the same time in 34 minutes, and the check on two phones. The first run found [BUG-47 and BUG-48](completed.md#bug-47). A change to the app needs a new run before a release |
 
 ## 1. Bug fixes on existing features
@@ -112,12 +112,10 @@ deferred items wait until the owner promotes them. Inside a category the most im
   can do in that time. [History](TODO-HISTORY.md#open-129)
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
-- [ ] **TEST-12 — Verify a chat tap during refresh in WebKit.** `platform-smoke/00` now checks that a refresh keeps the row under the press and that release opens the chat. A unit test covers a delayed touch click. The original WebKit loss happened once and was not reproduced in 508 attempts. The updated WebKit smoke run could not launch the browser in this session.
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
 
 ## 3. GUI and layout
 
-- [ ] **UI-8 — Verify the landscape layout on a physical tablet.** The people, Talks, Me and chat layouts share a reading width. Short landscape windows use a compact tab bar. The new browser smoke test could not launch the browser in this session, and the M10 was reserved for a sweep.
 
 ### Walk the graph: every number leads on (owner review, 2026-12-25)
 
@@ -138,8 +136,7 @@ in 1.0.471: UI-36 ([completed](completed.md#codex-weekend-2026-12-26)).
 UI-41 and UI-42 are done in 1.0.492 ([completed](completed.md#start-look-2026-12-28)).
 UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
 UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
-- [ ] **UI-46 — Missing thin borders on older Android phones.** Seven lines in `main.css` mix colours with `color-mix()` and `var()`. An engine that does not know `color-mix()` (Chrome 101 on the FRD) drops such a line altogether, as in [BUG-47](completed.md#bug-47): a few frames, a shadow and the ring around a focused button are missing there. Small; give them a plain colour for such engines.
-- [ ] **UI-44 — Verify chat rotation with a real keyboard.** The native WebView now receives Android's keyboard visibility and the browser watches its visible viewport. Tests cover rotation and dismissal. Verify on the FRD and the M10 once they are free.
+UI-8, UI-44, UI-46 and UI-47, and TEST-12 with BUG-49, are done in 1.0.522, not released ([completed](completed.md#turned-phone-2026-12-30)).
 
 ### Simpler screens — started (owner, 2026-12-23)
 
@@ -208,8 +205,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 ### Google Play's three recommended actions (owner, 2026-12-29)
 
 Play Console → Production → "3 actions recommended", for 1.0.506. None of them holds up a release.
+PLAY-1 (edge-to-edge) is done in 1.0.522 ([completed](completed.md#turned-phone-2026-12-30)); Google sees it with the next release there.
 
-- [ ] **PLAY-1 — Verify edge-to-edge layout on Android 15 or newer.** `MainActivity` enables edge-to-edge and pads the WebView for the bars, cutout and keyboard. The debug APK builds. Check the main views on the M10 in portrait, landscape and with the keyboard open, together with UI-44.
 - [ ] **PLAY-2 — "Your app uses deprecated APIs or parameters for edge-to-edge".** `setStatusBarColor` and `setNavigationBarColor`, both called only by the date picker of Google's
   Material library. Our code uses nothing of that library (the theme is AppCompat's), so first try the app without `com.google.android.material:material`; the file gets smaller too.
 - [ ] **PLAY-3 — "Improve your app's memory and performance with R8 optimization".** Google asks for the Android Gradle plugin 9.0 or higher; we have 8.7.3, with Gradle 8.9 and Kotlin

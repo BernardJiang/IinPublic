@@ -25,6 +25,16 @@ describe('styles on an old Android WebView', () => {
     ]);
   });
 
+  // The same with color-mix(): borders, the ring of a button and the paper under "Create" were missing (UI-46).
+  it('names a colour of the palette instead of mixing one', () => {
+    expect(lines.filter((line) => line.includes('color-mix('))).toEqual([]);
+  });
+
+  it('gives a map no height of its own: its legend and credits have to fit above the tabs (UI-8)', () => {
+    const map = lines.indexOf('.chatroom-map {');
+    expect(lines.slice(map, lines.indexOf('}', map)).filter((line) => /min-height|[^-]height:/.test(line)).map((line) => line.trim())).toEqual(['min-height: 0;']);
+  });
+
   it('uses :has() only where the fallback block covers it', () => {
     const uses = lines.filter((line) => line.includes(':has(') && !line.trim().startsWith('/*') && !line.startsWith('@supports not selector(:has'));
     // A new use needs its own rule under `@supports not selector(:has(a))`, or a class set in code.

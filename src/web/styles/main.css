@@ -530,6 +530,10 @@ button:focus:not(:focus-visible) {
   #answers-search-input { flex: 1 1 100%; }
 }
 
+@media (min-width: 768px) {
+  .contacts-action-bar .filter-bar-content { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .contacts-action-bar .form-input {
   padding: 6px 8px;
   min-width: 0;
@@ -751,6 +755,22 @@ body.keyboard-open .bottom-nav { display: none; }
   body.keyboard-open .conversation-input-container { padding: 4px 12px; }
   body.keyboard-open .conversation-messages { padding: 4px 16px; }
   body.keyboard-open .conversation-messages .message:last-child { margin-bottom: 4px; }
+  body.keyboard-open .modal-content { max-height: 100%; }
+  body.keyboard-open .talk-editor-promise { display: none; }
+  body.keyboard-open .talk-editor-header { padding-block: 2px; }
+  body.keyboard-open .talk-editor-form { padding-block: 8px; }
+  body.keyboard-open .talk-editor-actions { padding-block: 4px; }
+}
+/* On its side it keeps about 100px (FRD): every bar gives way to the field and what goes with it (UI-44).
+   The phone's Back key closes the keyboard, and the bars are there again. */
+@media (max-height: 180px) {
+  body.keyboard-open :is(.app-download-banner, .top-header, .conversation-detail-header, .peer-detail-header, .modal-header, .graph-page-header, .talk-editor-actions) { display: none; }
+  body.keyboard-open #conversation-message-input { height: 44px; box-sizing: border-box; }
+  /* Room for one line of the chat: what was said, not when. */
+  body.keyboard-open .conversation-messages .message-content { padding-block: 4px; }
+  body.keyboard-open .conversation-messages .message-time { display: none; }
+  body.keyboard-open .modal-content { max-height: 100%; padding-block: 8px; }
+  body.keyboard-open .talk-editor-shell { padding-block: 0; }
 }
 
 .bottom-nav {
@@ -1050,7 +1070,7 @@ body.keyboard-open .bottom-nav { display: none; }
 }
 
 .chatroom-view-mode-btn:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: 3px solid var(--accent-border);
   outline-offset: 1px;
 }
 
@@ -1072,7 +1092,8 @@ body.keyboard-open .bottom-nav { display: none; }
 
 .chatroom-map {
   flex: 1 1 auto;
-  min-height: 320px;
+  /* Never taller than its room: a phone on its side lost the legend and the map's credits below the tabs (UI-8). */
+  min-height: 0;
   width: 100%;
   position: relative;
   overflow: hidden;
@@ -3748,7 +3769,7 @@ button.talk-icon-btn:hover {
 .walkthrough-card {
   position: relative;
   overflow-x: hidden;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  border: 1px solid var(--accent-border);
   background:
     radial-gradient(circle at 100% 0%, var(--accent-soft), transparent 38%),
     var(--surface);
@@ -3802,10 +3823,10 @@ button.talk-icon-btn:hover {
   width: 74px;
   height: 74px;
   margin: 0 auto 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border: 1px solid var(--accent-border);
   border-radius: 24px;
   background: var(--accent-soft);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: var(--shadow-lg);
   font-size: 2.35rem;
   line-height: 1;
   transform: rotate(-3deg);
@@ -3849,9 +3870,9 @@ button.talk-icon-btn:hover {
   align-items: start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--border));
+  border: 1px solid var(--accent-border);
   border-radius: 10px;
-  background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface));
+  background: var(--accent-soft);
   color: var(--text-primary);
   font-size: 0.86rem;
   font-weight: 600;
@@ -4252,6 +4273,8 @@ ol.device-backup-text {
     min-height: 44px;
   }
 }
+
+.me-identity-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
 
 /* My Answers list – single row per item, wider layout */
 .answers-view-inner {
@@ -5941,7 +5964,6 @@ body.iinpublic-debug .conversation-health-status {
   padding: 12px 24px max(12px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
   box-shadow: 0 -8px 18px rgb(15 23 42 / 8%);
   backdrop-filter: blur(8px);
 }
@@ -6243,9 +6265,12 @@ body[data-graph-place-active] #back-to-chatrooms { display: none !important; }
 @media (min-width: 900px) {
   .talks-list,
   .contacts-list,
-  .chatroom-members-list,
-  .nearby-browser-list,
+  #chatroom-list,
+  #chatroom-members-list,
   .filter-bar,
+  .me-identity-header,
+  .peer-detail-header,
+  .peer-detail-body,
   .conversation-detail-header,
   .conversation-input-container,
   .conversation-messages {

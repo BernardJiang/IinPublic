@@ -3,7 +3,7 @@ import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage'
 import { bindGraphLinks, configureGraphPersonPage, getGraphPage, goBackAlongGraph, openContactsTopic, openGraphPage } from '../../web/ui/graph-focus';
 import { setupGraphPages } from '../../web/ui/graph-pages';
 import { goBackOnce, bindBackKey } from '../../web/ui/back-key';
-import { syncSoftKeyboard } from '../../web/ui/soft-keyboard';
+import { syncSoftKeyboard, watchSoftKeyboard } from '../../web/ui/soft-keyboard';
 import { showStatusFacts, stopStatusFacts } from '../../web/ui/status-facts-line';
 import { uiText } from '../../web/ui/ui-translations';
 import { showStatisticsDialog, type LocalStatisticsDeps } from '../../web/ui/local-statistics';
@@ -181,6 +181,35 @@ it('keeps the tabs out of the keyboard after rotation and restores them when it 
   expect(document.body.style.getPropertyValue('--keyboard-inset')).toBe('0px');
   syncSoftKeyboard(820, 190, 190, false);
   expect(document.body.classList.contains('keyboard-open')).toBe(false);
+});
+
+it('brings the field into sight after the bars around it gave way, once for each change of the room (UI-44)', () => {
+  const frames: FrameRequestCallback[] = [];
+  const frame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+  const field = document.getElementById('contacts-filter-topic')!;
+  const intoSight = jest.fn();
+  field.scrollIntoView = intoSight;
+  const ime = (open: boolean) => {
+    (window as Window & { __iinpublicImeVisible?: boolean }).__iinpublicImeVisible = open;
+    window.dispatchEvent(new Event('iinpublic-ime-change'));
+    frames.splice(0).forEach((run) => run(0));
+  };
+  try {
+    watchSoftKeyboard();
+    field.focus();
+    ime(true);
+    expect(document.body.classList.contains('keyboard-open')).toBe(true);
+    expect(intoSight).toHaveBeenCalledTimes(1);
+    // Nothing changed: what the person scrolled to stays.
+    ime(true);
+    expect(intoSight).toHaveBeenCalledTimes(1);
+    ime(false);
+    expect(intoSight).toHaveBeenCalledTimes(1);
+  } finally {
+    delete (window as Window & { __iinpublicImeVisible?: boolean }).__iinpublicImeVisible;
+    window.dispatchEvent(new Event('iinpublic-ime-change'));
+    frame.mockRestore();
+  }
 });
 
 it('the global online count opens Nearby and Back returns to the source tab', () => {

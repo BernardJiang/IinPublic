@@ -71,3 +71,65 @@ it('when a window opens, an old plain notice leaves and a match moves below the 
   expect(shown()[0]!.style.top).toBe('76px');
   expect(shown()[0]!.style.bottom).toBe('auto');
 });
+
+describe('a tap belongs to what was pressed (TEST-12)', () => {
+  const pointer = (type: string, pointerType = 'mouse') =>
+    document.body.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { pointerType }));
+  const takesTaps = () => shown()[0]!.style.pointerEvents !== 'none';
+  afterEach(() => { pointer('pointerup'); jest.runOnlyPendingTimers(); });
+
+  it('a notice takes taps once it stands still', () => {
+    showNotification('Saved', 'info', undefined, deps);
+    expect(takesTaps()).toBe(false);
+    jest.advanceTimersByTime(400);
+    expect(takesTaps()).toBe(true);
+  });
+
+  it.each([['mouse', 0], ['touch', 400]] as const)('one that came during a press waits for its click (%s)', (kind, wait) => {
+    pointer('pointerdown', kind);
+    showNotification('Saved', 'info', undefined, deps);
+    jest.advanceTimersByTime(1_000);
+    expect(takesTaps()).toBe(false);
+    pointer('pointerup', kind);
+    if (wait) jest.advanceTimersByTime(wait - 1);
+    expect(takesTaps()).toBe(false);
+    jest.advanceTimersByTime(1);
+    expect(takesTaps()).toBe(true);
+  });
+
+  it('one that is being pressed does not leave before the click', () => {
+    showNotification('A message', 'info', { conversationId: 'c' }, deps);
+    jest.advanceTimersByTime(2_900);
+    pointer('pointerdown');
+    jest.advanceTimersByTime(500);
+    expect(shown()).toHaveLength(1);
+    pointer('pointerup');
+    shown()[0]!.click();
+    expect(openConversation).toHaveBeenCalledWith('c');
+    jest.advanceTimersByTime(1);
+    expect(shown()).toHaveLength(0);
+  });
+});
+
+it('finds its place again when the window turns', () => {
+  under('.bottom-nav');
+  Object.defineProperty(window, 'innerWidth', { value: 1280, configurable: true });
+  showNotification('Saved', 'info', undefined, deps);
+  expect(shown()[0]!.style.top).toBe('64px');
+  Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true });
+  window.dispatchEvent(new Event('resize'));
+  jest.advanceTimersByTime(20);
+  expect(shown()[0]!.style.bottom).toBe('78px');
+  expect(shown()[0]!.style.top).toBe('auto');
+});
+
+it('beside an open keyboard, with the bars gone, it leaves the field its room', () => {
+  box('#top-header', 0, 0); box('.bottom-nav', 0, 0);
+  showNotification('Saved', 'info', undefined, deps);
+  expect(shown()[0]!.style.top).toBe('62px');
+  document.body.classList.add('keyboard-open');
+  window.dispatchEvent(new Event('resize'));
+  jest.advanceTimersByTime(20);
+  expect(shown()[0]!.style.top).toBe('4px');
+  document.body.classList.remove('keyboard-open');
+});

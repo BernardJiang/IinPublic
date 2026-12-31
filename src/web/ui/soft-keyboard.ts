@@ -62,10 +62,16 @@ export function watchSoftKeyboard(): void {
   if (watching) return;
   watching = true;
   const native = window as Window & { __iinpublicImeVisible?: boolean };
+  let shown = '';
   const update = (): void => {
     const viewport = window.visualViewport;
     const visualHeight = viewport?.scale === 1 ? viewport.height : window.innerHeight;
     syncSoftKeyboard(window.innerWidth, window.innerHeight, visualHeight, native.__iinpublicImeVisible);
+    // The browser brings the field into sight as the keyboard opens, and only then do the bars around it give way.
+    const now = `${wasOpen} ${window.innerWidth}x${visualHeight}`;
+    if (now === shown) return;
+    shown = now;
+    if (wasOpen) requestAnimationFrame(() => { if (wasOpen && writing()) document.activeElement?.scrollIntoView?.({ block: 'nearest' }); });
   };
   update();
   window.addEventListener('resize', update);

@@ -148,3 +148,12 @@ export async function messageFromPersonPage(page: Page, text: string, options: {
   await page.locator('#back-from-conversation').click();
   await expect(page.locator('#conversation-detail-overlay')).toBeHidden();
 }
+
+/** At least one whole line of the newest message stands above the field. (The newest, not mine: TechSupport answers by itself.) */
+export const newestMessageInSight = (page: Page): Promise<boolean> => page.evaluate(() => {
+  const list = document.getElementById('conversation-messages')!;
+  const text = [...list.querySelectorAll<HTMLElement>('.message-text')].at(-1);
+  if (!text) return false;
+  const [room, box] = [list.getBoundingClientRect(), text.getBoundingClientRect()];
+  return box.bottom <= room.bottom + 1 && box.bottom - Math.max(box.top, room.top) >= Math.min(box.height, parseFloat(getComputedStyle(text).fontSize) * 1.1);
+});

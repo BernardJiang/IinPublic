@@ -2,6 +2,21 @@
 
 Last updated 2026-12-30
 
+<a id="turned-phone-2026-12-30"></a><a id="bug-49"></a>
+## 2026-12-30 — The app on its side: map, keyboard, tablet, split screen (UI-8, UI-44, UI-46, UI-47, PLAY-1, BUG-49, TEST-12; 1.0.522, not released)
+
+Checked on all five test phones, Android 7 to 16, among them a tablet and two phones with a notch. What the checks found is fixed:
+
+- **UI-44: with the keyboard open on a phone on its side, the field was half out of sight.** The FRD has 103 px left there, the P30 144, the PH-1 197. Below 180 px the bars give way while the keyboard is open, in a chat, in dialogs and on every page with a field; a chat still shows a line of the newest message. Below 320 px the bars of a dialog are slim. The field is brought into sight once the bars are gone.
+- **UI-8: the map was 320 px high whatever its room,** so on a phone on its side its legend and credits lay below the tabs. It fills its room now. On a tablet on its side the people list, the head of Me and a person's page keep the reading width like the other pages, and the filters of Contacts take two rows instead of six.
+- **PLAY-1: the page fills exactly what Android's bars leave free,** on Android 15 and newer and before, upright and on its side, by day and by night.
+- **UI-47: another window size, as in split screen on a tablet, loaded the page anew** and lost what was being typed. So did a keyboard that was plugged in. `MainActivity` takes these changes itself, as it did a turn.
+- **UI-46: no more `color-mix()`:** older engines dropped those lines, and with them a few borders, the ring of a button and the paper under "Create".
+- **Tests:** `native-app/62` turns a real phone, opens its keyboard and gives it another window; it is part of the phone sweep on an old and a new Android. It failed on the old app in all three places. `platform-smoke/00` has the same sizes in Chromium, Firefox and WebKit; also `graph-pages.test.ts` and `old-webview-styles.test.ts`.
+- **BUG-49: a notice took a tap that was meant for the row below it.** A notice slides in from the side for 0.3 seconds. When it came under the finger between press and release, the browser gave the click to neither the row nor the notice. A recorder in the page showed it: in WebKit 6 of 95 taps on a contact were lost, right after a turn in the first seconds of a new user, none of 136 after the fix. Chromium loses the tap in the same way. A notice takes taps only once it stands still and nothing is being pressed, and it does not leave under a finger either. This is most likely the tap that TEST-12 looked for; the redraw it suspected was not involved.
+- **A notice also finds its place again when the window turns.** Until now it stayed where it was, over the first rows.
+- **Tests for the notices:** `platform-smoke/00` holds a press while a notice slides in, and turns the window with one shown; it failed in all three browsers before the fix. Also `notification-toast-place.test.ts`. The landscape test of `platform-smoke/00` waits until the page has seen each size: two sizes a few milliseconds apart reached the page as one, which no phone does (77 of 117 runs under load, none of 258 since).
+
 <a id="release-1-0-521"></a>
 ## 2026-12-30 — 1.0.521 released to iinpublic.com and the five test phones
 

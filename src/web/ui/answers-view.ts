@@ -411,7 +411,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const identity = deps.getCurrentIdentity?.();
   const identityHeaderHtml = identity
     ? `
-      <div class="me-identity-header" data-testid="me-identity-header" style="display:flex;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid var(--border);">
+      <div class="me-identity-header" data-testid="me-identity-header">
         <div class="user-avatar" style="width:48px;height:48px;font-size:1.2em;flex-shrink:0;">
           ${avatarInnerHtml(identity.headshot, identity.stageName.charAt(0).toUpperCase(), deps.escapeHtml)}
         </div>

@@ -342,7 +342,7 @@ const JOB_MINUTES = {
   'screen-off-location': 2.1, 'dm-recovery': 4, 'back-key': 3.1, 'interrupted-file': 2.8, 'room-leave': 2, 'place-refusals': 2.1,
   'starter-tags': 2.6, mismatch: 1.5, 'backup-file': 3.3, 'profile-rows': 1.5, 'unattended-match-share': 1.5, 'match-alert': 1.4,
   sleep: 1.2, resync: 0.8, place: 1, deal: 1.1, 'stay-out': 0.7, x3: 1.9, custody: 1.4, lifecycle: 1.4, directional: 0.9, 'boot-talk': 0.4,
-  'wifi-reconnect': 0.7, camera: 0.8, location: 0.7, shell: 0.6, finish: 0.7, core: 1.4,
+  'wifi-reconnect': 0.7, camera: 0.8, location: 0.7, shell: 0.6, 'turned-old': 2.2, 'turned-new': 2.6, finish: 0.7, core: 1.4,
 };
 const only = (process.env.ANDROID_SWEEP_ONLY || '').split(',').map((id) => id.trim()).filter(Boolean);
 const includesJob = (id) => !only.length || only.some((selection) => selection === id || (selection.endsWith('-') && id.startsWith(selection)));
@@ -569,6 +569,17 @@ try {
         ...silent, E2E_REAL_ANDROID_TALK_COMMIT: '1',
       }, quiet);
       nativeJob('shell', 'one-phone shell responsiveness', ['41-android-shell-switch-responsiveness'], singleCompatible, silent, quiet);
+      // A small phone with an old engine leaves the least room, a new Android draws the app under its bars: one of each.
+      const oldEngines = serials.filter((serial) => !modernSerials.includes(serial));
+      const drawnUnderBars = mockLocationSerials.filter((serial) => !oldEngines.includes(serial));
+      if (oldEngines.length || !drawnUnderBars.length) {
+        nativeJob('turned-old', 'an older phone turned on its side, with its keyboard and another window size', ['62-android-turned-phone'],
+          (oldEngines.length ? oldEngines : serials).map((serial) => [serial]), quietJourney, quiet);
+      }
+      if (drawnUnderBars.length) {
+        nativeJob('turned-new', 'a newer device turned on its side, with its keyboard and another window size', ['62-android-turned-phone'],
+          drawnUnderBars.map((serial) => [serial]), quietJourney, quiet);
+      }
       jobs.push({ id: 'x3', ...quiet, choices: singles, step: ([serial]) => ({
         label: `website-to-phone identity-link gates (X3) on ${serial}`,
         command: playwright,
