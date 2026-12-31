@@ -32,8 +32,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ### Active
 
 - [ ] **BUG-53 — After a change of network, Talks from one side can wait for up to 36 seconds.** Two phones, the first one off its Wi-Fi and on it again, a Talk each way every second (2026-12-31, 1.0.530 and a build of 1.0.531). At the end
-  of two of nine series, nine Talks of one side were missing. In one of them it was followed further: both phones showed a direct link over the Wi-Fi, nothing came from the P30, and all nine arrived when the link was made anew
-  37 seconds later. Nothing is lost. Find out what holds that direction back: the link itself, or the exchange that asks for new entries (one request of the P30 took 6 seconds).
+  of two of seven series, nine Talks of one side were missing. One was not followed further. In the other both phones showed a direct link over the Wi-Fi, nothing came from the P30, and all nine arrived when the link was made anew
+  37 seconds later. Find out what holds that direction back: the link itself, or the exchange that asks for new entries (one request of the P30 took 6 seconds).
 
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:

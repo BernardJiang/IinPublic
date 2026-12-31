@@ -16,7 +16,7 @@ Found while looking for the 15 seconds below: in a series of seven leaves the PH
 | 1.0.530 | 26 | up to 6.8 s | 2.0 to 10.0 s |
 | 1.0.531 | 31 | 0.5 to 0.9 s | 1.0 to 4.8 s |
 
-Often the link did not break at all, in both versions. Every Talk arrived, but in two of the series nine Talks came late (BUG-53 in the TODO list).
+Often the link did not break at all, in both versions. In five of the seven series that ran to the end every Talk was there within about a second. In the other two nine Talks were missing at that moment; one of them was followed further, and they came 36 seconds later (BUG-53 in the TODO list).
 
 - **Tests:** `mobile-data-just-up.test.ts` (nothing sent fails, and the link is given up within 0.3 s), `p2p-path-move.test.ts`; `native-app/64` and `65` and the phone-path journeys again.
 
