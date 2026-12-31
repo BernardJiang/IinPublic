@@ -2,6 +2,16 @@
 
 Last updated 2026-12-31
 
+<a id="test-13"></a>
+## 2026-12-31 — TEST-13 was a real gap: a stalled phone took the move to Wi-Fi Direct for a lost connection (1.0.527, not released)
+
+- **What happens at the move:** both phones are ready, one says "switch now" and closes the old connection a second later. The other must first check and decrypt that message, while it sees the closed connection at
+  once. A phone that stood still for a moment had both waiting, saw the close first and gave up. The first one then waited 10 minutes before its next try.
+- **Found** in a unit test that failed on a busy computer, twice in two days. The step list it prints showed the order; a test that forces this order failed with the same list, step by step.
+- **Now** a phone that is ready to move waits 1.5 seconds for the message when the connection closes. Without the message it counts as lost, as before.
+- This move is switched off in the app by default (OPEN-36), so users did not meet it.
+- **Tests:** two new ones in `wifi-direct-link.test.ts` (message late, message never); the whole file 12 times at once under load.
+
 <a id="quiet-line-2026-12-31"></a>
 ## 2026-12-31 — A resting phone keeps one quiet line to the hub (FEAT-12, step 2; 1.0.526, not released)
 

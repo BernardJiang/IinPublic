@@ -102,6 +102,8 @@ export type WifiDirectLinkServiceOptions = {
 };
 
 const BUSY_COOLDOWN_MS = 30_000;
+/** How long a responder that is ready to switch waits for `wd-switch` once the old connection has closed. */
+const SWITCH_NOTE_GRACE_MS = 1_500;
 /** Collisions and channel blips, not radio failures: retry soon instead of after the long
  *  cooldown (seen on hardware — a boot-time DataChannel blip parked a pair for 10 minutes). */
 const TRANSIENT_REASONS = new Set(['busy', 'cooldown', 'send-failed', 'session-lost']);
@@ -217,6 +219,12 @@ export class WifiDirectLinkService {
         this.setPhase(peer, 'idle');
         this.maybeScheduleTeardown();
         if (state === 'failed') void peer.session.reconnect().catch(() => undefined);
+      } else if (state === 'failed' && peer.phase === 'relay-ready' && peer.localReady && !peer.session.isInitiator) {
+        // The initiator closes this connection when it switches. A stalled phone sees the close first and
+        // its `wd-switch` a little later, because that must be checked and decrypted (TEST-13).
+        this.later(peer, SWITCH_NOTE_GRACE_MS, () => {
+          if (peer.phase === 'relay-ready' && peer.session.getState() !== 'connected') this.fail(peer, 'session-lost', { notify: false });
+        });
       } else if (this.isUpgrading(peer)) {
         this.fail(peer, 'session-lost', { notify: false });
       }

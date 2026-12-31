@@ -114,10 +114,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
 - [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
-- [ ] **TEST-13 — `wifi-direct-link.test.ts` failed once, cause unknown (2026-12-30).** Two of its cases failed on a computer
-  busy with an Android build and five Jest runs; the file took 31 seconds instead of 2.4. The messages were not kept. Not
-  seen again in 48 runs under load, in two repeats of the same mix, or with stalls of 0.7 and 1.5 seconds put in on
-  purpose. If it comes back: keep the whole log and look at the step list in its message first.
 - [ ] **TEST-14 — 46 test files do not say which part of the specification they cover (2026-12-31).** `npm run coverage:check` lists them; it needs a `covers:`
   line in each companion page. The check is in no test run, so nobody saw it since November.
 
@@ -175,6 +171,15 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 ### Next — after the coming release
 
+- [ ] **FEAT-15 — Talks take the free and fast network by themselves (owner, 2026-12-31).** "If two phones can connect through cellular and wifi, it should automatically use wifi for talk exchange. … search high bandwidth
+  network and cheap network cost automatically." The rule is in the specification (§29.6, REQ-CONN-01 to 07); until now only the search for people followed it, not the links that carry Talks, messages and files.
+  Order: the same Wi-Fi or a Wi-Fi Direct group, then the internet over Wi-Fi or cable, then mobile data, then the relay server.
+  - [ ] **Rank:** mobile data comes after every free network. WebRTC in the phone's node put the network that carries the internet first, also when that is mobile data and both phones share a Wi-Fi Direct group.
+  - [ ] **Wi-Fi without internet:** Android then sends everything over mobile data, also what is meant for a phone in the same Wi-Fi. The connection has to be tied to the Wi-Fi network. Measure first (P30 and PH-1 have a SIM).
+  - [ ] **Move a running link** when a free network appears: today it stays on mobile data until it has been unused for 30 seconds, longer in an open chat.
+  - [ ] **Both on mobile data and close by, much to send** (a first exchange of hundreds of Talks, files): is a Wi-Fi Direct group worth its battery, and from which amount on? The search over Bluetooth and Wi-Fi Direct already
+    runs on mobile data; the separate move of a running link (OPEN-36) is built but switched off.
+  - [ ] Show in the diagnostics which network a link uses and why; phone tests that count the bytes of each network.
 - [ ] **FEAT-12 — Every radio adapts to the moment while the app is off screen (owner, 2026-12-27).** Wi-Fi, Wi-Fi Direct, Bluetooth, mobile data and
   GPS search more or less often by what the phone knows (charging, battery, what was found lately, a new place, people around, someone waiting), with no
   fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.

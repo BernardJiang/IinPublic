@@ -164,6 +164,8 @@ class FakeSession implements LinkableSession {
   private override: RTCConfiguration | null = null;
   /** Simulates a chipset that does not forward between group members. */
   relayBroken = false;
+  /** How long "switch now" takes until the other side has checked and read it; null: it never gets there. */
+  switchNoteMs: number | null = 1;
   private listeners = new Set<(state: P2PConnectionState) => void>();
   private hook: ((message: unknown) => void | Promise<void>) | null = null;
   constructor(readonly otherUserId: string, readonly otherPub: string, readonly isInitiator: boolean, private readonly path: PathRef, private readonly radios: { a: FakeNative; b: FakeNative }) {}
@@ -172,7 +174,8 @@ class FakeSession implements LinkableSession {
   setOnLinkUpgradeMessage(hook: ((message: unknown) => void | Promise<void>) | null): void { this.hook = hook; }
   async sendLinkUpgradeMessage(message: unknown): Promise<void> {
     const copy = JSON.parse(JSON.stringify(message));
-    setTimeout(() => { void this.peer.hook?.(copy); }, 1);
+    const delayMs = copy.kind === 'wd-switch' ? this.switchNoteMs : 1;
+    if (delayMs !== null) setTimeout(() => { void this.peer.hook?.(copy); }, delayMs);
   }
   async getSelectedCandidatePair() {
     const addresses = this.path.kind === 'wifi-direct' ? ['192.168.49.1', '192.168.49.50'] : ['1.2.3.4', '5.6.7.8'];
@@ -350,6 +353,32 @@ describe('WifiDirectLinkService', () => {
       expect(dmB.reconnects).toBe(1);
       expect(t.radioA.calls.filter((call) => call === 'create')).toHaveLength(1);
       expect(t.radioB.calls.filter((call) => call.startsWith('join'))).toHaveLength(1);
+    } finally {
+      t.serviceA.dispose(); t.serviceB.dispose();
+    }
+  });
+
+  // TEST-13: a stalled phone has both waiting, the closed connection and "switch now". The close is seen
+  // at once, the message must first be checked and decrypted.
+  test('a phone that reads "switch now" only after the old connection closed switches all the same', async () => {
+    const t = setup();
+    t.sessionA.switchNoteMs = 60; // A closes the old connection after 5 ms
+    try {
+      await waitFor(() => t.serviceA.getPhase('bob') === 'active' && t.serviceB.getPhase('alice') === 'active');
+      expect(t.path.kind).toBe('wifi-direct');
+      expect([t.sessionA.reconnects, t.sessionB.reconnects]).toEqual([1, 1]);
+    } finally {
+      t.serviceA.dispose(); t.serviceB.dispose();
+    }
+  });
+
+  test('without that message the closed connection counts as lost, and both cool down', async () => {
+    const t = setup();
+    t.sessionA.switchNoteMs = null;
+    try {
+      await waitFor(() => t.serviceB.getPhase('alice') === 'cooldown');
+      expect((await t.serviceB.getDiagnostics())[0]!.lastReason).toBe('session-lost');
+      expect(t.path.kind).toBe('internet');
     } finally {
       t.serviceA.dispose(); t.serviceB.dispose();
     }
