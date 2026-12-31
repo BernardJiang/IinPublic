@@ -9,6 +9,7 @@ Last updated 2026-12-30
 - **What went wrong:** since 1.0.522 the page brings the text field into sight whenever the keyboard changes the room on the screen (UI-44). It did so one frame later and without looking whether the person had scrolled on to something else in the meantime. When a keyboard's word strip came or went, the page jumped back to the field. In the failed test the jump came just after the scroll; in a normal run it comes 8 ms before it.
 - **Now** the page follows the field only when it was in sight before the change, or when the keyboard has just opened, and it does so at once. Over repeated turns in three browsers the field of the Talk editor was never hidden in 395 looks; without the line it was in 197.
 - **Tests:** `100-phone-width-layout` scrolls away from the field and changes the height of the keyboard (it fails with the code of 1.0.523); `graph-pages.test.ts`. `native-app/62` passed on all five test phones with their own keyboards.
+- **The release test of 1.0.524 stopped on a fault of its own:** the helper that taps every control listened for the browser's question windows and did not close them. The question before a location is sent came while it listened, and the page stood still for ten minutes. It closes them now; `responsiveness/03` lets the question come within the tap every time (it hung in 2 of 2 runs with the old helper). The app was not at fault.
 
 <a id="play-2"></a>
 ## 2026-12-30 — No outdated screen-edge calls in the Android app (PLAY-2; 1.0.523, not released)

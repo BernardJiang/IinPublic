@@ -13,7 +13,7 @@
  *    reaction (any DOM change outside the ignored background regions, a focus change, a
  *    browser dialog, a popup, a download or a file chooser) within a deadline.
  */
-import { expect, type BrowserContext, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, type BrowserContext, type Dialog, type Locator, type Page, type Route } from '@playwright/test';
 import { gunPort } from './ports';
 
 /** Visible reaction deadline for a tap. Above ~1 s a user taps again or thinks the app froze. */
@@ -306,7 +306,9 @@ export async function clickAndMeasure(
 
   let via: string | null = null;
   let started = Date.now();
-  const onDialog = (): void => { via ??= 'dialog'; };
+  // Whoever listens must also close it: the page stands still until then, and with it every later call (a release test
+  // hung for ten minutes on the question before a location is sent, 2026-12-30).
+  const onDialog = (dialog: Dialog): void => { via ??= 'dialog'; void dialog.dismiss().catch(() => undefined); };
   const onPopup = (): void => { via ??= 'popup'; };
   const onDownload = (): void => { via ??= 'download'; };
   const onFileChooser = (): void => { via ??= 'filechooser'; };

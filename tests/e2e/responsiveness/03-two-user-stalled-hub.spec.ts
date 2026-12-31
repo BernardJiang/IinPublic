@@ -103,6 +103,10 @@ test.describe('GUI responsiveness: two users, hub stalled for one', () => {
   });
 
   test('every control in the conversation responds', async () => {
+    // The place is known at once, so the question before it is sent always comes within the tap.
+    await tom.evaluate(() => {
+      navigator.geolocation.getCurrentPosition = (done) => done({ coords: { latitude: 0, longitude: 0, accuracy: 5 } } as GeolocationPosition);
+    });
     const report = await sweepClickables(tom, {
       surface: 'conversation',
       scope: '#conversation-detail-overlay',
@@ -111,6 +115,7 @@ test.describe('GUI responsiveness: two users, hub stalled for one', () => {
     });
     expect(report.clicked).toBeGreaterThan(0);
     expect(formatSweepFailures([report])).toBe('');
+    expect(report.responses.find((line) => line.startsWith('#conversation-location-btn'))).toContain('— dialog');
   });
 
   test('a message sends (is stored and the composer clears) with the hub stalled', async () => {
