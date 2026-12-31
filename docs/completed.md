@@ -2,8 +2,16 @@
 
 Last updated 2026-12-30
 
+<a id="release-1-0-525"></a>
+## 2026-12-30 — 1.0.525 released to iinpublic.com and the five test phones
+
+- **Live since 23:30** (commit `c8c0c0a0`, tag `v1.0.525`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.521: [the app on its side, with its keyboard and in split screen; notices that took taps](#turned-phone-2026-12-30), [no outdated screen-edge calls](#play-2), [the page no longer jumps back to the text field](#bug-50).
+- **Release test:** the first run, on 1.0.523, found BUG-50. The second, on 1.0.524, stopped on [a fault in a test helper](#bug-50). The third had no failure and no retry: web tests 18 minutes, five phones 34 minutes, both at the same time; then the check on two phones. 43 minutes from the start to the live site.
+- **Android download on the website:** our own-key file of 1.0.525.
+- **Not on Google Play.** The next release there goes to review together with the new store page (STORE-1).
+
 <a id="bug-50"></a>
-## 2026-12-30 — The page jumped back to the text field (BUG-50; 1.0.524, not released)
+## 2026-12-30 — The page jumped back to the text field (BUG-50; 1.0.524, released as 1.0.525)
 
 - **Found by the release test of 1.0.523:** one web test failed, the one for [a tap next to an open Pinyin keyboard](#bug-44-2026-12-29); the five phones passed. The fault had come in with 1.0.522 and was never released.
 - **What went wrong:** since 1.0.522 the page brings the text field into sight whenever the keyboard changes the room on the screen (UI-44). It did so one frame later and without looking whether the person had scrolled on to something else in the meantime. When a keyboard's word strip came or went, the page jumped back to the field. In the failed test the jump came just after the scroll; in a normal run it comes 8 ms before it.
@@ -12,7 +20,7 @@ Last updated 2026-12-30
 - **The release test of 1.0.524 stopped on a fault of its own:** the helper that taps every control listened for the browser's question windows and did not close them. The question before a location is sent came while it listened, and the page stood still for ten minutes. It closes them now; `responsiveness/03` lets the question come within the tap every time (it hung in 2 of 2 runs with the old helper). The app was not at fault.
 
 <a id="play-2"></a>
-## 2026-12-30 — No outdated screen-edge calls in the Android app (PLAY-2; 1.0.523, not released)
+## 2026-12-30 — No outdated screen-edge calls in the Android app (PLAY-2; 1.0.523, released as 1.0.525)
 
 - **Google's note for 1.0.506** ("Your app uses deprecated APIs or parameters for edge-to-edge") came from the date picker of the Material library, which the app never used. The library is out.
 - **A second source had come in with 1.0.518:** `enableEdgeToEdge()`, Android's own helper, makes the same two calls (`setStatusBarColor`, `setNavigationBarColor`), so the note would have come back with the next release on Google Play. `MainActivity.showBackgroundBehindBars()` does its work with the theme's colours instead.
@@ -21,7 +29,7 @@ Last updated 2026-12-30
 - The app's own code in the release file went from 1,086 to 793 KB, its resources from 797 to 424 KB.
 
 <a id="turned-phone-2026-12-30"></a><a id="bug-49"></a>
-## 2026-12-30 — The app on its side: map, keyboard, tablet, split screen (UI-8, UI-44, UI-46, UI-47, PLAY-1, BUG-49, TEST-12; 1.0.522, not released)
+## 2026-12-30 — The app on its side: map, keyboard, tablet, split screen (UI-8, UI-44, UI-46, UI-47, PLAY-1, BUG-49, TEST-12; 1.0.522, released as 1.0.525)
 
 Checked on all five test phones, Android 7 to 16, among them a tablet and two phones with a notch. What the checks found is fixed:
 
