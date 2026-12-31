@@ -2,15 +2,23 @@
 
 Last updated 2026-12-30
 
+<a id="release-1-0-521"></a>
+## 2026-12-30 — 1.0.521 released to iinpublic.com and the five test phones
+
+- **Live since 16:16** (commit `7e97681b`, tag `v1.0.521`, on GitHub `main`, `dev` and `dev.claude`). New since 1.0.515: [a user ID belongs to its keys](#user-id-keys-2026-12-30), [only its owner looks into a mailbox](#mailbox-look-2026-12-30), [my public record and my blocks carry my signature](#own-word-2026-12-30), [row presses, shared controls and the Nearby link](#shared-ui-controls-2026-12-30).
+- **Release test:** the first run, on 1.0.519, failed and found [BUG-47 and BUG-48](#bug-47). The second, on 1.0.520, had no failure and no retry: web tests 18 minutes, 76 of 76 phone steps 33 minutes, both at the same time; then the check on two phones. 41 minutes from the start to the live site.
+- **Android download on the website:** our own-key file of 1.0.521.
+- **Not on Google Play.** The next release there goes to review together with the new store page (STORE-1).
+
 <a id="bug-47"></a><a id="bug-48"></a>
-## 2026-12-30 — Found by the release test of 1.0.519 (BUG-47, BUG-48; 1.0.520, not released)
+## 2026-12-30 — Found by the release test of 1.0.519 (BUG-47, BUG-48; 1.0.520, released as 1.0.521)
 
 - **BUG-47: on an older Android phone the bars covered what was to be tapped.** Since the merge in 1.0.518 the app's height was a calculation with `100dvh` and `var()`. A browser engine that does not know `dvh` (Chrome 101 on the FRD, Android 7) drops such a line only after it has forgotten the `100vh` line above it, so the app had no height and grew with its content. The height comes from `--viewport-height` now, which is `100dvh` only where that is known. The height limit of the ⋯ menu had the same fault before. `old-webview-styles.test.ts` refuses the pattern.
 - **BUG-48: a server from before 1.0.519 did not learn my name and keys,** so two new apps got no direct link there; the live server and an older phone that hosts a Wi-Fi Direct group are such servers. The app and a phone's service send the plain fields beside the signed record. A newer server counts only what is signed (`own-word-routes.test.ts`).
 - **Two tests:** the chat smoke test took hold of a row before its press, and a redraw could replace it in between. The Wi-Fi Direct unit test counted seconds while a busy computer had stopped it; it counts turns now. A pause of 3.3 seconds at one step gave exactly the failure of the release test, and none with the change.
 
 <a id="own-word-2026-12-30"></a>
-## 2026-12-30 — My public record and my blocks carry my signature (1.0.519, not released)
+## 2026-12-30 — My public record and my blocks carry my signature (1.0.519, released as 1.0.521)
 
 - **One signed word** (`src/shared/own-word.ts`): the app signs my whole public record (name, picture, languages, profile, interests, region) and each block or unblock. It means the same whoever hands it on: my app, my phone's service or another phone on the same Wi-Fi. The newest one counts.
 - **The server keeps the record as it was signed** and shares that copy. After a restart it takes the records back from any app or phone that has them (`src/server/services/own-word-book.ts`).
@@ -31,7 +39,7 @@ Last updated 2026-12-30
 - Checks passed for lint, TypeScript, the Android debug build and Android unit tests. The full Jest run had 4,955 passes, 11 skips and the existing iOS loopback topology assertion failure.
 
 <a id="mailbox-look-2026-12-30"></a>
-## 2026-12-30 — Only its owner looks into a mailbox (1.0.517, not released)
+## 2026-12-30 — Only its owner looks into a mailbox (1.0.517, released as 1.0.521)
 
 - **A look is signed** with the user's key (`src/shared/mailbox-look.ts`), and the server checks that the key belongs to the ID. A phone's own service signs for the app on that phone and for nobody else.
 - **Apps that are not updated go on:** for an ID from before 1.0.516 a signature is needed from the day that person's app has signed for the first time. Checked with the 1.0.515 app in a browser against the new server (offline messages, a crash, an expired message).
@@ -42,7 +50,7 @@ Last updated 2026-12-30
 - Rule: spec §19.13.2.
 
 <a id="user-id-keys-2026-12-30"></a>
-## 2026-12-30 — A user ID belongs to its keys (1.0.516, not released)
+## 2026-12-30 — A user ID belongs to its keys (1.0.516, released as 1.0.521)
 
 - **New users:** the ID is computed from the person's two public keys (`src/shared/user-key-id.ts`), so everybody can check whose it is, without asking anyone.
 - **Everybody who has an ID already keeps it.** The hub keeps the first keys it sees for such an ID (`user-key-registry.ts`) and takes no others, over the API or the shared graph.
