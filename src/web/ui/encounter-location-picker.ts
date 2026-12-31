@@ -1,4 +1,4 @@
-import { CONFIG } from '../../shared/config';
+import { basemap, completeMapWhenBack } from './maplibre-loader';
 import type { UiTranslationKey } from './ui-translations';
 
 type MapLibre = typeof import('maplibre-gl');
@@ -123,7 +123,7 @@ export function showEncounterLocationPicker(deps: EncounterLocationPickerDeps): 
       const center = start ?? deps.openAt;
       const map = new maplibre.Map({
         container: mapContainer,
-        style: CONFIG.CHATROOM_MAP_STYLE_URL,
+        ...basemap(),
         center: center ? [center.longitude, center.latitude] : [0, 20],
         zoom: center ? 11 : 1.5,
         attributionControl: false,
@@ -135,6 +135,7 @@ export function showEncounterLocationPicker(deps: EncounterLocationPickerDeps): 
           '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> · '
           + '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
       }));
+      completeMapWhenBack(map);
       mapApi = { map, marker: null, maplibre };
       if (start) placeMarker(start, false);
       map.on('click', (event) => select({ latitude: event.lngLat.lat, longitude: event.lngLat.lng }, false));

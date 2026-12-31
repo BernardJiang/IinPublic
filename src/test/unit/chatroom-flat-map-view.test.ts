@@ -25,6 +25,9 @@ describe('flat chatroom map', () => {
       </div>`;
     const emit = jest.fn();
     const dailyTrack = { load: jest.fn() } as any;
+    const setChatroomBrowseMode = jest.fn();
+    const showHint = jest.fn();
+    const showList = jest.fn();
 
     renderChatroomList({
       currentChatroom: NEARBY_ID,
@@ -51,11 +54,12 @@ describe('flat chatroom map', () => {
       }],
       mapDailyTrack: dailyTrack,
       travelModeActive: false,
-      setChatroomBrowseMode: jest.fn(),
+      setChatroomBrowseMode,
+      showHint,
       setCurrentChatroom: jest.fn(),
       setCurrentChatroomMembers: jest.fn(),
       escapeHtml: (value) => value,
-      renderChatroomList: jest.fn(),
+      renderChatroomList: showList,
       openPeerDetail: jest.fn(),
       emit,
       currentUserId: 'me',
@@ -85,6 +89,15 @@ describe('flat chatroom map', () => {
     expect(status.hidden).toBe(false);
     jest.advanceTimersByTime(MAP_HINT_VISIBLE_MS);
     expect(status.hidden).toBe(true);
+
+    // No map to be had: the list, by itself (owner, 2026-12-31), but not over a list already chosen.
+    options.onUnavailable();
+    expect(setChatroomBrowseMode).toHaveBeenCalledWith('list');
+    expect(showList).toHaveBeenCalledTimes(1);
+    expect(showHint).toHaveBeenCalledWith('The map is not available right now. Here is the list.');
+    document.getElementById('chatroom-list-container')!.dataset.chatroomBrowseMode = 'list';
+    options.onUnavailable();
+    expect(showList).toHaveBeenCalledTimes(1);
     jest.useRealTimers();
   });
 });

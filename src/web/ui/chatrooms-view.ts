@@ -82,6 +82,7 @@ type ChatroomsViewDeps = {
   setCurrentChatroomMembers: (members: ChatroomMember[]) => void;
   escapeHtml: (text: string) => string;
   renderChatroomList: () => void;
+  showHint?: (text: string) => void;
   openPeerDetail: (userId: string, stageName: string) => void;
   emit: (eventName: string, payload?: unknown) => void;
   currentUserId: string;
@@ -486,7 +487,12 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       selectNearbyPoint: (location) => deps.emit('travelNearbyAtPoint', location),
       nearbyPointTitle: deps.text('chatroomNearbyPointTitle'),
       nearbyPointAction: deps.text('chatroomNearbyPointAction'),
-      mapLoadFailedText: deps.text('chatroomMapLoadFailed'),
+      onUnavailable: () => {
+        if (listContainer.dataset.chatroomBrowseMode !== 'map') return;
+        deps.setChatroomBrowseMode('list');
+        deps.renderChatroomList();
+        deps.showHint?.(deps.text('chatroomMapUnavailable'));
+      },
       locateSelfText: deps.text('chatroomMapLocateSelf'),
       membersText: (count) => deps.text(count === 1 ? 'chatroomMemberOne' : 'chatroomMembers').replace('{count}', String(count)),
       visitsText: (count) => deps.text(count === 1 ? 'chatroomVisitOne' : 'chatroomVisits').replace('{count}', String(count)),

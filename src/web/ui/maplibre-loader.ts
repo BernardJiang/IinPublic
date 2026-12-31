@@ -1,5 +1,37 @@
-/** Loads MapLibre (and its worker and the `pmtiles://` protocol) once, for every map in the app. */
+/** Loads MapLibre (its worker, the `pmtiles://` protocol and the map saved on this device) once, for every map in the app. */
+import type { Map as MapLibreMap, MapOptions } from 'maplibre-gl';
+import { CONFIG } from '../../shared/config';
+import { MAP_PROTOCOL, SavedMap } from '../services/map-store';
+
 type MapLibre = typeof import('maplibre-gl');
+
+export const savedMap = new SavedMap();
+
+/** What every map of the app starts with: its picture of the world, taken from this device where it was seen before. */
+export function basemap(): Pick<MapOptions, 'style' | 'transformRequest'> {
+  return {
+    style: CONFIG.CHATROOM_MAP_STYLE_URL,
+    transformRequest: (url, kind) => ({ url: /^https?:/.test(url) ? `${MAP_PROTOCOL}://${kind}/${url}` : url }),
+  };
+}
+
+/** Draws what was missing without a network once there is one again, until the map is removed. */
+export function completeMapWhenBack(map: MapLibreMap): void {
+  const online = (): void => savedMap.back();
+  window.addEventListener('online', online);
+  const stop = savedMap.whenBack(() => {
+    for (const [id, source] of Object.entries(map.getStyle()?.sources ?? {})) if (/^(vector|raster)/.test(source.type)) map.refreshTiles(id);
+  });
+  map.once('remove', () => { window.removeEventListener('online', online); stop(); });
+}
+
+async function answerFromDevice({ url, type }: { url: string; type?: string }, stopped: AbortController): Promise<{ data: unknown }> {
+  const [, kind, address] = /^[^:]+:\/\/([^/]*)\/(.*)$/.exec(url)!;
+  const { data } = await savedMap.load(address!, kind!, stopped.signal);
+  if (type !== 'json' && type !== 'string') return { data };
+  const text = new TextDecoder().decode(data);
+  return { data: type === 'json' ? JSON.parse(text) as unknown : text };
+}
 
 let mapLibrePromise: Promise<MapLibre> | undefined;
 
@@ -65,6 +97,7 @@ export function loadMapLibre(): Promise<MapLibre> {
         // uses this scheme, so registering it changes nothing for the default config.
         const protocol = new pmtiles.Protocol();
         maplibre.addProtocol('pmtiles', protocol.tile);
+        maplibre.addProtocol(MAP_PROTOCOL, answerFromDevice);
         return maplibre;
       })
       .catch((error: unknown) => {

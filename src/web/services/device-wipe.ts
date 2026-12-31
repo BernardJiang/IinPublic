@@ -14,6 +14,7 @@ import { IDENTITY_CUSTODY_DATABASE_NAME } from './identity-custody-store';
 import { PASSWORD_FREE_CUSTODY_DATABASE_NAME } from './identity-password-free-custody-store';
 import { detectNativeCustodyBridge } from '../../shared/native-custody-bridge';
 import { withExclusiveErase } from './device-session-lock';
+import { MAP_STORE_DATABASE } from './map-store';
 import { eraseNodeCore } from './node-core-link';
 import { KEPT_AFTER_ERASE_DATABASE, KEPT_IN_PLACE } from './kept-after-erase';
 
@@ -61,7 +62,7 @@ export async function clearPageStorage(options: { keepIdentity?: boolean } = {})
   sessionStorage.clear();
   const idb = globalThis.indexedDB;
   if (idb) {
-    const names = new Set(['radata', 'gun', 'gun-idb', 'iinpublic',
+    const names = new Set(['radata', 'gun', 'gun-idb', 'iinpublic', MAP_STORE_DATABASE,
       IDENTITY_CUSTODY_DATABASE_NAME, PASSWORD_FREE_CUSTODY_DATABASE_NAME]);
     if (typeof idb.databases === 'function') {
       for (const db of await idb.databases()) if (db.name) names.add(db.name);

@@ -1,7 +1,6 @@
 import { CROWD_COLORS, MAP_COLORS } from './map-colors';
 import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import type { FlatChatroomNode } from '../../shared/chatroom-hierarchy';
-import { CONFIG } from '../../shared/config';
 import { isPlaceRoomId } from '../../shared/place-rooms';
 import {
   chatroomsToGeoJson,
@@ -22,7 +21,8 @@ import { zoomForMeAndPeople } from './map-fit';
 import { PEOPLE_ICON, peopleListElement, type MapPeopleSource } from './map-people';
 import { avatarMarksHtml } from './avatar-marks';
 import { hideTransientMapHint, showTransientMapHint } from './transient-map-hint';
-import { loadMapLibre } from './maplibre-loader';
+import { basemap, completeMapWhenBack, loadMapLibre } from './maplibre-loader';
+import { whenMapStarted, withinStartLimit } from './map-start';
 import { hasLayoutBox, pauseMapWhileHidden } from './map-frame-control';
 import { keepMapView, readSavedMapView, removeMapCover, untilQuiet, WORLD_CENTER, WORLD_ZOOM } from './map-view-cover';
 import { DailyTrackMapLayer, type MapDailyTrackSource } from './daily-track-map-layer';
@@ -50,7 +50,8 @@ type ChatroomMapOptions = {
   selectNearbyPoint?: (location: ChatroomMapLocation) => void;
   nearbyPointTitle?: string;
   nearbyPointAction?: string;
-  mapLoadFailedText: string;
+  /** There is no map to show: the caller shows the list instead. */
+  onUnavailable: () => void;
   /** Label of the "center on me" button under the zoom buttons. */
   locateSelfText?: string;
   membersText: (count: number) => string;
@@ -688,7 +689,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
   const saved = readSavedMapView();
   const map = new maplibre.Map({
     container: options.container,
-    style: CONFIG.CHATROOM_MAP_STYLE_URL,
+    ...basemap(),
     // Where the picture over it stands (map-view-cover.ts).
     center: saved?.center ?? WORLD_CENTER,
     zoom: saved?.zoom ?? WORLD_ZOOM,
@@ -706,6 +707,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     resolveReady();
   }));
   keepMapView(map, options.container);
+  completeMapWhenBack(map);
   map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(
     new maplibre.AttributionControl({
@@ -737,21 +739,16 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
   stateByContainer.set(options.container, state);
   map.addControl(locateSelfControl(state), 'top-right');
 
-  const failBeforeLoad = (event: { error?: unknown }): void => {
-    if (!state.loaded) rejectReady(event.error || new Error('MapLibre style failed to load'));
-  };
-  map.once('error', failBeforeLoad);
   map.on('click', (event) => {
     // Room/cluster markers and user dots stop propagation, so this only fires on open map.
     handleMapTap(maplibre, state, event.lngLat.lat, event.lngLat.lng);
   });
-  map.once('load', () => {
+  whenMapStarted(map, () => {
     state.loaded = true;
     state.talkConnections = new MapTalkConnections(map.getCanvasContainer(), (open) => markLinePanel(options.container, open));
     map.on('render', () => syncTalkConnections(state));
     state.broadcastEffects = new MapBroadcastEffects(options.container, () => mapEffectAnchors(state), () => state.options.userDots?.broadcastText, map.getCanvasContainer());
     map.on('remove', () => { state.broadcastEffects?.destroy(); state.talkConnections?.destroy(); });
-    map.off('error', failBeforeLoad);
     map.on('error', (event) => {
       state.options.container.dataset.mapError = String(event.error?.message || event.error || 'unknown');
     });
@@ -857,7 +854,7 @@ function createMap(maplibre: MapLibre, options: ChatroomMapOptions): MapState {
     map.once('touchstart', uncover);
     setTimeout(uncover, 5_000);
     resolveReady();
-  });
+  }, rejectReady);
 
   return state;
 }
@@ -1142,7 +1139,6 @@ function isMapOnScreen(container: HTMLElement): boolean {
 
 export async function renderChatroomMap(options: ChatroomMapOptions): Promise<void> {
   const isInitialRender = !stateByContainer.has(options.container);
-  options.container.classList.remove('load-failed');
   if (isInitialRender) {
     options.container.classList.add('loading');
     options.container.setAttribute('aria-busy', 'true');
@@ -1153,7 +1149,7 @@ export async function renderChatroomMap(options: ChatroomMapOptions): Promise<vo
     if (!options.container.isConnected) return;
     // Left meanwhile: nothing to start. Showing the map again renders it again.
     if (!stateByContainer.has(options.container) && !hasLayoutBox(options.container)) return;
-    const maplibre = await loadMapLibre();
+    const maplibre = await withinStartLimit(loadMapLibre());
     if (!options.container.isConnected) return;
     let state = stateByContainer.get(options.container);
     if (!state) {
@@ -1188,8 +1184,8 @@ export async function renderChatroomMap(options: ChatroomMapOptions): Promise<vo
       state.map.remove();
     }
     stateByContainer.delete(options.container);
-    options.container.textContent = options.mapLoadFailedText;
-    options.container.classList.add('load-failed');
+    options.container.textContent = '';
+    options.onUnavailable();
   } finally {
     if (isInitialRender) {
       options.container.classList.remove('loading');

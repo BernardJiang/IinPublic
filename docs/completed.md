@@ -2,6 +2,25 @@
 
 Last updated 2026-12-31
 
+<a id="saved-map-2026-12-31"></a>
+## 2026-12-31 — The map stays on the device, and nothing waits for it (1.0.529, not released)
+
+Owner: "OpenFreeMap should work online and offline. a few frequently used local maps should be saved so no need to re-download automatically." And: "map feature should not block talk exchange. if map is not available,
+chatroom list view should be working all the time, it can switch to that view automatically."
+
+- **Saved** (`map-store.ts`): each part of the map that was shown is kept on the device, 60 MB at most, and shown from there the next time, with or without a network. When the room is used up, what was looked at on the fewest
+  days goes first. The service publishes a new edition every week under new addresses; the same spot is still found. A saved part is renewed after 90 days (the map's own lists after 7), never on mobile data.
+- **Only what the user looks at** (owner, 2026-12-31: "only save the area automatically that user visits. don't add a menu item for it"). The service's terms forbid collecting its map automatically
+  ([terms](https://openfreemap.org/tos/)); loading an area ahead would be allowed only when the user starts it.
+- **Private:** the saved map shows where somebody was. It never leaves the device, and Erase deletes it, also "erase my data, keep my ID". The privacy page says so.
+- **Not waited for** (`map-start.ts`): no step of the exchange of Talks waits for the map. The map has 8 seconds to start; then people are drawn on what is there, or, with nothing there, the list takes its place with a short
+  note. The map button and the next start of the app try again. Before, a silent service left an old picture without people, and one missing piece while starting ended the whole map.
+- **Back online:** what was missing is drawn without a touch.
+- **On three real phones** (Android 7, 10 and 14): one look at an area keeps 45 to 60 parts, 4 to 5.5 MB; it is kept packed (unpacked it was 7 to 17 MB). On the next start nothing was requested. Without a network the saved map
+  was there in 0.3 s on the PH-1 and 3 s on the C10 tablet; with nothing saved both showed the list by themselves. (The Android 7 phone does not let a test switch its radios, so there only the saved map was checked.)
+- **Not in our app:** in desktop Firefox the test tool sometimes presses the mouse button and never releases it, also with the code before this change; the page itself goes on at 60 frames a second.
+- **Tests:** `map-store.test.ts`, `map-start.test.ts`, `stage1/100-saved-map`, `stage2/107-no-map-no-matter`.
+
 <a id="free-network-2026-12-31"></a>
 ## 2026-12-31 — Two phones on one Wi-Fi use it, not mobile data (FEAT-15, first part; 1.0.528, not released)
 

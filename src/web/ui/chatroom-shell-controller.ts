@@ -130,6 +130,7 @@ export function createChatroomShellController(deps: ChatroomShellControllerDeps)
     setCurrentChatroomMembers: deps.setCurrentChatroomMembers,
     escapeHtml,
     renderChatroomList: () => renderChatroomList(),
+    showHint: (text) => deps.showNotification(text, 'info'),
     openPeerDetail: (id, name) => openMapPerson(id, name, deps.openPeerProfile ?? deps.openPeerDetail),
     emit: deps.emit,
     currentUserId: deps.getCurrentUserId(),
