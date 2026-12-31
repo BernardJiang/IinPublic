@@ -7,6 +7,7 @@
 import type { MailboxLook } from '../shared/mailbox-look';
 import { PeerKeyBook } from '../core/peer-key-book';
 import { activeNetworkOf, type ActiveNetwork } from './active-network';
+import { listP2PSessions } from '../web/services/p2p-webrtc-session';
 import fs from 'fs';
 import SEA from 'gun/sea';
 import path from 'path';
@@ -342,7 +343,7 @@ export class PeerHostService {
       onScreen: () => this.attended(),
       listedPubs: () => this.nearby?.service.entries().map((entry) => entry.card.pub) ?? null,
       addGunPeer: (url) => { addGunPeers(options.gun, [url]); },
-      networkChanged: () => this.host?.mesh.networkChanged(),
+      networkChanged: () => this.freeNetworkAppeared(),
       onEvent: (event) => {
         if (event.type === 'lan-peer' || (event.type === 'group' && event.state === 'client')) this.push({ type: 'local-peer' });
       },
@@ -351,10 +352,29 @@ export class PeerHostService {
       log: (message) => this.log(message),
     }) : null;
     try { this.leftPlace = JSON.parse(this.storage.getItem(LEFT_PLACE_STORAGE_KEY) ?? 'null') as typeof this.leftPlace; } catch { /* damaged: the window's room stands */ }
-    this.stopFixes = options.radio?.onSnapshot((snapshot) => this.takeFix(snapshot.location));
+    this.stopFixes = options.radio?.onSnapshot((snapshot) => {
+      this.takeFix(snapshot.location);
+      const joined = Number(snapshot.networkPath?.wifiJoined ?? 0);
+      if (joined && joined !== this.wifiJoined) this.freeNetworkAppeared();
+      this.wifiJoined = joined;
+    });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
     this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
     this.unattendedTimer.unref?.();
+  }
+
+  /** How many Wi-Fi networks the phone had joined at the last report. */
+  private wifiJoined = 0;
+
+  /**
+   * The phone has joined a Wi-Fi network or a Wi-Fi Direct group: people it could not reach may be
+   * reachable now, and links over mobile data or a relay move to it (FEAT-15).
+   */
+  private freeNetworkAppeared(): void {
+    if (this.retired || this.networkPaused || !this.host) return;
+    this.log('[peer-host] a free network has appeared');
+    for (const session of listP2PSessions()) void session.seekFreePath().catch(() => undefined);
+    this.host.mesh.networkChanged();
   }
 
   private log(message: string): void { (this.options.log ?? ((line: string) => console.warn(line)))(message); }
@@ -998,7 +1018,10 @@ export class PeerHostService {
     if (!same || !this.host) {
       this.stop();
       (await import('./werift-webrtc')).installNodeWebRtcGlobals({
-        onWifiSocket: (fd, port) => { if (this.options.radio?.keepOnWifi(fd, port)) this.log('[peer-host] this Wi-Fi has no internet: a connection is kept on it'); },
+        onPhoneSocket: (fd, port, network) => {
+          this.options.radio?.keepOnItsNetwork(fd, port);
+          if (network === 'wifi' && this.options.radio?.internetOverMobileData()) this.log('[peer-host] this Wi-Fi has no internet: a connection is kept on it');
+        },
       });
       this.controller ??= await ProtocolManifestController.create({
         anchor: PRODUCTION_PROTOCOL_MANIFEST_ANCHOR,
@@ -1358,6 +1381,7 @@ export class PeerHostService {
         this.saveResume({ nearby: false });
         return null;
       case 'nearbyRefresh': await this.nearby?.service.refresh(); return null;
+      case 'testSeekPath': return localPeerHostTestHooks(host).seekPath(call.args[0]);
       case 'nearbyGossipNow': return localPeerHostTestHooks(host).gossipNow();
       case 'nearbyAliveCheckNow': return localPeerHostTestHooks(host).aliveCheckNow();
       case 'nearbyDiagnostics': return localPeerHostTestHooks(host).nearbyDiagnostics();

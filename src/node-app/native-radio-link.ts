@@ -95,15 +95,19 @@ export class NativeRadioLink {
   }
 
   /**
-   * Keep one of this process's sockets on the Wi-Fi network its address belongs to. Asked only where
-   * Android sends everything over mobile data although the phone is on a Wi-Fi network: one without
-   * internet, where another phone could otherwise not be reached (FEAT-15).
+   * Keep one of this process's sockets on the network its address belongs to (FEAT-15): on a Wi-Fi network
+   * without internet it could otherwise not reach the phone beside it, and on mobile data it would be cut as
+   * soon as the phone joins a Wi-Fi network, before its link has moved there. Android's side decides whether
+   * to do it (`SocketTie`): the last report here may be from before the phone changed its network.
    */
-  keepOnWifi(fd: number, port: number): boolean {
+  keepOnItsNetwork(fd: number, port: number): void {
+    if (this.snapshot) this.send('tieToItsNetwork', fd, port);
+  }
+
+  /** On a Wi-Fi address while Android sends everything over mobile data: that Wi-Fi has no internet. */
+  internetOverMobileData(): boolean {
     const transports = this.snapshot?.networkPath?.transports;
-    if (!Array.isArray(transports) || !transports.includes('cellular') || transports.includes('wifi')) return false;
-    this.send('tieToWifi', fd, port);
-    return true;
+    return Array.isArray(transports) && transports.includes('cellular') && !transports.includes('wifi');
   }
 
   bridge(): NearbyOfflineBridge & AndroidWifiDirectBridge {

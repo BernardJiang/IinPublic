@@ -232,6 +232,7 @@ class NodeForegroundService : Service() {
     private lateinit var nearbyManager: NearbyConnectivityManager
     private var mailboxWatcher: MailboxWatcher? = null
     private var radioLink: NodeRadioLink? = null
+    private var wifiJoins: WifiJoinWatch? = null
     private lateinit var locationFollower: LocationFollower
     /** Counts the times this service stopped every radio by itself: the node then starts them again. */
     @Volatile private var radioGeneration = 0
@@ -283,6 +284,7 @@ class NodeForegroundService : Service() {
         }.also { it.start() }
         locationFollower = LocationFollower(applicationContext) { radioLink?.changed() }
         radioLink = NodeRadioLink(LOCAL_PORT, backgroundAgentToken, ::radioSnapshot, ::runRadioCommand).also { it.start() }
+        wifiJoins = WifiJoinWatch(getSystemService(ConnectivityManager::class.java)) { radioLink?.changed(atOnce = true) }.also { it.start() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -365,6 +367,7 @@ class NodeForegroundService : Service() {
         backgroundAgent.stopLifecycleUpdates()
         mailboxWatcher?.stop()
         radioLink?.stop()
+        wifiJoins?.stop()
         locationFollower.follow(LocationFollower.OFF)
         stopRadios()
         if (serviceInstance === this) serviceInstance = null
@@ -457,9 +460,9 @@ class NodeForegroundService : Service() {
             }
             "followLocation" -> locationFollower.follow(args.getString(0))
             "leaveWifiDirectGroup" -> withNearbyManager { it.leaveWifiDirectGroup() }
-            "tieToWifi" -> {
-                val tied = WifiSocketTie.tie(getSystemService(ConnectivityManager::class.java), args.getInt(0), args.getInt(1))
-                if (BuildConfig.DEBUG) android.util.Log.i("IinPublicNetwork", "a connection ${if (tied) "stays on the Wi-Fi network" else "could not be tied to the Wi-Fi network"}")
+            "tieToItsNetwork" -> {
+                val tied = SocketTie.tie(getSystemService(ConnectivityManager::class.java), args.getInt(0), args.getInt(1))
+                if (BuildConfig.DEBUG) android.util.Log.i("IinPublicNetwork", "a connection ${if (tied) "stays on" else "could not be tied to"} its network")
             }
         }
     }
@@ -532,6 +535,7 @@ class NodeForegroundService : Service() {
             put("validated", capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
             put("metered", capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true)
             put("transports", transports)
+            put("wifiJoined", wifiJoins?.joined ?: 0)
         }
     }
 

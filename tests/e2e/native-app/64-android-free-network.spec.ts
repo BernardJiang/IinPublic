@@ -12,13 +12,10 @@
  *     npx playwright test --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/64-android-free-network.spec.ts
  */
 import { expect, test } from '@playwright/test';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
 import { bootstrapNativeWindow, enterNearbyAt } from './helpers/native-app';
-import { ANDROID_PACKAGE, attachAndroidFailureDiagnostics, closeAndroidUser, collectAndroidDiagnostics, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { attachAndroidFailureDiagnostics, closeAndroidUser, collectAndroidDiagnostics, launchAndroidUserViaAdb, resetAndroidAppData, type AndroidUser } from './helpers/native-app-android';
+import { adb, bytes, internetOver, linkMovesToWifi, linkOf, onWifi, seen, send, sleep, type Person } from './helpers/phone-networks';
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
-const execFileAsync = promisify(execFile);
 const RUN = process.env.E2E_REAL_ANDROID_FREE_NETWORK === '1';
 const SIM = String(process.env.NATIVE_APP_ANDROID_CELLULAR || '').trim();
 const PEER = String(process.env.NATIVE_APP_ANDROID_WIFI_PEER || '').trim();
@@ -29,28 +26,6 @@ const HERE = { latitude: 40.758, longitude: -73.9855, accuracy: 10, timestamp: '
 /** Where Android asks whether a network has internet. Port 9 of the phone itself never answers. */
 const CHECKS = ['captive_portal_https_url', 'captive_portal_http_url', 'captive_portal_fallback_url', 'captive_portal_other_fallback_urls'];
 const NO_ANSWER = 'http://127.0.0.1:9/generate_204';
-
-const adb = async (serial: string, ...args: string[]): Promise<string> => String((await execFileAsync('adb', ['-s', serial, ...args], { timeout: 40_000, maxBuffer: 64 * 1024 * 1024 })).stdout);
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const onWifi = async (serial: string) => /inet \d/.test(await adb(serial, 'shell', 'ip', '-o', '-4', 'addr', 'show', 'wlan0').catch(() => ''));
-/** The interface Android sends the internet over. */
-const internetOver = async (serial: string) => (await adb(serial, 'shell', 'ip', 'route', 'get', '1.1.1.1').catch(() => '')).match(/dev (\S+)/)?.[1] ?? 'none';
-
-/** Bytes the app has sent and received so far, by Android's own count: other apps wake up when the internet moves. */
-async function bytes(serial: string): Promise<{ wifi: number; mobile: number }> {
-  const uid = (await adb(serial, 'shell', 'dumpsys', 'package', ANDROID_PACKAGE)).match(/userId=(\d+)/)![1]!;
-  await adb(serial, 'shell', 'dumpsys', 'netstats', '--poll');
-  const out = { wifi: 0, mobile: 0 };
-  let counts: keyof typeof out | null = null;
-  // One block for the sums by app, one for tagged traffic, which is part of the first.
-  const report = (await adb(serial, 'shell', 'dumpsys', 'netstats', 'detail')).split(/^UID stats:/m)[1]!.split(/^UID tag stats:/m)[0]!;
-  for (const line of report.split('\n')) {
-    if (line.includes('ident=')) counts = !line.includes(`uid=${uid} `) ? null : line.includes('type=WIFI') ? 'wifi' : 'mobile';
-    const read = /\brb=(\d+).*\btb=(\d+)/.exec(line);
-    if (read && counts) out[counts] += Number(read[1]) + Number(read[2]);
-  }
-  return out;
-}
 
 /** Android pauses a network it found without internet; a tap on it in Settings brings it back, as for a user. */
 async function backOnWifi(serial: string, ssid: string): Promise<void> {
@@ -77,9 +52,12 @@ async function backOnWifi(serial: string, ssid: string): Promise<void> {
 process.env.E2E_PORT_OFFSET = String(HUB_GUN_PORT - 8080);
 
 test.describe('Two real phones: the free network', () => {
+  test.describe.configure({ mode: 'serial' });
   test.skip(!RUN || !SIM || !PEER, 'Set E2E_REAL_ANDROID_FREE_NETWORK=1, NATIVE_APP_ANDROID_CELLULAR (with a SIM) and NATIVE_APP_ANDROID_WIFI_PEER.');
   const users: AndroidUser[] = [];
+  const people: Person[] = [];
   let ssid = '';
+
 
   // eslint-disable-next-line no-empty-pattern
   test.afterEach(async ({}, testInfo) => { await attachAndroidFailureDiagnostics(users, testInfo); });
@@ -107,43 +85,43 @@ test.describe('Two real phones: the free network', () => {
       await resetAndroidAppData(serial);
       await adb(serial, 'reverse', `tcp:${HUB_GUN_PORT}`, `tcp:${HUB_GUN_PORT}`);
     }
-    const people = [];
     for (const [index, serial] of [SIM, PEER].entries()) {
       const user = await launchAndroidUserViaAdb({ hubGunUrl: `http://127.0.0.1:${HUB_GUN_PORT}/gun`, deviceSerial: serial });
       users.push(user);
       people.push({ page: user.window, id: await bootstrapNativeWindow(user.window, `Free ${index + 1}`, { waitForSupportGreeting: false, readinessTimeoutMs: 150_000, pinStableLocation: false }) });
     }
-    const [a, b] = people as [typeof people[number], typeof people[number]];
+    const [a, b] = people as [Person, Person];
     const metAt = Date.now();
     await Promise.all(people.map(({ page }) => enterNearbyAt(page, HERE)));
-    const linked = (from: typeof a, to: typeof a) => from.page.evaluate(async (id) => (await (window as any).__iinpublic_peer_test?.()?.session?.(id))?.confirmed === true, to.id).catch(() => false);
-    await expect.poll(async () => (await Promise.all([linked(a, b), linked(b, a)])).every(Boolean), { timeout: 120_000, intervals: [500], message: 'the phones should be linked' }).toBe(true);
+    await expect.poll(async () => (await Promise.all([linkOf(a, b), linkOf(b, a)])).every((link) => link?.confirmed), { timeout: 120_000, intervals: [500], message: 'the phones should be linked' }).toBe(true);
     const linkedMs = Date.now() - metAt;
 
-    // The map behind the Nearby list comes from the internet, once: up to 0.9 MB in the first minute.
+    // The map behind the Nearby list comes from the internet, once: up to 0.9 MB in the first minute. Five quiet
+    // seconds alone can be the ones before it begins.
+    const mapParts = () => a.page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => /^https:/.test(name)).length);
     let before = await bytes(SIM);
+    let parts = 0;
     await expect.poll(async () => {
-      const last = before;
-      before = await bytes(SIM);
-      return before.mobile - last.mobile;
-    }, { timeout: 90_000, intervals: [5_000], message: 'the map should be loaded' }).toBeLessThan(3_000);
-    const send = (from: typeof a, to: typeof a, title: string) => from.page.evaluate(async ({ title, recipient }) => {
-      const app = (window as any).__iinpublic_app.getApp();
-      await app.offerTalkForE2e({
-        id: String(await (window as any).__iinpublic_new_talk_id()), type: 'flow', title, language: 'en', authorName: 'Free', createdAt: new Date().toISOString(),
-        questions: [{ id: 'q1', text: `${title}?`, answers: [{ id: 'yes', text: 'Yes', isMatch: true, isTerminal: true }, { id: 'no', text: `No. ${'x'.repeat(2_000)}`, isIgnore: true, isTerminal: true }] }],
-      }, [recipient]);
-    }, { title, recipient: to.id });
+      const [last, lastParts] = [before, parts];
+      [before, parts] = [await bytes(SIM), await mapParts()];
+      return parts > 0 && parts === lastParts && before.mobile - last.mobile < 3_000;
+    }, { timeout: 90_000, intervals: [5_000], message: 'the map should be loaded' }).toBe(true);
     for (let i = 0; i < TALKS; i += 1) await Promise.all([send(a, b, `free-a-${i}-end`), send(b, a, `free-b-${i}-end`)]);
     for (const [who, from] of [[a, 'b'], [b, 'a']] as const) {
-      await expect.poll(() => who.page.evaluate((mark) => new Set((document.querySelector('#talks-list')?.textContent ?? '').match(new RegExp(`free-${mark}-\\d+-end`, 'g')) ?? []).size, from), { timeout: 60_000, message: `every Talk of ${from} should arrive` }).toBe(TALKS);
+      await expect.poll(() => seen(who, `free-${from}`), { timeout: 60_000, message: `every Talk of ${from} should arrive` }).toBe(TALKS);
     }
-    const after = await bytes(SIM);
+    const [after, late] = [await bytes(SIM), await mapParts() - parts];
     const used = { wifi: after.wifi - before.wifi, mobile: after.mobile - before.mobile };
     const log = (await collectAndroidDiagnostics(SIM)).nodeStdio;
     const paths = [...log.matchAll(/path: my (\w+), their (\w+)/g)].map((match) => `${match[1]}/${match[2]}`);
-    console.log(`[free-network] linked after ${linkedMs} ms; ${2 * TALKS} Talks: ${used.wifi} bytes over Wi-Fi, ${used.mobile} over mobile data; paths ${paths.join(', ')}; still on Wi-Fi ${await onWifi(SIM)}, internet over ${await internetOver(SIM)}`);
+    console.log(`[free-network] linked after ${linkedMs} ms; ${2 * TALKS} Talks: ${used.wifi} bytes over Wi-Fi, ${used.mobile} over mobile data (${parts} parts of the map before, ${late} meanwhile); paths ${paths.join(', ')}; still on Wi-Fi ${await onWifi(SIM)}, internet over ${await internetOver(SIM)}`);
     expect(used.wifi, 'the Talks should go over the Wi-Fi both phones are on').toBeGreaterThan(2 * TALKS * 1_000);
     expect(used.mobile, 'and mobile data should hardly be used').toBeLessThan(used.wifi / 4);
+  });
+
+  test('a link in use over mobile data moves to that network when the phone joins it, without a break', async () => {
+    test.setTimeout(300_000);
+    test.skip(people.length < 2, 'the first test did not get this far');
+    await linkMovesToWifi(SIM, people as [Person, Person], { sameLink: true });
   });
 });

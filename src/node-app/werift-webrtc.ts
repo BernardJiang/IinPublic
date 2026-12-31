@@ -15,7 +15,8 @@ import { webcrypto } from 'crypto';
 import type { Socket as DgramSocket } from 'dgram';
 import * as werift from 'werift';
 import { isWifiDirectGroupAddress } from '../shared/wifi-direct-link';
-import { onWifi, rankByCost, type RankedAddress } from './network-rank';
+import { onMobileData, onWifi, rankByCost, type RankedAddress } from './network-rank';
+import { installServerAddresses, rememberServer } from './server-addresses';
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
@@ -111,6 +112,7 @@ type IceServer = { urls: string | string[]; username?: string; credential?: stri
  */
 export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; username?: string; credential?: string }> {
   let relays = 0;
+  for (const { urls } of servers) for (const url of [urls].flat()) rememberServer(url);
   return servers
     .flatMap((server) => (Array.isArray(server.urls) ? server.urls : [server.urls]).map((urls) => ({
       urls,
@@ -129,16 +131,35 @@ export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; us
 export const overWifiDirectOnly = (pair: { protocol: { localCandidate?: { host: string } | undefined }; remoteCandidate: { host: string } }): boolean =>
   isWifiDirectGroupAddress(pair.remoteCandidate.host) && isWifiDirectGroupAddress(pair.protocol.localCandidate?.host);
 
-type OwnAddress = { localCandidate?: RankedAddress; transport?: { socket?: DgramSocket } };
+type OwnAddress = { localCandidate?: RankedAddress; transport?: { socket?: DgramSocket }; sendData?: (data: Buffer, to: [string, number]) => Promise<void> };
+/** What this file reads of werift's ICE connection. */
+type IceConnection = {
+  pairLocalProtocol: (protocol: OwnAddress) => void;
+  protocols: Array<OwnAddress & { close: () => Promise<void> }>;
+  nominated?: { protocol: OwnAddress; remoteCandidate: { type: string; host: string }; remoteAddr: [string, number] };
+  state: string;
+  send: (data: Buffer) => Promise<void>;
+  checkList: Array<{ state: number; updateState: (state: number) => void }>;
+};
+/** werift's states of a pair of addresses. */
+const [PAIR_WAITING, PAIR_FAILED] = [1, 4];
+/** How often, and for how long, pairs that did not answer are tried again. */
+const TRY_AGAIN_MS = 1_000;
+const TRY_FOR_MS = 40_000;
+/** An address of a home or office network, which only somebody in it can reach. */
+const LOCAL_ADDRESS = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|fe80:|f[cd][0-9a-f]{2}:)/i;
 
-/** Told of every socket opened on the phone's Wi-Fi address (`NativeRadioLink.keepOnWifi`). */
-let onWifiSocket: ((fd: number, port: number) => void) | null = null;
+type PhoneSocket = (fd: number, port: number, network: 'wifi' | 'mobile') => void;
+/** Told of every socket opened on an address of the phone's Wi-Fi or mobile data (`NativeRadioLink.keepOnItsNetwork`). */
+let onPhoneSocket: PhoneSocket | null = null;
 
-function reportWifiSocket({ localCandidate, transport }: OwnAddress): void {
-  if (!onWifiSocket || localCandidate?.type !== 'host' || !onWifi(localCandidate.host)) return;
+function reportPhoneSocket({ localCandidate, transport }: OwnAddress): void {
+  if (!onPhoneSocket || localCandidate?.type !== 'host') return;
+  const network = onWifi(localCandidate.host) ? 'wifi' : onMobileData(localCandidate.host) ? 'mobile' : null;
+  if (!network) return;
   try {
     const fd = transport?.socket && socketNumber(transport.socket);
-    if (fd !== undefined) onWifiSocket(fd, transport!.socket!.address().port);
+    if (fd !== undefined) onPhoneSocket(fd, transport!.socket!.address().port, network);
   } catch { /* closed meanwhile */ }
 }
 
@@ -196,20 +217,101 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- werift declares two forms with different results
   override async setLocalDescription(description?: any): Promise<any> {
-    type Ice = { pairLocalProtocol: (protocol: OwnAddress) => void };
-    const transports = (this as unknown as { iceTransports?: Array<{ connection?: Ice }> }).iceTransports ?? [];
-    for (const { connection: ice } of transports) {
-      if (!ice || this.ranked.has(ice)) continue;
+    for (const ice of this.iceConnections()) {
+      if (this.ranked.has(ice)) {
+        for (const protocol of ice.protocols) reportPhoneSocket(protocol);
+        continue;
+      }
       this.ranked.add(ice);
       const pair = ice.pairLocalProtocol.bind(ice);
       let mobile = 0;
       ice.pairLocalProtocol = (protocol) => {
         if (protocol.localCandidate && rankByCost(protocol.localCandidate, mobile)) mobile += 1;
-        reportWifiSocket(protocol);
+        reportPhoneSocket(protocol);
         pair(protocol);
       };
+      this.keepSendingOnTheOldPath(ice);
     }
+    this.keepTrying();
     return super.setLocalDescription(description);
+  }
+
+  override async setRemoteDescription(description: Parameters<werift.RTCPeerConnection['setRemoteDescription']>[0]): Promise<void> {
+    this.keepTrying();
+    return super.setRemoteDescription(description);
+  }
+
+  /**
+   * The phone has joined a network. Off a Wi-Fi and back on it, its address is the same and the sockets are
+   * kept, but the network they were tied to is gone (PH-1, native-app/64). Looking for another path does it too.
+   */
+  tieSocketsAgain(): void {
+    for (const ice of this.iceConnections()) for (const protocol of ice.protocols) reportPhoneSocket(protocol);
+  }
+
+  private trying: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * werift sends five packets to an address within 0.75 s and never tries it again. Two phones behind
+   * routers only get through while both send, and one whose mobile data is just coming up starts seconds
+   * after the other: they missed each other, and the attempt waited 25 s for nothing (PH-1, native-app/65).
+   * Browsers go on trying; so does this, until a path is found.
+   */
+  private keepTrying(): void {
+    if (this.trying) clearInterval(this.trying);
+    const end = Date.now() + TRY_FOR_MS;
+    const trying = setInterval(() => {
+      const looking = this.closedHere || Date.now() > end ? [] : this.iceConnections().filter((ice) => !ice.nominated && !['closed', 'failed'].includes(ice.state));
+      if (!looking.length) { clearInterval(trying); return; }
+      for (const { checkList } of looking) for (const pair of checkList) if (pair.state === PAIR_FAILED) pair.updateState(PAIR_WAITING);
+    }, TRY_AGAIN_MS);
+    trying.unref?.();
+    this.trying = trying;
+  }
+
+  /**
+   * While a new path is looked for (`PathMove`) everything takes the old one (RFC 8445 §9). werift goes on
+   * receiving on it but sends nothing until a new one is found: the answer to the offer itself was stuck for
+   * 3 s, and every message with it.
+   */
+  private keepSendingOnTheOldPath(ice: IceConnection): void {
+    const send = ice.send;
+    let old: IceConnection['nominated'];
+    ice.send = async (data) => {
+      old = ice.nominated ?? old;
+      if (ice.nominated || !old?.protocol.sendData || !['new', 'checking'].includes(ice.state)) return send(data);
+      await old.protocol.sendData(data, old.remoteAddr);
+    };
+  }
+
+  private iceConnections(): IceConnection[] {
+    const transports = (this as unknown as { iceTransports?: Array<{ connection?: IceConnection }> }).iceTransports ?? [];
+    return transports.flatMap(({ connection }) => (connection ? [connection] : []));
+  }
+
+  /** The link goes straight to the other device over a network that costs nothing here (`PathMove`). */
+  overFreeNetwork(): boolean {
+    const links = this.iceConnections();
+    return links.length > 0 && links.every(({ nominated }) => {
+      const mine = nominated?.protocol.localCandidate;
+      if (!nominated || mine?.type !== 'host' || onMobileData(mine.host)) return false;
+      return nominated.remoteCandidate.type === 'host' || LOCAL_ADDRESS.test(nominated.remoteCandidate.host);
+    });
+  }
+
+  /**
+   * Looking for a new path asks the relay for another port, and werift keeps the earlier one as long
+   * as the link lives; the server has 64 of them. The newest stays, and one the link runs over.
+   */
+  releaseOldRelays(): void {
+    for (const ice of this.iceConnections()) {
+      const relays = ice.protocols.filter((protocol) => protocol.localCandidate?.type === 'relay');
+      for (const old of relays.slice(0, -1)) {
+        if (ice.nominated?.protocol === old) continue;
+        ice.protocols.splice(ice.protocols.indexOf(old), 1);
+        void old.close().catch(() => undefined);
+      }
+    }
   }
 
   private readonly channels = new Set<werift.RTCDataChannel>();
@@ -281,9 +383,10 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
 let installed = false;
 
 /** Give this Node process the browser WebRTC globals the page's session code expects. */
-export function installNodeWebRtcGlobals(options: { onWifiSocket?: (fd: number, port: number) => void } = {}): void {
-  onWifiSocket = options.onWifiSocket ?? null;
+export function installNodeWebRtcGlobals(options: { onPhoneSocket?: PhoneSocket } = {}): void {
+  onPhoneSocket = options.onPhoneSocket ?? null;
   if (installed) return;
+  installServerAddresses();
   const scope = globalThis as Record<string, unknown>;
   scope.RTCPeerConnection = NodeRTCPeerConnection;
   scope.RTCSessionDescription = NodeRTCSessionDescription;

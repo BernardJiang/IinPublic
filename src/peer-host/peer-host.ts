@@ -101,7 +101,13 @@ export type PeerHostNearbyOptions = {
 
 /** What e2e journeys inspect and drive on a peer host, wherever it runs (`window.__iinpublic_peer_test`). */
 export type PeerHostTestHooks = {
-  session(userId: string): Promise<{ id: string; confirmed: boolean; initiator: boolean } | null>;
+  /**
+   * `path`: the kinds of address it runs over; `free`: directly, over a network that costs nothing here;
+   * `looked`: how often it has looked for a better path.
+   */
+  session(userId: string): Promise<{ id: string; confirmed: boolean; initiator: boolean; path?: string; free?: boolean; looked?: number } | null>;
+  /** Look for a better path of this link while it runs, also where the present one is as good as it gets. */
+  seekPath(userId: string): Promise<boolean>;
   /** A fresh connection to this neighbor, with the candidate types it ended on. */
   reconnect(userId: string, timeoutMs: number): Promise<{ ok: boolean; ms: number; initiator: boolean; error?: string; local?: string; remote?: string }>;
   gossipNow(): Promise<void>;
@@ -118,7 +124,17 @@ export function localPeerHostTestHooks(host: PeerHost): PeerHostTestHooks {
   return {
     session: async (userId) => {
       const session = sessionOf(userId);
-      return session ? { id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true, initiator: session.isInitiator === true } : null;
+      if (!session) return null;
+      const pair = await session.getSelectedCandidatePair?.();
+      return {
+        id: String(session.secureSessionId || ''), confirmed: session.secureSessionConfirmed === true, initiator: session.isInitiator === true,
+        ...(pair ? { path: `${pair.localType ?? '?'}/${pair.remoteType ?? '?'}` } : {}), free: session.overFreeNetwork?.() === true, looked: session.lookedForPaths ?? 0,
+      };
+    },
+    seekPath: async (userId) => {
+      const session = sessionOf(userId);
+      await session?.seekFreePath?.({ always: true });
+      return !!session;
     },
     reconnect: async (userId, timeoutMs) => {
       const session = sessionOf(userId);

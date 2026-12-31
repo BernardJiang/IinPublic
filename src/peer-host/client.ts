@@ -243,6 +243,7 @@ export class RemotePeerHost implements PeerHostClient, DmNodePort {
     return {
       session: (userId) => call({ method: 'testSession', args: [userId] }),
       reconnect: (userId, timeoutMs) => call({ method: 'testReconnect', args: [userId, timeoutMs] }),
+      seekPath: (userId) => call({ method: 'testSeekPath', args: [userId] }),
       gossipNow: () => call({ method: 'nearbyGossipNow', args: [] }),
       aliveCheckNow: () => call({ method: 'nearbyAliveCheckNow', args: [] }),
       nearbyDiagnostics: () => call({ method: 'nearbyDiagnostics', args: [] }),

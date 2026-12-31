@@ -344,7 +344,7 @@ const commonEnv = {
 // Minutes per job as measured in the sweep of 2026-12-29. They only decide the order and the expected time.
 const JOB_MINUTES = {
   'mixed-release': 2.3, 'match-chat': 1.7, 'closed-phones': 2.8, 'cellular-wifi': 0.9, 'offline-nearby': 1.7, 'online-nearby': 1.6,
-  'cellular-both': 1.4, 'free-network': 1.5, 'unattended-answer': 4.8, 'auto-exchange': 2.8, 'follows-location': 2.4, 'leaves-place': 3.1,
+  'cellular-both': 1.4, 'free-network': 2.6, 'link-moves': 2, 'unattended-answer': 4.8, 'auto-exchange': 2.8, 'follows-location': 2.4, 'leaves-place': 3.1,
   'screen-off-location': 2.1, 'dm-recovery': 4, 'back-key': 3.1, 'interrupted-file': 2.8, 'room-leave': 2, 'place-refusals': 2.1,
   'starter-tags': 2.6, mismatch: 1.5, 'backup-file': 3.3, 'profile-rows': 1.5, 'unattended-match-share': 1.5, 'match-alert': 1.4,
   sleep: 1.2, resync: 0.8, place: 1, deal: 1.1, 'stay-out': 0.7, x3: 1.9, custody: 1.4, lifecycle: 1.4, directional: 0.9, 'boot-talk': 0.4,
@@ -550,6 +550,14 @@ try {
           E2E_REAL_ANDROID_FREE_NETWORK: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1],
         }), { beside: 'quiet singles' });
       } else omissions.push('free network gate 64 (no selected phone has a ready SIM and Google\'s check for internet)');
+      if (cellular) {
+        // Huawei phones first: they end mobile data within a second of joining a Wi-Fi network, the hardest case.
+        const simsByCare = [...sims.filter(usesHuaweiCheck), ...sims.filter((sim) => !usesHuaweiCheck(sim))];
+        nativeJob('link-moves', 'an exchange over mobile data goes on over the Wi-Fi the phone joins', ['65-android-link-moves-to-wifi'],
+          simsByCare.flatMap((sim) => (wifiPeers.length ? wifiPeers : serials.filter((serial) => serial !== sim)).map((peer) => [sim, peer])), (phones) => ({
+            E2E_REAL_ANDROID_LINK_MOVES: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1],
+          }), { beside: 'quiet singles' });
+      } else omissions.push('link move gate 65 (no selected phone has a ready SIM)');
 
       // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
       // its headcount assertions start without leftover presences.
@@ -730,7 +738,7 @@ try {
       for (const job of jobs) job.minutes ??= JOB_MINUTES[job.id] ?? 1.5;
       // Jobs that must run one after another decide how long the sweep takes. First of them the ones that
       // want no second pair beside them, before other pairs are under way; then the closed phones and the groups.
-      const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'free-network', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
+      const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'free-network', 'link-moves', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
       const turn = (job) => (inTurn.includes(job.id) ? inTurn.indexOf(job.id) : inTurn.length);
       jobs.sort((one, other) => turn(one) - turn(other));
 

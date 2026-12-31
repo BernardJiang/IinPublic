@@ -175,7 +175,9 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   network and cheap network cost automatically." The rule is in the specification (§29.6, REQ-CONN-01 to 07); until now only the search for people followed it, not the links that carry Talks, messages and files.
   Order: the same Wi-Fi or a Wi-Fi Direct group, then the internet over Wi-Fi or cable, then mobile data, then the relay server.
   - [x] Mobile data ranks after every free network, and two phones on a Wi-Fi network without internet use it ([1.0.528](completed.md#free-network-2026-12-31)).
-  - [ ] **Move a running link** when a free network appears: today it stays on mobile data until it has been unused for 30 seconds, longer in an open chat.
+  - [x] A running link moves when a free network appears, and an exchange goes on without losing a Talk ([1.0.530](completed.md#link-moves-2026-12-31)). After leaving the Wi-Fi the link over mobile data is there in
+    2 to 6 seconds instead of up to 53 ([BUG-52](completed.md#bug-52)).
+  - [ ] In one of five runs with the PH-1 that link took 15 seconds: the phones knew each other's addresses after 0.9 seconds and got through after 13.6. Find out why, with a log of the single tries.
   - [ ] **Both on mobile data and close by, much to send** (a first exchange of hundreds of Talks, files): is a Wi-Fi Direct group worth its battery, and from which amount on? The search over Bluetooth and Wi-Fi Direct already
     runs on mobile data; the separate move of a running link (OPEN-36) is built but switched off.
   - [ ] On such a Wi-Fi, a phone without internet at all (a tablet without a SIM) is found over Bluetooth and Wi-Fi Direct; the search in the Wi-Fi itself still goes out over mobile data.

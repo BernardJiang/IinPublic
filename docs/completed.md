@@ -2,6 +2,42 @@
 
 Last updated 2026-12-31
 
+<a id="link-moves-2026-12-31"></a>
+## 2026-12-31 — An exchange moves to Wi-Fi by itself when the phone joins one (FEAT-15, second part; 1.0.530, not released)
+
+Owner: "If two phones can connect through cellular and wifi, it should automatically use wifi for talk exchange." Until now that held for new links only: one in use stayed on mobile data.
+
+- **The link moves while it goes on working** (`p2p-path-move.ts`). Android tells the node at once that the phone has joined a Wi-Fi network, or a Wi-Fi Direct group. Both sides then look for their addresses again and try them (an ICE
+  restart), also between a phone and a browser. A link that is already direct and free stays as it is. An app from before this version does not know the new message; its link stays where it is, as before.
+- **The old path must last until then.** Android sends everything over the network it uses for the internet, so a link over mobile data was cut the moment a Wi-Fi was joined, although mobile data stays for about 30 seconds just for such
+  cases. Its connections are now tied to mobile data (`SocketTie`), as those on a Wi-Fi without internet are to that Wi-Fi. This does not keep mobile data on any longer, and it is not done with a VPN.
+  A tied connection is tied anew when the phone joins a network: off a Wi-Fi and back on it the address is the same, but the old network is gone.
+- **Leaving a Wi-Fi without internet:** in three of four runs the link itself went on over mobile data; in the other it was lost and a new one was made.
+- **What the two sides tell each other** goes over the link and through the hub. Behind many waiting Talks the link alone took 10 seconds.
+- **A Huawei P30** ends mobile data 0.6 seconds after joining, and often leaves the Wi-Fi once more for 1 to 9 seconds. There a new link may be needed; an attempt under way is then begun anew instead of waiting its full 25 seconds.
+
+<a id="bug-52"></a>
+### BUG-52: after leaving the Wi-Fi, a phone was without a link for up to 53 seconds
+
+Found in the same runs. The released versions have it too; there the relay server may help out, which these tests do without.
+
+- **The names of our address servers** were looked up through the Wi-Fi that was gone: 5.3 seconds without an answer. A name found before is now taken from memory when the answer takes longer than 0.3 seconds (`server-addresses.ts`).
+- **An address that did not answer within 0.75 seconds was never tried again** by the library in a phone's node, although two phones behind routers get through only while both are trying. Now it is tried every second, as browsers do.
+
+**Measured** with two phones that send each other a Talk every 0.7 seconds; the first one leaves its Wi-Fi and later joins it again. Every Talk arrived.
+
+| First phone, both Android 10 | Without a link after leaving the Wi-Fi | On the Wi-Fi after joining it | Longest pause after joining | Mobile data afterwards |
+|---|---|---|---|---|
+| PH-1, before each fix | 27 and three times 53 s | 8 and 12 s, a new link | 10 and 15 s | 0.5 KB at most |
+| PH-1, 1.0.530, 4 runs | 2.3, 2.9, 5.6 and once 15.1 s | 0.6 to 1.0 s, the same link | 1.6 to 2.3 s | 5 KB |
+| PH-1, 1.0.530, a Wi-Fi without internet, 4 runs | the link stayed (3 runs); a new link, time not measured (1 run) | 0.5 to 0.8 s, the same link | 2.1 to 3.3 s | 16 to 17 KB |
+| P30 (Huawei), 1.0.530, 3 runs | 4.6 s (measured once) | 0.7 to 3.5 s, a new link | 5.6 s | 0 |
+
+The 15.1 seconds are not explained yet: both phones knew each other's addresses after 0.9 seconds and got through after 13.6. It is open in the TODO list.
+
+- **Tests:** `p2p-path-move.test.ts` (two real links that move while messages go both ways: none lost, no pause over a second), `mobile-data-just-up.test.ts`, `network-rank.test.ts`, `phone-path/51` (phone and phone, phone and browser),
+  `native-app/64` and, new in the phone sweep, `native-app/65`.
+
 <a id="saved-map-2026-12-31"></a>
 ## 2026-12-31 — The map stays on the device, and nothing waits for it (1.0.529, not released)
 
@@ -29,7 +65,7 @@ Owner: "If two phones can connect through cellular and wifi, it should automatic
 - **Two gaps.** The part of the node that makes the links ranked the network that carries the internet first, also when that is mobile data. And on a Wi-Fi network without internet, Android sends everything over
   mobile data, also what is meant for a phone in the same room.
 - **Now** an address on mobile data comes last among a phone's own addresses, so any free network between two phones wins: the same Wi-Fi or a Wi-Fi Direct group. And where Android has turned away from the Wi-Fi network,
-  the node has its connections there tied to it (`WifiSocketTie`), which Android allows for each connection. The internet stays on mobile data.
+  the node has its connections there tied to it (`SocketTie`), which Android allows for each connection. The internet stays on mobile data.
 - **Measured** on two phones, 20 Talks: before 0.5 KB over Wi-Fi and 386 KB over mobile data, now 392–397 KB over Wi-Fi and 2–3 KB over mobile data.
 - **Tests:** `network-rank.test.ts` (the rank in what a phone really sends; which connections are tied), `native-app/64`, new in the phone sweep.
 

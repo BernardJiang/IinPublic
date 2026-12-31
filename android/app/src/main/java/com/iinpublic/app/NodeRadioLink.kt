@@ -54,8 +54,8 @@ internal class NodeRadioLink(
         heard.offer(JSONObject().put("name", name).put("detail", detail))
     }
 
-    /** The radios' state changed: tell the node now. */
-    fun changed() { heard.offer(JSONObject()) }
+    /** The radios' state changed: tell the node now, or `atOnce` without waiting for what else changes with it. */
+    fun changed(atOnce: Boolean = false) { heard.offer(JSONObject().put("atOnce", atOnce)) }
 
     private fun takeCommands() {
         var epoch = ""
@@ -82,7 +82,7 @@ internal class NodeRadioLink(
     private fun postHeard() {
         while (running) {
             val first = heard.poll(30, TimeUnit.SECONDS) ?: continue
-            pause(BATCH_MS)
+            if (!first.optBoolean("atOnce")) pause(BATCH_MS)
             val batch = mutableListOf(first)
             heard.drainTo(batch)
             if (!running) return

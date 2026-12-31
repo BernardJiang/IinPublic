@@ -34,17 +34,21 @@ export function onWifi(address: string, interfaces?: NodeJS.Dict<os.NetworkInter
   return !!name && isWifiInterface(name);
 }
 
+/** Whether this address of the phone belongs to its mobile data. */
+export function onMobileData(address: string, interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>): boolean {
+  if (!interfaces) {
+    try { interfaces = os.networkInterfaces(); } catch { return false; }
+  }
+  const name = interfaceOf(address, interfaces);
+  return !!name && isMobileInterface(name);
+}
+
 /**
  * Gives an address on mobile data the last place among those of its kind; every other one stays as it
  * is. `earlier` keeps two mobile addresses apart (IPv4 and IPv6), as each needs a priority of its own.
  */
 export function rankByCost(address: RankedAddress, earlier: number, interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]>): boolean {
-  if (address.type !== 'host') return false;
-  if (!interfaces) {
-    try { interfaces = os.networkInterfaces(); } catch { return false; }
-  }
-  const name = interfaceOf(address.host, interfaces);
-  if (!name || !isMobileInterface(name)) return false;
+  if (address.type !== 'host' || !onMobileData(address.host, interfaces)) return false;
   address.priority += (Math.max(1, MOBILE_LOCAL_PREFERENCE - earlier) - localPreferenceOf(address.priority)) * 256;
   return true;
 }

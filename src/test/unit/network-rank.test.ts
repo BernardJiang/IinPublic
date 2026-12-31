@@ -78,34 +78,53 @@ describe('what a phone tells the other one', () => {
     expect((await sentFrom('wlan0')).preference).toBeGreaterThan(MOBILE_LOCAL_PREFERENCE);
   });
 
-  (mine ? it : it.skip)('names the socket on its Wi-Fi address, and no other, so that it can be kept on the Wi-Fi network', async () => {
-    const named: Array<[number, number]> = [];
-    installNodeWebRtcGlobals({ onWifiSocket: (fd, port) => { named.push([fd, port]); } });
+  (mine ? it : it.skip)('names the socket on its Wi-Fi or mobile address, and no other, so that it can be kept on that network', async () => {
+    const named: Array<[number, number, string]> = [];
+    installNodeWebRtcGlobals({ onPhoneSocket: (fd, port, network) => { named.push([fd, port, network]); } });
     try {
-      await sentFrom('rmnet_data0');
       await sentFrom('p2p-wlan0-0');
       expect(named).toEqual([]);
-      const { port } = await sentFrom('wlan0');
-      expect(named).toEqual([[expect.any(Number), port]]);
-      expect(named[0]![0]).toBeGreaterThan(2);
+      const [wifi, mobile] = [await sentFrom('wlan0'), await sentFrom('rmnet_data0')];
+      expect(named).toEqual([[expect.any(Number), wifi.port, 'wifi'], [expect.any(Number), mobile.port, 'mobile']]);
+      for (const [fd] of named) expect(fd).toBeGreaterThan(2);
     } finally { installNodeWebRtcGlobals(); }
+  });
+
+  // Off a Wi-Fi without internet and on it again: the same address, but the network it was tied to is gone (native-app/64).
+  (mine ? it : it.skip)('names a socket it keeps again when the phone joins a network, and when the link looks for another path', async () => {
+    const named: number[] = [];
+    installNodeWebRtcGlobals({ onPhoneSocket: (_fd, port) => { named.push(port); } });
+    const pc: any = new __test.NodeRTCPeerConnection({ iceServers: [] });
+    const spy = jest.spyOn(os, 'networkInterfaces').mockReturnValue({ wlan0: [{ address: mine!, netmask: '255.255.255.0', family: 'IPv4', mac: '02:00:00:00:00:02', internal: false, cidr: `${mine}/24` }] });
+    try {
+      pc.createDataChannel('test');
+      await pc.setLocalDescription(await pc.createOffer());
+      for (let turn = 0; !named.length && turn < 200; turn += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(named).toHaveLength(1);
+      await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+      expect(named).toEqual([named[0], named[0]]);
+      pc.tieSocketsAgain();
+      expect(named).toEqual([named[0], named[0], named[0]]);
+    } finally { spy.mockRestore(); await pc.close(); installNodeWebRtcGlobals(); }
   });
 });
 
-describe('a phone on a Wi-Fi network without internet', () => {
-  const asked = async (transports: string[]) => {
-    const radio = new NativeRadioLink();
-    await radio.report({ snapshot: { at: 1, enabled: true, generation: 0, capabilities: {}, readiness: {}, wifiDirect: {}, networkPath: { transports }, measurements: {} } });
-    const kept = radio.keepOnWifi(41, 50_123);
-    return { kept, commands: (await radio.report({ waitMs: 0 })).commands.map(({ name, args }) => [name, ...args]) };
-  };
+describe('a socket of the phone', () => {
+  const report = (transports: string[]) => ({ snapshot: { at: 1, enabled: true, generation: 0, capabilities: {}, readiness: {}, wifiDirect: {}, networkPath: { transports }, measurements: {} } });
 
-  it('has the socket tied to that network, as Android sends everything over mobile data', async () => {
-    expect(await asked(['cellular'])).toEqual({ kept: true, commands: [['tieToWifi', 41, 50_123]] });
+  // The report can be from before the phone changed its network; Android's side knows (SocketTie).
+  it('is to be tied to the network of its address, whatever the last report says', async () => {
+    for (const transports of [['cellular'], ['wifi'], []]) {
+      const radio = new NativeRadioLink();
+      await radio.report(report(transports) as any);
+      radio.keepOnItsNetwork(41, 50_123);
+      expect((await radio.report({ waitMs: 0 })).commands.map(({ name, args }) => [name, ...args])).toEqual([['tieToItsNetwork', 41, 50_123]]);
+    }
   });
 
-  it('asks for nothing where the Wi-Fi carries the internet, or nothing is known', async () => {
-    for (const transports of [['wifi'], ['wifi', 'cellular'], []]) expect(await asked(transports)).toEqual({ kept: false, commands: [] });
-    expect(new NativeRadioLink().keepOnWifi(41, 50_123)).toBe(false);
+  it('is on a Wi-Fi without internet when Android has its internet over mobile data', async () => {
+    const without = async (transports: string[]) => { const radio = new NativeRadioLink(); await radio.report(report(transports) as any); return radio.internetOverMobileData(); };
+    expect(await Promise.all([['cellular'], ['wifi'], ['wifi', 'cellular'], []].map(without))).toEqual([true, false, false, false]);
+    expect(new NativeRadioLink().internetOverMobileData()).toBe(false);
   });
 });

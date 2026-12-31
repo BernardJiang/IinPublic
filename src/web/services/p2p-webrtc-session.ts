@@ -40,6 +40,7 @@ import {
 } from '../../shared/p2p-secure-session';
 
 import { fetchWithTimeout } from './fetch-with-timeout';
+import { PathMove, type PathMoveMessage } from './p2p-path-move';
 
 /** Every hub call here gives up after 5 s (docs/testing/gui-responsiveness-audit.md F16). */
 const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 5_000);
@@ -51,7 +52,9 @@ type SignalPayload =
   | { type: 'ice'; candidate: RTCIceCandidateInit | null; offerId?: string }
   /** The answering side rebuilt its connection and asks the offering side for a fresh offer. */
   /** `seen`: the last offer the asking side took (null: none yet; absent: an older app). */
-  | { type: 'restart'; requestId: string; at: number; seen?: string | null };
+  | { type: 'restart'; requestId: string; at: number; seen?: string | null }
+  /** See `sendPathMove`. `session`: the secure session it belongs to. */
+  | { type: 'path'; session: string; move: PathMoveMessage };
 
 /** A restart request older than this is a replay from the signaling queue, not a live request. */
 const RESTART_REQUEST_MAX_AGE_MS = 20_000;
@@ -171,7 +174,11 @@ type ConversationControlWirePayload = {
   metadata: Record<string, unknown>;
 };
 
+/** Both sides look for a better path of this link while it runs (`PathMove`). */
+type PathMoveWirePayload = { type: 'path'; move: PathMoveMessage };
+
 type ChannelFramePayload =
+  | PathMoveWirePayload
   | HandshakeWirePayload
   | LinkUpgradeWirePayload
   | DmWirePayload
@@ -743,6 +750,52 @@ export class P2PConversationSession {
     }
   }
 
+  private readonly pathMove = new PathMove({
+    offers: () => this.config.isInitiator,
+    connection: () => (this._state === 'connected' && this.secureSessionConfirmed ? this.pc : null),
+    pair: () => this.getSelectedCandidatePair(),
+    send: (move) => this.sendPathMove(move),
+    log: (line) => console.info(`[p2p] ${this.config.conversationId.slice(-8)} ${line}`),
+  });
+  /**
+   * Over the link, and through the hub like the offer that made the link; the first to arrive counts.
+   * Behind many Talks on a slow line the link took 10 s, and its old path can end at this very moment
+   * (PH-1 and P30 on mobile data, native-app/65). On a Wi-Fi network without internet there may be no hub.
+   */
+  private async sendPathMove(move: PathMoveMessage): Promise<void> {
+    if (this.secureSessionId) {
+      void this.postSignal('connection-state', { type: 'path', session: this.secureSessionId, move }).catch(() => undefined);
+    }
+    await this.sendChannelFrame({ type: 'path', move });
+  }
+
+  /** A network appeared while this link was up but the other side not verified yet. */
+  private seekPathWhenUp = false;
+
+  /**
+   * This device has joined a network that costs nothing (FEAT-15): a link that runs over mobile data
+   * or a relay looks for a path over it, without a break. One that is direct and free stays as it is.
+   */
+  async seekFreePath(options: { always?: boolean } = {}): Promise<void> {
+    const up = this._state === 'connected' && this.secureSessionConfirmed;
+    if (this._state === 'failed') this.lastFailedAt = null; // dial again without waiting: it is another network now
+    // An attempt under way is begun anew: it does not have this network's address, and what it opened while
+    // there was no network stays dead. A P30 leaves its Wi-Fi for a moment and joins it again: such an
+    // attempt then waited its full 25 s (native-app/65).
+    if (this._state === 'connecting') return this.reconnect();
+    this.seekPathWhenUp = !up && this._state === 'connected';
+    (this.pc as { tieSocketsAgain?: () => void } | null)?.tieSocketsAgain?.();
+    if (!up || (!options.always && this.overFreeNetwork())) return;
+    await this.pathMove.seek();
+  }
+
+  get lookedForPaths(): number { return this.pathMove.looked; }
+
+  /** The link is direct and costs nothing here; only a phone's node can tell. */
+  overFreeNetwork(): boolean {
+    return (this.pc as { overFreeNetwork?: () => boolean } | null)?.overFreeNetwork?.() === true;
+  }
+
   /**
    * OPEN-36: RTCConfiguration for every RTCPeerConnection this session creates from now on (null =
    * the default STUN/TURN list). The Wi-Fi Direct upgrade sets a relay-only config that points at
@@ -1259,6 +1312,7 @@ export class P2PConversationSession {
    */
   private closeTransport(cancelError?: Error): void {
     this.transportGeneration += 1;
+    this.pathMove.stop();
     // Nearby releases idle links and can immediately reopen the cached session. Retire both
     // timers with the old attempt: otherwise its timeout closes the replacement connection.
     this.cancelConnectAttempt?.(cancelError);
@@ -1362,6 +1416,7 @@ export class P2PConversationSession {
   private async start(): Promise<void> {
     if (this._state === 'connecting' || this._state === 'connected') return;
     this.leaveStandby();
+    this.seekPathWhenUp = false;
     const generation = this.transportGeneration;
     this.resetSecureSession();
     this.setState('connecting');
@@ -1385,6 +1440,7 @@ export class P2PConversationSession {
     pc.onicecandidate = (event) => {
       if (this.pc !== pc) return;
       if (!event.candidate) return;
+      if (this.pathMove.takes(pc, event.candidate.toJSON())) return;
       this.noteAddress('local', event.candidate.candidate);
       void this.postSignal('ice-candidate', {
         type: 'ice',
@@ -1395,6 +1451,11 @@ export class P2PConversationSession {
     pc.onconnectionstatechange = () => {
       if (this.pc !== pc) return;
       const cs = pc.connectionState;
+      const waitMs = cs === 'disconnected' ? this.pathMove.mayComeBackMs(pc) : 0;
+      if (waitMs > 0) {
+        setTimeout(() => { if (this.pc === pc && pc.connectionState === 'disconnected') pc.onconnectionstatechange?.(new Event('connectionstatechange')); }, waitMs + 50);
+        return;
+      }
       if (cs === 'connected') {
         this.markTransportConnected();
       } else if (cs === 'failed' || cs === 'closed' || cs === 'disconnected') {
@@ -1941,9 +2002,11 @@ export class P2PConversationSession {
       if (frame.sessionId !== this.secureSessionId) return this.drop('confirm-other-session');
       this.secureSessionConfirmed = true;
       this.clearSecureHandshakeWatchdog();
+      if (this.seekPathWhenUp) void this.seekFreePath().catch(() => undefined);
       return;
     }
     if (!this.secureSessionConfirmed || frame.type === 'handshake') return;
+    if (frame.type === 'path') return this.pathMove.receive(frame.move);
     if (frame.type === 'ledger-state') {
       await this.handleLedgerState(frame.feeds || {});
       return;
@@ -2080,6 +2143,10 @@ export class P2PConversationSession {
 
   private async handleRemoteSignal(payload: SignalPayload, sentAt = Date.now()): Promise<void> {
     if (!this.pc) return;
+    if (payload.type === 'path') {
+      if (payload.session === this.secureSessionId) await this.pathMove.receive(payload.move);
+      return;
+    }
     if (payload.type === 'restart') {
       if (!this.config.isInitiator || this.handledRestarts.has(payload.requestId)) return;
       if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
