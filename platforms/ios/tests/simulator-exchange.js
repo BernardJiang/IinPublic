@@ -250,7 +250,37 @@ async (scenario) => {
       gun.putPrivate = putPrivate;
       observer.disconnect();
     }
-    return { ...evidence, conversationId, sent, receivedAt };
+    let attachment;
+    if (scenario.nativeMedia) {
+      step = 'share a file in the native chat';
+      const name = `Simulator ${scenario.run}.txt`;
+      const reportError = console.error;
+      let shareError = '';
+      try {
+        if (scenario.role === 'A') {
+          const input = select('#conversation-attach-input');
+          console.error = (label, error, ...rest) => {
+            if (label === 'Failed to share media link:') shareError = String(error?.message || error);
+            reportError.call(console, label, error, ...rest);
+          };
+          const files = new DataTransfer();
+          files.items.add(new File([`IinPublic native attachment ${scenario.run}`], name, { type: 'text/plain' }));
+          input.files = files.files;
+          check(input.files?.[0]?.name === name, 'WebKit did not assign the sample file to the composer');
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        const tile = await eventually('the attachment ready to open in the chat', () => {
+          check(!shareError, shareError);
+          return [...document.querySelectorAll('#conversation-messages [data-local-ready="1"]')]
+            .find((node) => node.dataset.ipfsName === name);
+        }, 45_000);
+        attachment = tile.dataset.ipfsCid;
+        check(attachment, 'Chat did not expose the delivered file reference');
+      } finally {
+        console.error = reportError;
+      }
+    }
+    return { ...evidence, conversationId, sent, receivedAt, ...(attachment ? { attachment } : {}) };
   } catch (error) {
     return { error: `${step}: ${error.message}` };
   }

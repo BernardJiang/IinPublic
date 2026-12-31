@@ -18,6 +18,8 @@ import { bindGraphPageBack, graphPageHtml } from './graph-pages';
 import { graphOpenAttrs } from './graph-open';
 import type { ReplyScope } from './graph-focus';
 import type { UiTranslationKey } from './ui-translations';
+import { appBarIcon } from './app-bar-icons';
+import { canShareIosTalk, shareIosTalk } from '../services/ios-app-ui';
 import {
   buildSurveyFollowUpDraft,
   createSurveyQuestionLabel,
@@ -79,10 +81,15 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   // One page per Talk (UI-21): what I wrote, what came back, and Edit in the top bar. A tag has
   // nothing to edit: it is liked or passed.
   const canEdit = !!options.edit && talkType !== 'tag' && !!entry?.fullTalk && ['created', 'copied'].includes(String(entry.role));
+  const shareLabel = escapeHtml(text('shareTalkLink'));
+  const shareButton = entry?.role === 'created' && canShareIosTalk()
+    ? `<button type="button" class="header-btn" id="share-talk-link-btn" aria-label="${shareLabel}">${appBarIcon('share')}</button>`
+    : '';
+  const editButton = canEdit ? `<button type="button" class="header-btn" id="talk-page-edit-btn" data-testid="talk-page-edit-btn" title="${text('editorEditTitle')}" aria-label="${text('editorEditTitle')}">✏️</button>` : '';
   modal.innerHTML = graphPageHtml({
     titleHtml: escapeHtml(title),
     subtitleHtml: escapeHtml((entry && options.facts?.(entry))?.filter(Boolean).join(' · ') || (isSurvey ? text('surveyAnalyticsTitle') : text('talksResults'))),
-    ...(canEdit ? { barHtml: `<button type="button" class="header-btn" id="talk-page-edit-btn" data-testid="talk-page-edit-btn" title="${text('editorEditTitle')}" aria-label="${text('editorEditTitle')}">✏️</button>` } : {}),
+    barHtml: shareButton + editButton,
     backId: 'survey-stats-close-btn',
     backText: text('graphBack'),
     bodyId: 'survey-stats-body',
@@ -119,6 +126,17 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
     formatText,
     downloadCsv,
   });
+  if (shareButton) {
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    modal.querySelector('#survey-stats-body')?.prepend(status);
+    const button = modal.querySelector<HTMLButtonElement>('#share-talk-link-btn')!;
+    button.addEventListener('click', () => {
+      void shareIosTalk(talkId, button).catch(() => false).then((presented) => {
+        status.textContent = presented ? '' : text('shareTalkUnavailable');
+      });
+    });
+  }
 }
 
 export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboardOptions): void {

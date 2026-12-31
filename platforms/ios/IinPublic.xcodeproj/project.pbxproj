@@ -8,14 +8,26 @@
 
 /* Begin PBXBuildFile section */
 		0A149328E26327C5A2F22C39 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 70756B57D0C81B2190A5621B /* Assets.xcassets */; };
+		1491834CE79F91EA25D35A7B /* AppleConnectivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52358137155B24673C3563EA /* AppleConnectivityBridge.swift */; };
+		37C0F8942B4CCF77E8FF3877 /* AppleCustodyBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22147A671A8B8943A5B9EB8B /* AppleCustodyBridge.swift */; };
 		3E82342C61D3A5D5B0D821FD /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FB07462AF4E39AC7129F0F8 /* AppDelegate.swift */; };
+		5F202B84555C1B5FD5964A6B /* NativeGUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30E4531CE4CE6DC4CE98C53D /* NativeGUITests.swift */; };
 		61588FC55EE9A9A836713334 /* NodeRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2006AEA78D9BA4E32A03D42B /* NodeRunner.swift */; };
 		71C4657749102521A9B40AE5 /* NodeMobile.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 4F6E41859CA373109B191584 /* NodeMobile.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		740625051DCF0B1CB0BB6F1B /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 688BF6D758D58BF982736686 /* ViewController.swift */; };
-		A11E00000000000000000001 /* AppleConnectivityBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11E00000000000000000002 /* AppleConnectivityBridge.swift */; };
-		A11E00000000000000000003 /* AppleCustodyBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11E00000000000000000004 /* AppleCustodyBridge.swift */; };
 		7BAF20667774DFA1C9BD5E2A /* NodeMobile.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4F6E41859CA373109B191584 /* NodeMobile.xcframework */; };
+		A7A6AC28B40B273B07D81E7F /* AppleAppBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B31E95F89863AEAB9A79A5B /* AppleAppBridge.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		F824E982B098A28E7F79EEF8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = F634A0CA58DC47A5E0B99AA4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 246E5FD796A1EAD5233CE233;
+			remoteInfo = IinPublic;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		D64B589AE702102C06AB1177 /* Embed Frameworks */ = {
@@ -33,14 +45,17 @@
 
 /* Begin PBXFileReference section */
 		073FEB2062B784DCE8801BBC /* NodeMobile-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "NodeMobile-Bridging-Header.h"; sourceTree = "<group>"; };
+		1B31E95F89863AEAB9A79A5B /* AppleAppBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAppBridge.swift; sourceTree = "<group>"; };
 		2006AEA78D9BA4E32A03D42B /* NodeRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NodeRunner.swift; sourceTree = "<group>"; };
+		22147A671A8B8943A5B9EB8B /* AppleCustodyBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCustodyBridge.swift; sourceTree = "<group>"; };
+		30E4531CE4CE6DC4CE98C53D /* NativeGUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeGUITests.swift; sourceTree = "<group>"; };
 		4F6E41859CA373109B191584 /* NodeMobile.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = NodeMobile.xcframework; path = Frameworks/NodeMobile.xcframework; sourceTree = "<group>"; };
+		52358137155B24673C3563EA /* AppleConnectivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleConnectivityBridge.swift; sourceTree = "<group>"; };
 		688BF6D758D58BF982736686 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		70756B57D0C81B2190A5621B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		9FB07462AF4E39AC7129F0F8 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		B88F4A409CF55015824DF91E /* IinPublic.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = IinPublic.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		A11E00000000000000000002 /* AppleConnectivityBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleConnectivityBridge.swift; sourceTree = "<group>"; };
-		A11E00000000000000000004 /* AppleCustodyBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleCustodyBridge.swift; sourceTree = "<group>"; };
+		EBB8BBD00D8E2C907119FBD7 /* IinPublicUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = IinPublicUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -61,6 +76,7 @@
 				70756B57D0C81B2190A5621B /* Assets.xcassets */,
 				073FEB2062B784DCE8801BBC /* NodeMobile-Bridging-Header.h */,
 				BD9F1CB48643942CAEE02473 /* IinPublic */,
+				C2B32E5BC32B7DF737630F5F /* UITests */,
 				5DE95DBFD6184607DC06A25B /* Frameworks */,
 				6DA399459B90044A98FCD9BF /* Products */,
 			);
@@ -78,6 +94,7 @@
 			isa = PBXGroup;
 			children = (
 				B88F4A409CF55015824DF91E /* IinPublic.app */,
+				EBB8BBD00D8E2C907119FBD7 /* IinPublicUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -86,12 +103,21 @@
 			isa = PBXGroup;
 			children = (
 				9FB07462AF4E39AC7129F0F8 /* AppDelegate.swift */,
+				1B31E95F89863AEAB9A79A5B /* AppleAppBridge.swift */,
+				52358137155B24673C3563EA /* AppleConnectivityBridge.swift */,
+				22147A671A8B8943A5B9EB8B /* AppleCustodyBridge.swift */,
 				2006AEA78D9BA4E32A03D42B /* NodeRunner.swift */,
 				688BF6D758D58BF982736686 /* ViewController.swift */,
-				A11E00000000000000000002 /* AppleConnectivityBridge.swift */,
-				A11E00000000000000000004 /* AppleCustodyBridge.swift */,
 			);
 			path = IinPublic;
+			sourceTree = "<group>";
+		};
+		C2B32E5BC32B7DF737630F5F /* UITests */ = {
+			isa = PBXGroup;
+			children = (
+				30E4531CE4CE6DC4CE98C53D /* NativeGUITests.swift */,
+			);
+			path = UITests;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -101,7 +127,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 258E86FC6DDD4C28597ECE2D /* Build configuration list for PBXNativeTarget "IinPublic" */;
 			buildPhases = (
-				5519FA0DCED3AE33D206BB95 /* Stage Shared Node Project */,
+				49CC33F32DA9AA37078D095D /* Stage Shared Node Project */,
 				7371EF9D50DB027F87B2F084 /* Sources */,
 				426A6821AD69C0BD7E3F2D58 /* Resources */,
 				1E3CC32AC0F9316DEC1E3D62 /* Frameworks */,
@@ -118,6 +144,24 @@
 			productReference = B88F4A409CF55015824DF91E /* IinPublic.app */;
 			productType = "com.apple.product-type.application";
 		};
+		5A7FE72B1984B14205D7A518 /* IinPublicUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DB75B7427662D2CAD4EF105F /* Build configuration list for PBXNativeTarget "IinPublicUITests" */;
+			buildPhases = (
+				C9D2945B47C2A088654E17F1 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4B43D0BD6194ECE90ADAF6B4 /* PBXTargetDependency */,
+			);
+			name = IinPublicUITests;
+			packageProductDependencies = (
+			);
+			productName = IinPublicUITests;
+			productReference = EBB8BBD00D8E2C907119FBD7 /* IinPublicUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -129,6 +173,10 @@
 				TargetAttributes = {
 					246E5FD796A1EAD5233CE233 = {
 						DevelopmentTeam = "";
+					};
+					5A7FE72B1984B14205D7A518 = {
+						DevelopmentTeam = "";
+						TestTargetID = 246E5FD796A1EAD5233CE233;
 					};
 				};
 			};
@@ -147,6 +195,7 @@
 			projectRoot = "";
 			targets = (
 				246E5FD796A1EAD5233CE233 /* IinPublic */,
+				5A7FE72B1984B14205D7A518 /* IinPublicUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -163,7 +212,7 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		5519FA0DCED3AE33D206BB95 /* Stage Shared Node Project */ = {
+		49CC33F32DA9AA37078D095D /* Stage Shared Node Project */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -174,7 +223,6 @@
 			inputPaths = (
 			);
 			name = "Stage Shared Node Project";
-			showEnvVarsInLog = 0;
 			outputFileListPaths = (
 			);
 			outputPaths = (
@@ -191,14 +239,31 @@
 			buildActionMask = 2147483647;
 			files = (
 				3E82342C61D3A5D5B0D821FD /* AppDelegate.swift in Sources */,
+				A7A6AC28B40B273B07D81E7F /* AppleAppBridge.swift in Sources */,
+				1491834CE79F91EA25D35A7B /* AppleConnectivityBridge.swift in Sources */,
+				37C0F8942B4CCF77E8FF3877 /* AppleCustodyBridge.swift in Sources */,
 				61588FC55EE9A9A836713334 /* NodeRunner.swift in Sources */,
 				740625051DCF0B1CB0BB6F1B /* ViewController.swift in Sources */,
-				A11E00000000000000000001 /* AppleConnectivityBridge.swift in Sources */,
-				A11E00000000000000000003 /* AppleCustodyBridge.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C9D2945B47C2A088654E17F1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5F202B84555C1B5FD5964A6B /* NativeGUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		4B43D0BD6194ECE90ADAF6B4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 246E5FD796A1EAD5233CE233 /* IinPublic */;
+			targetProxy = F824E982B098A28E7F79EEF8 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1B99B98C43418E3CE158EF06 /* Release */ = {
@@ -283,6 +348,42 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
+		};
+		5163AC4435AD04791ADFD59B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iinpublic.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = IinPublic;
+			};
+			name = Debug;
+		};
+		C7BCED6F91F0474AD5D24CB0 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.iinpublic.app.uitests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = IinPublic;
+			};
+			name = Release;
 		};
 		E94FDDAA9348C6831387D7EA /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -391,6 +492,15 @@
 			buildConfigurations = (
 				FE581D27F48DF9AC10CC64DB /* Debug */,
 				1B99B98C43418E3CE158EF06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DB75B7427662D2CAD4EF105F /* Build configuration list for PBXNativeTarget "IinPublicUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5163AC4435AD04791ADFD59B /* Debug */,
+				C7BCED6F91F0474AD5D24CB0 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;

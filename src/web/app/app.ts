@@ -24,6 +24,7 @@ import {
 } from '../services/web-chatroom-service';
 import { PlaceChatClient } from '../services/place-chat-client';
 import { WebTalkService } from '../services/web-talk-service';
+import { connectIosAppUI } from '../services/ios-app-ui';
 import { fetchActiveRooms, getRoomListSort } from '../services/active-rooms-client';
 import { BlockStatusCache } from '../services/block-status-cache';
 import { isPageHidden, throttleWhileHidden } from '../services/throttle-while-hidden';
@@ -54,7 +55,7 @@ import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
 import { setRememberedAnswersSource } from '../ui/remembered-answers';
 import { getMyTalk, getMyTalks, setMyTalks } from '../ui/my-talks-storage';
-import { invalidateTagPopularity } from '../ui/graph-focus';
+import { invalidateTagPopularity, openGraphPage } from '../ui/graph-focus';
 import { isUserScrolling } from '../ui/user-scrolling';
 import { applyTalkRevisionToAnsweredCopy } from '../ui/talk-completion';
 import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-selection';
@@ -1953,6 +1954,7 @@ export class IinPublicApp {
     restoreLastTab();
     this.uiManager.showFirstRunWalkthroughIfNeeded();
     this.checkForPendingIdentityLinkFragment();
+    void connectIosAppUI((id) => { void this.openNativeTalkLink(id); }).catch(() => undefined);
     // TODO §J — publish this identity's signed pub→epub binding on every boot so a
     // linked device can encrypt a handoff *to* this identity without needing to already
     // know its app-level userId (see web-device-handoff-service.ts's own doc comment).
@@ -2015,6 +2017,36 @@ export class IinPublicApp {
       this.uiManager.openLinkedDevicesWithCode(parsed.code);
     } catch {
       /* non-fatal — same-device shortcut is a convenience, never a boot blocker */
+    }
+  }
+
+  private async openNativeTalkLink(talkId: string): Promise<void> {
+    const activeEditor = document.getElementById('talk-editor-modal');
+    if (activeEditor) {
+      if (activeEditor.dataset.editingTalkId !== talkId) {
+        this.uiManager.showNotification(this.uiText('closeEditorForTalkLink'), 'info');
+      }
+      return;
+    }
+    const local = getMyTalk(talkId);
+    const stored = await this.coreRequest?.({ name: 'graph.talkBody', talkId }).catch(() => null);
+    const talk = { ...local?.fullTalk, ...stored, id: talkId } as Talk;
+    const owned = local?.role === 'created' || talk.authorId === this.currentUser?.id;
+    if (local?.role === 'ignored' || !talk.title || !Array.isArray(talk.questions) || (!owned && (
+      !talk.authorId || this.isTalkExpiredForDelivery(talk)
+      || (talk.isAdult && !this.currentUser?.reputation?.ageVerified)
+      || (await this.resolveBlockStatusEitherWay(talk.authorId).catch(() => true))
+    ))) {
+      this.uiManager.showNotification(this.uiText('talkLinkUnavailable'), 'info');
+      return;
+    }
+    if (document.getElementById('talk-editor-modal')) return;
+    document.getElementById('walkthrough-close-btn')?.click();
+    document.querySelector<HTMLElement>('.nav-btn[data-view="talks"]')?.click();
+    if (owned) {
+      openGraphPage({ kind: 'results', talkId });
+    } else {
+      this.uiManager.showTalkResponseDialog(talk, { skipAutoAnswer: true });
     }
   }
 

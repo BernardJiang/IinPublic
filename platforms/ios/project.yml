@@ -38,3 +38,24 @@ targets:
         showEnvVariablesInLog: false
         script: |
           /bin/sh "${PROJECT_DIR}/scripts/stage-node-project.sh"
+  IinPublicUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: IinPublic
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.iinpublic.app.uitests
+
+schemes:
+  IinPublic:
+    build:
+      targets:
+        IinPublic: all
+        IinPublicUITests: [test]
+    test:
+      targets: [IinPublicUITests]

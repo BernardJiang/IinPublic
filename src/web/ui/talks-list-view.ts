@@ -35,6 +35,7 @@ import { incomingSortTime } from './starter-talk-seeds';
 import type { TalkRowIntent } from './talks-row-gestures';
 import { talkGroupKeys } from './talk-groups';
 import { arrangeTalkGroups, bindTalkGroups, openChooseTalkGroup, toggleTalkGroup } from './talk-groups-view';
+import { canShareIosTalk } from '../services/ios-app-ui';
 
 /** A starter interest tag row, the local one or a person's copy in its place. */
 const isStarterTagRow = (cluster: any): boolean => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID || cluster?.starterSlot === true;
@@ -162,6 +163,7 @@ export function actOnTalkRow(row: HTMLElement, intent: TalkRowIntent, deps: Disp
         deps.setTalkDisabled(talkId, false);
         deps.showNotification(deps.t('talksBroadcastEnabled'), 'success');
       }
+      else if (isTag && role === 'created' && canShareIosTalk()) deps.showSurveyStatsDialog(talkId);
       // Already mine: a tap points at the ✕ (undo) instead of doing nothing (phone-path 10).
       else if (isTag) hintRowPass(row);
       return;

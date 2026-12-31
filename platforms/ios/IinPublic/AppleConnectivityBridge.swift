@@ -29,10 +29,14 @@ final class AppleConnectivityBridge: NSObject, WKScriptMessageHandler, CBCentral
             startBonjour(); startBluetooth()
         case "stop": stop()
         case "share":
-            guard let urlString = body["url"] as? String, let url = URL(string: urlString) else { return }
+            let origin = message.frameInfo.securityOrigin
+            guard message.frameInfo.isMainFrame, origin.protocol == "http",
+                  origin.host == NodeRunner.localURL.host, origin.port == NodeRunner.localPort,
+                  let urlString = body["url"] as? String, let url = URL(string: urlString),
+                  url.scheme == "https" else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, let controller = self.webView?.window?.rootViewController else { return }
-                controller.present(UIActivityViewController(activityItems: [url], applicationActivities: nil), animated: true)
+                let controller = self?.webView?.window?.rootViewController as? ViewController
+                controller?.presentShare(url)
             }
         default: emit(name: "iinpublic-nearby-status", detail: ["provider": "apple", "state": "failed", "reason": "unknown-action"])
         }

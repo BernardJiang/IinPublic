@@ -151,10 +151,10 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
         })
       : '';
     modal.innerHTML = `
-      <div class="modal-content size-xl modal-fullscreen talk-editor-shell">
+      <div class="modal-content size-xl modal-fullscreen talk-editor-shell" role="dialog" aria-modal="true" aria-labelledby="talk-editor-title">
         <div class="modal-header talk-editor-header">
           <div>
-            <h2 class="modal-title">${isEdit ? text('editorEditTitle', 'Edit Talk') : text('editorCreateTitle', 'Create a Talk')}</h2>
+            <h2 class="modal-title" id="talk-editor-title">${isEdit ? text('editorEditTitle', 'Edit Talk') : text('editorCreateTitle', 'Create a Talk')}</h2>
             <p class="talk-editor-promise">${text('editorPromise', 'Write conversations, not code.')}</p>
           </div>
           <div class="talk-editor-header-actions">
@@ -246,7 +246,7 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
           </div>
 
           <details class="talk-editor-more" id="talk-editor-more" ${isEdit ? 'open' : ''}>
-            <summary>${text('editorMoreOptions' as UiTranslationKey, 'More options')}</summary>
+            <summary><span>${text('editorMoreTalkOptions', 'More Talk options')}</span></summary>
             <div class="talk-editor-more-body">
           <div class="form-group talk-option-line" id="talk-options-group">
             <label class="form-label" for="talk-expires">${text('editorExpiration', 'Expiration')}</label>
@@ -282,10 +282,10 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
               <input type="checkbox" id="talk-is-adult" aria-label="${text('editorAdult', 'Adult content (18+) - only delivered to age-verified users')}" ${existingTalk?.isAdult ? 'checked' : ''}>
               <span class="talk-option-chip-face"><span aria-hidden="true">🔞</span> ${text('editorAdultShort', 'Adults')}</span>
             </label>
-            <label class="talk-option-chip" id="talk-attachment-group" style="display: ${isEdit ? 'none' : ''};" title="${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}">
-              <input type="file" id="talk-attachment-input" aria-label="${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}">
+            <input type="file" id="talk-attachment-input" hidden>
+            <button type="button" class="talk-option-chip talk-attachment-chooser" id="talk-attachment-group" ${isEdit ? 'hidden' : ''} title="${text('editorAttachment', 'Attach media (link shared automatically when someone matches)')}">
               <span class="talk-option-chip-face"><span aria-hidden="true">📎</span> <span id="talk-attachment-name">${text('editorMediaShort', 'Photo or file')}</span></span>
-            </label>
+            </button>
           </div>
           <div class="talk-editor-explain">
             <p>📣 ${text('editorSendChatroom', 'Public — exchanged automatically with people nearby')}</p>
@@ -556,7 +556,9 @@ export function showTalkEditorDialog(options: TalkEditorDialogOptions): void {
       updateFormForType();
     }
     tagPairCheckbox?.addEventListener('change', updateFormForType);
-    document.getElementById('talk-attachment-input')?.addEventListener('change', (event) => {
+    const attachmentInput = modal.querySelector<HTMLInputElement>('#talk-attachment-input');
+    modal.querySelector('#talk-attachment-group')?.addEventListener('click', () => attachmentInput?.click());
+    attachmentInput?.addEventListener('change', (event) => {
       const name = (event.target as HTMLInputElement).files?.[0]?.name;
       const shown = document.getElementById('talk-attachment-name');
       if (shown) shown.textContent = name || text('editorMediaShort', 'Photo or file');

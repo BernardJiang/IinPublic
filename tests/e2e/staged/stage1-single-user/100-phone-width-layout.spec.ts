@@ -96,6 +96,74 @@ test.describe('Windows on a 360 px wide phone', () => {
     await expect(field).toBeInViewport({ ratio: 1 });
   });
 
+  test('the Talk editor fits above a keyboard that only resizes the visual viewport', async () => {
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+    await page.locator('#talk-type').selectOption('flow');
+    const question = page.locator('.question-item').first();
+    const field = question.locator('.question-text');
+    await question.locator('.question-advanced').evaluate((more) => { (more as HTMLDetailsElement).open = true; });
+    await field.fill('Coffee meetup');
+
+    const shrinkVisibleArea = (height: number) => page.evaluate((visibleHeight) => {
+      const viewport = window.visualViewport!;
+      Object.defineProperty(viewport, 'height', { configurable: true, value: visibleHeight });
+      viewport.dispatchEvent(new Event('resize'));
+    }, height);
+    const shell = page.locator('.talk-editor-shell');
+    const header = page.locator('.talk-editor-header');
+    const actions = page.locator('.talk-editor-actions');
+    const fits = (height: number) => shell.evaluate((element, visibleHeight) => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.top >= 0 && bounds.bottom <= visibleHeight;
+    }, height);
+
+    // WKWebView leaves the layout viewport full-height and reduces only the visible area.
+    await shrinkVisibleArea(440);
+    await expect(page.locator('body')).toHaveClass(/keyboard-open/);
+    expect(await page.evaluate(() => innerHeight)).toBe(740);
+    expect(await fits(440)).toBe(true);
+    await expect(header).toBeVisible();
+    await expect(actions).toBeVisible();
+
+    await page.setViewportSize({ width: 740, height: 360 });
+    await shrinkVisibleArea(120);
+    await expect.poll(() => fits(120)).toBe(true);
+    await expect(header).toBeHidden();
+    await expect(actions).toBeHidden();
+    await expect(field).toHaveValue('Coffee meetup');
+    const form = page.locator('.talk-editor-form');
+    expect(await form.evaluate((element) => element.clientHeight)).toBeGreaterThanOrEqual(44);
+
+    await shrinkVisibleArea(360);
+    await expect(header).toBeVisible();
+    await expect(actions).toBeVisible();
+  });
+
+  test('large text fits the navigation and Talk editor in a narrow tablet window', async () => {
+    await page.setViewportSize({ width: 600, height: 740 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const tabs = page.locator('.bottom-nav .nav-btn');
+    await expect(tabs).toHaveText(['Places', 'Contacts', 'Talks', 'Me', 'Settings']);
+    const talks = page.getByRole('button', { name: 'Talks', exact: true });
+    await talks.tap();
+    await expect(talks).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('.bottom-nav [aria-current="page"]')).toHaveCount(1);
+    expect(await tabs.evaluateAll((buttons) => buttons.every((button) => {
+      const label = button.querySelector('.nav-label')!.getBoundingClientRect();
+      const tab = button.getBoundingClientRect();
+      return label.left >= tab.left && label.right <= tab.right && label.bottom <= tab.bottom;
+    }))).toBe(true);
+
+    await page.getByRole('button', { name: 'Create talk', exact: true }).tap();
+    const editor = page.getByRole('dialog', { name: 'Create a Talk' });
+    await expect(editor).toBeVisible();
+    const input = editor.locator('#talk-title');
+    await input.fill('Larger text');
+    expect(await input.evaluate((field) => parseFloat(getComputedStyle(field).fontSize))).toBeGreaterThanOrEqual(32);
+    await expect(editor.getByRole('button', { name: 'Close' })).toBeInViewport();
+    await expect(editor.getByRole('button', { name: 'Create', exact: true })).toBeInViewport();
+  });
+
   test('a survey that cannot be saved says why on screen', async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
     await page.locator('input[name="talk-type-radio"][value="survey"]').check();

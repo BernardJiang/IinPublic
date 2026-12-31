@@ -111,6 +111,8 @@ Xcode target sources live in `platforms/ios/IinPublic/`:
 - `platforms/ios/Info.plist` contains the loopback and foreground location settings.
 - The app opens its WebView in a single UIKit scene. Xcode 27 builds require the
   [scene-based life cycle](https://developer.apple.com/documentation/uikit/transitioning-to-the-uikit-scene-based-life-cycle).
+- The WebView ends at UIKit's docked keyboard guide. The Talk editor sizes to the remaining
+  space and restores its scroll position after rotation if the focused input was offscreen.
 - `platforms/ios/IinPublic.xcodeproj`, `project.yml`, and
   `NodeMobile-Bridging-Header.h` define the app target.
 
@@ -133,7 +135,9 @@ cd platforms/ios
 
 The existing NodeMobile 18.20.4 framework provides arm64 and x86_64 simulator slices
 for this implementation milestone. On builds without WebAssembly, the embedded node uses
-`node-fetch` for HTTP requests. Track a maintained iOS runtime separately before qualifying a release.
+`node-fetch` for HTTP requests. The mobile bundle uses libp2p Noise's JavaScript backend,
+and supplies the event and promise APIs the attachment service needs on Node 18.
+Track a maintained iOS runtime separately before qualifying a release.
 Build the shared bundle and the ad-hoc signed Debug simulator app from the repo root. Signing
 gives the simulator app its own Keychain access group.
 [Apple's Keychain access group documentation](https://developer.apple.com/documentation/security/sharing-access-to-keychain-items-among-a-collection-of-apps)
@@ -157,6 +161,25 @@ xcrun simctl list devices available
 npm run test:ios:simulator -- <simulator-udid>
 ```
 
+### Native interface tests
+
+Run the shared Xcode scheme on a dedicated simulator after staging the bundle above. The runner
+adds a sample photo and a text document to the simulator's local Files provider.
+
+```bash
+npm run test:ios:ui -- <simulator-udid>
+npm run test:ios:ui -- <simulator-udid> --large-text
+```
+
+The suite covers tab accessibility, keyboard and rotation, the Files and Photos pickers,
+and the system share sheet. A Talk page can share an `iinpublic://talk/<id>` reference.
+On warm or cold launch, the receiving app opens the Talk if it already has access in its
+local graph. The larger-text run temporarily changes the simulator's system text size
+and restores it on exit. The resize test uses Windowed Apps on iPad.
+
+The launch screen and app icon use the project's existing artwork. Regenerate the iOS assets
+with `node scripts/gen-app-icons.mjs --ios`.
+
 For the two-peer exchange, use two dedicated iPhone simulators. The runner starts a local
 relay for discovery and signaling and installs the app on both simulators. Each WebView authors
 and broadcasts a unique Talk. The runner checks the direct graph's sent record and the other
@@ -169,6 +192,9 @@ npm run test:ios:exchange -- <first-simulator-udid> <second-simulator-udid>
 
 The app keeps the test Talks in the simulator profiles. The runner reports the local directory
 with app and relay logs and the final evidence.
+For the native chat file check, add `--native-media` before the simulator IDs. The test
+matches the two peers, attaches a sample text file from the chat composer, checks that
+both peers display the same attachment, and verifies its bytes are available on both peers.
 
 ### Mobile Safari journeys
 
@@ -201,3 +227,6 @@ it stops both peers and the relay. It checks the native app's stored identity an
 relaunch, then stops the app again before rebooting Safari's simulator. A loopback static server
 keeps Safari's original origin. The runner requires a new Gun worker and compares the original
 identity and both Talk bodies with the records restored from local storage.
+Add `--check-chat-latency` after the simulator IDs to fail the run if any message takes more than
+two seconds to arrive. The runner checks this after both restart checks and saves their results
+and the measured delivery times in `result.json`.

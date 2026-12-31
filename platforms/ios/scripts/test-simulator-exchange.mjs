@@ -11,18 +11,25 @@ import { fileURLToPath } from 'node:url';
 
 const inputs = process.argv.slice(2);
 const mode = inputs[0]?.startsWith('--') ? inputs.shift() : '--native';
+const checkChatLatency = inputs.at(-1) === '--check-chat-latency';
+if (checkChatLatency) inputs.pop();
 const [deviceA, deviceB, ...extra] = inputs;
 const slow = mode === '--safari-slow';
 const normalSafari = mode === '--safari-native-restart';
 const mixed = mode === '--safari-native' || normalSafari;
-const journey = mixed || mode === '--safari-turn';
+const nativeMedia = mode === '--native-media';
+const native = mode === '--native' || nativeMedia;
+const journey = mixed || mode === '--safari-turn' || nativeMedia;
 const safariB = mode === '--safari-turn';
-const validMode = ['--native', '--safari-native', '--safari-native-restart', '--safari-slow', '--safari-turn'].includes(mode);
+const chatArrivalBudgetMs = 2_000;
+const validMode = native || ['--safari-native', '--safari-native-restart', '--safari-slow', '--safari-turn'].includes(mode);
 const simulatorId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-if (!validMode || extra.length || !simulatorId.test(deviceA ?? '') ||
+if (!validMode || (checkChatLatency && !normalSafari) || extra.length || !simulatorId.test(deviceA ?? '') ||
     (slow ? !!deviceB : !simulatorId.test(deviceB ?? '') || deviceA.toLowerCase() === deviceB.toLowerCase())) {
   console.error('Usage: npm run test:ios:exchange -- <first-simulator-udid> <second-simulator-udid>');
+  console.error('       Add --native-media before the simulator IDs to exercise chat attachment delivery.');
   console.error('   or: npm run test:ios:safari -- --safari-native|--safari-native-restart|--safari-turn <safari-udid> <peer-udid>');
+  console.error('       Add --check-chat-latency to --safari-native-restart to enforce the chat budget after the restart checks.');
   console.error('   or: npm run test:ios:safari -- --safari-slow <safari-udid>');
   process.exit(2);
 }
@@ -36,7 +43,7 @@ const run = randomBytes(4).toString('hex');
 const fixturePath = path.join(root, 'platforms/ios/tests/simulator-exchange.js');
 const fixture = fs.readFileSync(fixturePath, 'utf8');
 const safariHttp = path.join(root, 'platforms/ios/scripts/safari-simulator-http.cjs');
-if (mode === '--native' || mixed) {
+if (native || mixed) {
   assert(fs.existsSync(path.join(app, 'nodejs-project/device-tests/simulator-exchange.js')),
     'Build the Debug simulator app first (platforms/mobile/README.md).');
 }
@@ -111,7 +118,7 @@ async function exchange(device, port, hubUrl, role, expected) {
       SIMCTL_CHILD_IINPUBLIC_HUB_GUN_URL: hubUrl,
       SIMCTL_CHILD_IINPUBLIC_LAN_DISCOVERY_ENABLED: '0',
       SIMCTL_CHILD_IINPUBLIC_E2E_PORTABLE_CORE: '0',
-      SIMCTL_CHILD_IINPUBLIC_SIMULATOR_EXCHANGE: JSON.stringify({ role, run, phase, expected, journey }),
+      SIMCTL_CHILD_IINPUBLIC_SIMULATOR_EXCHANGE: JSON.stringify({ role, run, phase, expected, journey, nativeMedia }),
     },
   });
   launches.set(device, launch);
@@ -197,7 +204,7 @@ function assertExchange(a, b) {
   console.log('Passed both directions over the direct graph. Each simulator received the other simulator’s Talk.');
 }
 
-function assertJourney(a, b, arrivalBudgetMs = 2_000) {
+function assertJourney(a, b, arrivalBudgetMs = chatArrivalBudgetMs) {
   assertExchange(a, b);
   assert(a.conversationId && a.conversationId === b.conversationId, 'The peers did not open the same matched conversation.');
   const arrivals = [];
@@ -220,7 +227,7 @@ try {
   for (const device of slow ? [deviceA] : [deviceA, deviceB]) {
     assert(iPhones.some((entry) => entry.udid.toLowerCase() === device.toLowerCase()), 'Select two available iPhone simulators.');
     execFileSync('/usr/bin/xcrun', ['simctl', 'bootstatus', device, '-b'], { stdio: 'inherit' });
-    if (mode === '--native' || (mixed && device === deviceB)) {
+    if (native || (mixed && device === deviceB)) {
       execFileSync('/usr/bin/xcrun', ['simctl', 'install', device, app], { stdio: 'inherit' });
     }
   }
@@ -352,7 +359,11 @@ try {
     result.restored.a = await openRegularSafari(staticWeb, hubUrl, 'relaunch');
     saveResult();
     console.log('Passed a full Safari restart with a new Gun worker, the same identity and both Talk bodies.');
-  } else if (mode !== '--native') {
+    console.log(`Slowest direct chat arrival: ${result.worstArrivalMs} ms (target ${chatArrivalBudgetMs} ms).`);
+    if (checkChatLatency) {
+      assert(result.worstArrivalMs <= chatArrivalBudgetMs, 'Direct chat delivery exceeded the time budget.');
+    }
+  } else if (!native) {
     const port = await unusedPort();
     driver = runToLog('safaridriver', ['--port', String(port)], 'safaridriver.log');
     const base = `http://127.0.0.1:${port}`;
@@ -436,7 +447,13 @@ try {
       exchange(deviceA, portA, hubUrl, 'A'),
       exchange(deviceB, portB, hubUrl, 'B'),
     ]);
-    assertExchange(a, b);
+    if (nativeMedia) {
+      assertJourney(a, b, Infinity);
+      assert(a.attachment && a.attachment === b.attachment, 'The peers did not render the same file.');
+      console.log('Passed direct chat attachment delivery and verified the file is available on both simulators.');
+    } else {
+      assertExchange(a, b);
+    }
 
     stopApp(deviceA);
     stopApp(deviceB);

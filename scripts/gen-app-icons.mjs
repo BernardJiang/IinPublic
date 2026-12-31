@@ -1,5 +1,5 @@
 // Renders the app icon (taiji with a speech bubble in its centre) to every
-// Android launcher PNG, and the desktop/web icons. Run: node scripts/gen-app-icons.mjs
+// Android launcher PNG, and the iOS/desktop/web icons. Run: node scripts/gen-app-icons.mjs
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import pngToIco from 'png-to-ico';
@@ -42,7 +42,18 @@ async function render(size, opts, out) {
   await page.setViewportSize({ width: size, height: size });
   await page.setContent(`<body style="margin:0;background:transparent">${svg(size, opts)}</body>`);
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  await page.screenshot({ path: out, omitBackground: true });
+  await page.screenshot({ path: out, omitBackground: !opts.opaque });
+}
+
+const iosAssets = path.join(root, 'platforms/ios/Assets.xcassets');
+await render(1024, { scale: 0.86, bg: CREAM, radius: 0, opaque: true },
+  path.join(iosAssets, 'AppIcon.appiconset/AppIcon.png'));
+for (const scale of [2, 3]) {
+  await render(112 * scale, { scale: 1 }, path.join(iosAssets, `LaunchLogo.imageset/LaunchLogo@${scale}x.png`));
+}
+if (process.argv.includes('--ios')) {
+  await browser.close();
+  process.exit(0);
 }
 
 for (const [d, px] of Object.entries(dens)) {

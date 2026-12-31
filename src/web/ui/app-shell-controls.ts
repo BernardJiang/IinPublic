@@ -264,8 +264,11 @@ function bindBottomNavigation(deps: AppShellControlsDeps): void {
       if (!targetView) return;
       document.getElementById('broadcast-preamble-modal')?.remove();
       try { settingsStorage.setItem(LAST_TAB_KEY, targetView); } catch { /* optional */ }
-      navButtons.forEach((candidate) => candidate.classList.remove('active'));
-      button.classList.add('active');
+      navButtons.forEach((candidate) => {
+        candidate.classList.toggle('active', candidate === button);
+        if (candidate === button) candidate.setAttribute('aria-current', 'page');
+        else candidate.removeAttribute('aria-current');
+      });
       const settingsContent = document.getElementById('settings-content');
       // Still starting (no identity yet): open Settings anyway with an honest placeholder — leaving
       // the previous tab (e.g. the map) on screen made the tap look ignored. The real Settings

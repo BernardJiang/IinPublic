@@ -13,3 +13,5 @@ user starts with colored text.
 A tap counts while the keyboard still has a word open, as a Pinyin keyboard always has: the page does not jump back to the
 text field under the finger (BUG-44, Chromium only). Who scrolled on from the text field stays there when the keyboard
 changes its height; a field still in sight stays in sight (BUG-50).
+When the keyboard shrinks only the visual viewport, the Talk editor fits above it in portrait and
+landscape. Its bars give the form more space on short screens and return when the keyboard closes.
