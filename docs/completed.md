@@ -2,6 +2,18 @@
 
 Last updated 2026-12-31
 
+<a id="free-network-2026-12-31"></a>
+## 2026-12-31 — Two phones on one Wi-Fi use it, not mobile data (FEAT-15, first part; 1.0.528, not released)
+
+Owner: "If two phones can connect through cellular and wifi, it should automatically use wifi for talk exchange."
+
+- **Two gaps.** The part of the node that makes the links ranked the network that carries the internet first, also when that is mobile data. And on a Wi-Fi network without internet, Android sends everything over
+  mobile data, also what is meant for a phone in the same room.
+- **Now** an address on mobile data comes last among a phone's own addresses, so any free network between two phones wins: the same Wi-Fi or a Wi-Fi Direct group. And where Android has turned away from the Wi-Fi network,
+  the node has its connections there tied to it (`WifiSocketTie`), which Android allows for each connection. The internet stays on mobile data.
+- **Measured** on two phones, 20 Talks: before 0.5 KB over Wi-Fi and 386 KB over mobile data, now 392–397 KB over Wi-Fi and 2–3 KB over mobile data.
+- **Tests:** `network-rank.test.ts` (the rank in what a phone really sends; which connections are tied), `native-app/64`, new in the phone sweep.
+
 <a id="test-13"></a>
 ## 2026-12-31 — TEST-13 was a real gap: a stalled phone took the move to Wi-Fi Direct for a lost connection (1.0.527, not released)
 

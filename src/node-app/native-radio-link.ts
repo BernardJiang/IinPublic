@@ -94,6 +94,18 @@ export class NativeRadioLink {
     if ((waiting ? waiting.args[0] : this.snapshot.following ?? '') !== mode) this.send('followLocation', mode);
   }
 
+  /**
+   * Keep one of this process's sockets on the Wi-Fi network its address belongs to. Asked only where
+   * Android sends everything over mobile data although the phone is on a Wi-Fi network: one without
+   * internet, where another phone could otherwise not be reached (FEAT-15).
+   */
+  keepOnWifi(fd: number, port: number): boolean {
+    const transports = this.snapshot?.networkPath?.transports;
+    if (!Array.isArray(transports) || !transports.includes('cellular') || transports.includes('wifi')) return false;
+    this.send('tieToWifi', fd, port);
+    return true;
+  }
+
   bridge(): NearbyOfflineBridge & AndroidWifiDirectBridge {
     const read = (key: 'capabilities' | 'readiness' | 'wifiDirect' | 'measurements') => JSON.stringify(this.snapshot?.[key] ?? {});
     return {

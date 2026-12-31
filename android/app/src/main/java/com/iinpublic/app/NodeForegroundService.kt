@@ -457,6 +457,10 @@ class NodeForegroundService : Service() {
             }
             "followLocation" -> locationFollower.follow(args.getString(0))
             "leaveWifiDirectGroup" -> withNearbyManager { it.leaveWifiDirectGroup() }
+            "tieToWifi" -> {
+                val tied = WifiSocketTie.tie(getSystemService(ConnectivityManager::class.java), args.getInt(0), args.getInt(1))
+                if (BuildConfig.DEBUG) android.util.Log.i("IinPublicNetwork", "a connection ${if (tied) "stays on the Wi-Fi network" else "could not be tied to the Wi-Fi network"}")
+            }
         }
     }
 

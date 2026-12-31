@@ -129,6 +129,12 @@ function runStep(label, command, args, env = process.env, timeoutMs = 2 * 60 * 6
 }
 
 /** Selected phones with a ready SIM, in sweep order (NATIVE_APP_ANDROID_CELLULAR goes first). */
+function usesHuaweiCheck(serial) {
+  try {
+    return /huawei|honor/i.test(execFileSync('adb', ['-s', serial, 'shell', 'getprop', 'ro.product.manufacturer'], { encoding: 'utf8', timeout: 10_000 }));
+  } catch { return true; }
+}
+
 function simPhones(devices) {
   const explicit = process.env.NATIVE_APP_ANDROID_CELLULAR?.trim();
   // A phone whose SIM is in but whose mobile data is unusable (e.g. the P30 losing most packets,
@@ -338,7 +344,7 @@ const commonEnv = {
 // Minutes per job as measured in the sweep of 2026-12-29. They only decide the order and the expected time.
 const JOB_MINUTES = {
   'mixed-release': 2.3, 'match-chat': 1.7, 'closed-phones': 2.8, 'cellular-wifi': 0.9, 'offline-nearby': 1.7, 'online-nearby': 1.6,
-  'cellular-both': 1.4, 'unattended-answer': 4.8, 'auto-exchange': 2.8, 'follows-location': 2.4, 'leaves-place': 3.1,
+  'cellular-both': 1.4, 'free-network': 1.5, 'unattended-answer': 4.8, 'auto-exchange': 2.8, 'follows-location': 2.4, 'leaves-place': 3.1,
   'screen-off-location': 2.1, 'dm-recovery': 4, 'back-key': 3.1, 'interrupted-file': 2.8, 'room-leave': 2, 'place-refusals': 2.1,
   'starter-tags': 2.6, mismatch: 1.5, 'backup-file': 3.3, 'profile-rows': 1.5, 'unattended-match-share': 1.5, 'match-alert': 1.4,
   sleep: 1.2, resync: 0.8, place: 1, deal: 1.1, 'stay-out': 0.7, x3: 1.9, custody: 1.4, lifecycle: 1.4, directional: 0.9, 'boot-talk': 0.4,
@@ -537,6 +543,13 @@ try {
         nativeJob('cellular-wifi', 'cellular phone and Wi-Fi phone exchange Talks and a DM', ['29-android-cellular-talk-exchange'],
           choices, cellularEnv, { beside: 'quiet singles' });
       } else omissions.push('cellular gate 29 (no selected phone has a ready SIM)');
+      // It fakes the answer of Google's check for internet; Huawei phones ask their own server.
+      const freeChoices = sims.filter((sim) => !usesHuaweiCheck(sim)).flatMap((sim) => serials.filter((serial) => serial !== sim).map((peer) => [sim, peer]));
+      if (freeChoices.length) {
+        nativeJob('free-network', 'Talks between phones on a Wi-Fi without internet stay off mobile data', ['64-android-free-network'], freeChoices, (phones) => ({
+          E2E_REAL_ANDROID_FREE_NETWORK: '1', NATIVE_APP_ANDROID_CELLULAR: phones[0], NATIVE_APP_ANDROID_WIFI_PEER: phones[1],
+        }), { beside: 'quiet singles' });
+      } else omissions.push('free network gate 64 (no selected phone has a ready SIM and Google\'s check for internet)');
 
       // Mismatch and block can share the two identities. Keep the lease case's hub fresh so
       // its headcount assertions start without leftover presences.
@@ -717,7 +730,7 @@ try {
       for (const job of jobs) job.minutes ??= JOB_MINUTES[job.id] ?? 1.5;
       // Jobs that must run one after another decide how long the sweep takes. First of them the ones that
       // want no second pair beside them, before other pairs are under way; then the closed phones and the groups.
-      const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
+      const inTurn = ['mixed-release', 'match-chat', 'cellular-wifi', 'free-network', 'closed-phones', 'offline-nearby', 'online-nearby', 'cellular-both'];
       const turn = (job) => (inTurn.includes(job.id) ? inTurn.indexOf(job.id) : inTurn.length);
       jobs.sort((one, other) => turn(one) - turn(other));
 

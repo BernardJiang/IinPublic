@@ -997,7 +997,9 @@ export class PeerHostService {
     }
     if (!same || !this.host) {
       this.stop();
-      (await import('./werift-webrtc')).installNodeWebRtcGlobals();
+      (await import('./werift-webrtc')).installNodeWebRtcGlobals({
+        onWifiSocket: (fd, port) => { if (this.options.radio?.keepOnWifi(fd, port)) this.log('[peer-host] this Wi-Fi has no internet: a connection is kept on it'); },
+      });
       this.controller ??= await ProtocolManifestController.create({
         anchor: PRODUCTION_PROTOCOL_MANIFEST_ANCHOR,
         runtimePolicy: PRODUCTION_PROTOCOL_MANIFEST_RUNTIME,

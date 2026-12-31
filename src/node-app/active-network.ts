@@ -6,6 +6,9 @@ export type ActiveNetwork = 'wifi' | 'cellular' | 'other' | null;
 const WIFI = /^(wlan|wifi|swlan)\d*$/i;
 const CELLULAR = /^(rmnet|ccmni|pdp|seth_lte|v4-rmnet|wwan|rmnet_data|r_rmnet)/i;
 
+export const isMobileInterface = (name: string): boolean => CELLULAR.test(name);
+export const isWifiInterface = (name: string): boolean => WIFI.test(name);
+
 /**
  * Wi-Fi first, as Android routes over it when both are up; Wi-Fi Direct (`p2p-…`) is neither. Any
  * other interface (a desktop's `en0`, `eth0`) is 'other', which no switch governs; null = offline.

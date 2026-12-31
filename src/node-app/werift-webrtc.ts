@@ -12,8 +12,10 @@
  * on 2026-12-06 (docs/architecture/android-unattended-talk-design.md).
  */
 import { webcrypto } from 'crypto';
+import type { Socket as DgramSocket } from 'dgram';
 import * as werift from 'werift';
 import { isWifiDirectGroupAddress } from '../shared/wifi-direct-link';
+import { onWifi, rankByCost, type RankedAddress } from './network-rank';
 
 type SdpInit = { type: 'offer' | 'answer' | 'pranswer' | 'rollback'; sdp?: string };
 
@@ -127,6 +129,31 @@ export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; us
 export const overWifiDirectOnly = (pair: { protocol: { localCandidate?: { host: string } | undefined }; remoteCandidate: { host: string } }): boolean =>
   isWifiDirectGroupAddress(pair.remoteCandidate.host) && isWifiDirectGroupAddress(pair.protocol.localCandidate?.host);
 
+type OwnAddress = { localCandidate?: RankedAddress; transport?: { socket?: DgramSocket } };
+
+/** Told of every socket opened on the phone's Wi-Fi address (`NativeRadioLink.keepOnWifi`). */
+let onWifiSocket: ((fd: number, port: number) => void) | null = null;
+
+function reportWifiSocket({ localCandidate, transport }: OwnAddress): void {
+  if (!onWifiSocket || localCandidate?.type !== 'host' || !onWifi(localCandidate.host)) return;
+  try {
+    const fd = transport?.socket && socketNumber(transport.socket);
+    if (fd !== undefined) onWifiSocket(fd, transport!.socket!.address().port);
+  } catch { /* closed meanwhile */ }
+}
+
+/**
+ * The system's number of a UDP socket. Node has no public way to it: up to 24 as `_handle`, later only
+ * in the socket's own state (network-rank.test.ts notices when it moves again).
+ */
+function socketNumber(socket: DgramSocket): number | undefined {
+  type Handle = { fd?: number } | null | undefined;
+  const state = Object.getOwnPropertySymbols(socket).find((symbol) => symbol.description === 'state symbol');
+  const handle = (state && (socket as unknown as Record<symbol, { handle?: Handle }>)[state]?.handle) as Handle;
+  const fd = (handle ?? (socket as unknown as { _handle?: Handle })._handle)?.fd;
+  return typeof fd === 'number' && fd >= 0 ? fd : undefined;
+}
+
 /** W3C-shaped peer connection over werift: data channels and the handlers the session sets. */
 class NodeRTCPeerConnection extends werift.RTCPeerConnection {
   constructor(config: { iceServers?: IceServer[] } = {}) {
@@ -158,6 +185,31 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
       const ice = transport.connection;
       if (ice && ice.state !== 'closed') void ice.close?.().catch(() => undefined);
     }
+  }
+
+  /** The connections whose own addresses are ranked by what their network costs. */
+  private readonly ranked = new WeakSet<object>();
+
+  /**
+   * From here werift looks for this phone's addresses. Each passes `pairLocalProtocol` before it is
+   * compared with the other phone's and before it is sent to them, so a rank given there counts on both.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- werift declares two forms with different results
+  override async setLocalDescription(description?: any): Promise<any> {
+    type Ice = { pairLocalProtocol: (protocol: OwnAddress) => void };
+    const transports = (this as unknown as { iceTransports?: Array<{ connection?: Ice }> }).iceTransports ?? [];
+    for (const { connection: ice } of transports) {
+      if (!ice || this.ranked.has(ice)) continue;
+      this.ranked.add(ice);
+      const pair = ice.pairLocalProtocol.bind(ice);
+      let mobile = 0;
+      ice.pairLocalProtocol = (protocol) => {
+        if (protocol.localCandidate && rankByCost(protocol.localCandidate, mobile)) mobile += 1;
+        reportWifiSocket(protocol);
+        pair(protocol);
+      };
+    }
+    return super.setLocalDescription(description);
   }
 
   private readonly channels = new Set<werift.RTCDataChannel>();
@@ -229,7 +281,8 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
 let installed = false;
 
 /** Give this Node process the browser WebRTC globals the page's session code expects. */
-export function installNodeWebRtcGlobals(): void {
+export function installNodeWebRtcGlobals(options: { onWifiSocket?: (fd: number, port: number) => void } = {}): void {
+  onWifiSocket = options.onWifiSocket ?? null;
   if (installed) return;
   const scope = globalThis as Record<string, unknown>;
   scope.RTCPeerConnection = NodeRTCPeerConnection;

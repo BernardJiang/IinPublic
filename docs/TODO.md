@@ -174,12 +174,13 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-15 — Talks take the free and fast network by themselves (owner, 2026-12-31).** "If two phones can connect through cellular and wifi, it should automatically use wifi for talk exchange. … search high bandwidth
   network and cheap network cost automatically." The rule is in the specification (§29.6, REQ-CONN-01 to 07); until now only the search for people followed it, not the links that carry Talks, messages and files.
   Order: the same Wi-Fi or a Wi-Fi Direct group, then the internet over Wi-Fi or cable, then mobile data, then the relay server.
-  - [ ] **Rank:** mobile data comes after every free network. WebRTC in the phone's node put the network that carries the internet first, also when that is mobile data and both phones share a Wi-Fi Direct group.
-  - [ ] **Wi-Fi without internet:** Android then sends everything over mobile data, also what is meant for a phone in the same Wi-Fi. The connection has to be tied to the Wi-Fi network. Measure first (P30 and PH-1 have a SIM).
+  - [x] Mobile data ranks after every free network, and two phones on a Wi-Fi network without internet use it ([1.0.528](completed.md#free-network-2026-12-31)).
   - [ ] **Move a running link** when a free network appears: today it stays on mobile data until it has been unused for 30 seconds, longer in an open chat.
   - [ ] **Both on mobile data and close by, much to send** (a first exchange of hundreds of Talks, files): is a Wi-Fi Direct group worth its battery, and from which amount on? The search over Bluetooth and Wi-Fi Direct already
     runs on mobile data; the separate move of a running link (OPEN-36) is built but switched off.
-  - [ ] Show in the diagnostics which network a link uses and why; phone tests that count the bytes of each network.
+  - [ ] On such a Wi-Fi, a phone without internet at all (a tablet without a SIM) is found over Bluetooth and Wi-Fi Direct; the search in the Wi-Fi itself still goes out over mobile data.
+  - [ ] Show in the diagnostics which network a link uses and why.
+  - [ ] **Much is sent for little:** 20 Talks of 2 KB took about 390 KB (native-app/64). Find out what the rest is; it counts on mobile data. Belongs together with "what the phones say to each other at rest" (FEAT-12).
 - [ ] **FEAT-12 — Every radio adapts to the moment while the app is off screen (owner, 2026-12-27).** Wi-Fi, Wi-Fi Direct, Bluetooth, mobile data and
   GPS search more or less often by what the phone knows (charging, battery, what was found lately, a new place, people around, someone waiting), with no
   fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
@@ -195,7 +196,7 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   - [ ] **On the live site the web server in front of the hub sends a small packet every 15 seconds on every open connection** (Caddy's default, seen 2026-12-31), which wakes a resting phone about 240 times an
     hour whatever the app does. `keepalive_interval` in its settings changes that. Owner: yes (2026-12-31), together with the next release.
   - [ ] **What the phones say to each other at rest.** That night two thirds of the app's bytes went from phone to phone (PH-1: 24 MB in all, 6 MB of it with the hub), though only about 8 links an hour were opened.
-    Find out what an opened link carries when there is no news.
+    Find out what an opened link carries when there is no news. Not all of it need be between phones: the map behind the Nearby list alone is up to 0.9 MB, once.
   - [ ] **Two sleeping phones without internet and without a common Wi-Fi:** do they wake each other over Bluetooth, and how soon? On battery, screens off.
   - [ ] The Bluetooth scan restarted every 8 minutes at medium power; the card every 3 minutes and the question who is still there every 5 could ride on the open line.
   - [ ] Count for each radio how often it looked, why, what it found and what it cost.
