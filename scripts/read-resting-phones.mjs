@@ -68,7 +68,8 @@ export function readCheckin(checkin, uid) {
   const rows = checkin.split('\n').map((line) => line.trim().split(',')).filter((cols) => cols[1] === String(uid) && cols[2] === 'l');
   const sum = (kind, column) => rows.filter((cols) => cols[3] === kind).reduce((total, cols) => total + (Number(cols[column]) || 0), 0);
   // cpu: time in the app's own code, time in the system for it. wl: name, full, f, count, …, partial time (column 11).
-  return { found: rows.length > 0, wakeups: sum('wua', 5), wakelockMs: sum('wl', 11), cpuMs: sum('cpu', 4) + sum('cpu', 5) };
+  // blem: total time, count, …, results (column 9): everything the search handed over, also what the app then throws away.
+  return { bleResults: sum('blem', 9), found: rows.length > 0, wakeups: sum('wua', 5), wakelockMs: sum('wl', 11), cpuMs: sum('cpu', 4) + sum('cpu', 5) };
 }
 
 function main(folder) {
@@ -101,6 +102,7 @@ function main(folder) {
     put('The same, by the alarm list', alarms ? `${alarms[1]} (${(alarms[1] / ((to - start.readyAt) / HOUR)).toFixed(1)} an hour)` : '–');
     put('Kept awake by the app', app.found ? minutes(app.wakelockMs) : 'not in the record');
     put('Processor time of the app', app.found ? minutes(app.cpuMs) : 'not in the record');
+    put('Bluetooth results Android handed to the app', app.found ? `${app.bleResults} (${(app.bleResults / hours / 60).toFixed(0)} a minute)` : 'not in the record');
     const estimate = new RegExp(`Uid u0a${uid - 10_000}: ([\\d.]+)`).exec(read('stats.txt'));
     put('The app, Android’s estimate', estimate ? `${estimate[1]} mAh` : 'not in the record');
     const [was, is] = [start.before[serial]?.native, end.after?.[serial]?.native];

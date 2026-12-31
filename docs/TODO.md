@@ -36,6 +36,10 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
   - Known limit: a phone that stops its WebView package (the M10 does, WebView Dev) stops the app with it, node included;
     Android starts it again minutes later ([seen 2026-12-24](completed.md#match-alert-lost-2026-12-24)).
+- [ ] **BUG-51 — The Bluetooth search takes in the signals of every device around.** Its filter lets everything through; on the PH-1 that was 16 results a
+  second, very likely the reason why its processor was awake for 99 % of a night ([measured](testing/field-runs.md#resting-2026-12-31)). Tried on five phones: with our mark in the service ID only our own
+  signals arrive, on all but Android 7, which has no filter today either. Changes the signal, so versions before it are no longer found over Bluetooth by the new one
+  unless both signals are sent for a while. Then the same night again.
 - [ ] **BUG-4 — Idle cost (OPEN-124).** Down to about 5 % of a core on the P30 and 9 % on the Honor. Left: phones on one LAN
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that
   is then replaced. The battery run is TEST-3.
@@ -65,7 +69,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
     switched on, and then a few times an hour ([record](completed.md#closed-location-optional-2026-12-26)).
   - **Hike, 2026-12-27, 1.0.478: not stopped in just under two hours on battery** ([record](testing/field-runs.md)), although GPS still looked once a minute
     ([BUG-24](completed.md#gps-screen-off-2026-12-27), fixed in 1.0.480). Huawei did note the app over its daily budget 1½ minutes before the cable came.
-  - Left: a longer run on battery with 1.0.480, half a day or more. Only if it is stopped again: tell Huawei users about "Manage manually".
+  - 2026-12-31, 1.0.525: not stopped in 8.7 hours on battery, lying still ([record](testing/field-runs.md#resting-2026-12-31)).
+  - Left: a day in the pocket on battery. Only if it is stopped again: tell Huawei users about "Manage manually".
   - Left: on the P30 no mail check finished for 45 minutes of the hike. No network, or held back? Belongs with FEAT-12.
 - [ ] **BUG-6 — Location with the app closed.** Done in 1.0.400 ([record](completed.md#closed-app-location)). Left:
   - [ ] Owner: offer it to everyone later? The coming release goes out without the switch (owner, 2026-12-27). Since 1.0.478 it is off until switched on, and only test builds have the switch: Google asks for its form and video as
@@ -179,11 +184,12 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
   [Plan](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned). Belongs with BUG-1, BUG-4 and BUG-20.
   - Known from the hike (2026-12-27): on mobile data the mail check every minute kept the PH-1's radio on for 50 of 116 minutes, 167 of the app's 171 mAh.
-  - [ ] Measure first (running since the night of 2026-12-30, `native-app/63` and `scripts/read-resting-phones.mjs`; mobile data still needs a
-    run of its own): two unplugged phones that see each other, screens off, on our own hub. Switch Bluetooth off and on before: a phone goes on
+  - [x] Measure first, at rest in the Wi-Fi: the night of 2026-12-31 ([result](testing/field-runs.md#resting-2026-12-31)). Two causes stand out: the Bluetooth filter
+    (BUG-51), and two kinds of request that make about 170 extra moments of network traffic an hour.
+  - [ ] The same on mobile data, and one night without the app to know what the phones use by themselves. Switch Bluetooth off and on before each: a phone goes on
     counting the scan of an app that was killed ([why](completed.md#bluetooth-stops-2026-12-27)).
-  - [ ] End what works against Android: the mail alarm every minute, the Bluetooth scan restarted every 8 minutes at medium power, several open
-    requests and timers instead of one.
+  - [ ] End what works against Android, in this order: one open request of minutes for mail and contact requests instead of one that ends every 20 seconds, no check for the hub while that
+    request is open, the Bluetooth scan restarted every 8 minutes at medium power, the mail alarm that asks for every minute.
   - [ ] Count for each radio how often it looked, why, what it found and what it cost.
   - [ ] A first rule for each radio, one at a time, not one formula for all. Unit tests play through whole days.
   - [ ] Rules for how the radios affect each other: a Wi-Fi Direct search disturbs Wi-Fi, Bluetooth finds people for Wi-Fi Direct, a new Wi-Fi saves a GPS look.

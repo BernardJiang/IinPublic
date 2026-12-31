@@ -2,6 +2,56 @@
 
 What happened when a phone was carried around with the app closed. No positions are recorded here, only times and counts. Newest first.
 
+<a id="resting-2026-12-31"></a>
+
+## 2026-12-31 — a night at rest (P30 and PH-1, 1.0.525 debug, own hub in the same Wi-Fi): the starting point for FEAT-12
+
+Off the cable from 00:07 to 08:49, 8.7 hours, screens off, both lying still. Two new people who list each other. Measured with
+[`native-app/63`](../../tests/e2e/native-app/63-android-resting-phones.md), read with `scripts/read-resting-phones.mjs`. Not covered: mobile data, and a
+night of the same phones without the app, so the battery numbers are those of the whole phone.
+
+| | P30 | PH-1 (old, weak battery) |
+|---|---|---|
+| App | ran through, on the hub's list all night | the same |
+| Battery | 78 to 69 %, about 1 % an hour | 100 to 64 %, about 4 % an hour |
+| Processor awake | 31 % of the time, about 360 wake-ups an hour | **99 % of the time** |
+| Android's deep sleep mode | 88 % of the time | 86 % of the time |
+| Bluetooth results Android handed to the app | 2,113 | **491,625** (16 a second) |
+| of these from IinPublic | 1,087 | 24,841 |
+| Requests to the hub | 383 an hour, 15.8 MB a day | 451 an hour, 18.1 MB a day |
+| Longest time without network traffic | 21 s | 20 s |
+| Woken by the app's mail alarm | 5.9 an hour | 7.4 an hour |
+| Kept awake by the app itself | 0.1 min | 0.1 min |
+| GPS | 0.4 min | 0.3 min |
+
+**What it shows**
+
+1. **Our Bluetooth filter filters nothing (BUG-51), and that very likely kept the PH-1 awake.** The search asks for "our service data, any content". Android (tried on 7,
+   10, 14 and 16) treats that as no filter, so the signals of every Bluetooth device around reach the app. In its record of failed attempts to sleep, the PH-1 names mostly the Bluetooth
+   chip and its line. No other app searched for more than a few seconds. The filter was checked with a small test app on all five phones (below);
+   that it explains the 99 % is proven only when the same night, repaired, is better.
+2. **On the P30 it is the network.** Its wake-ups an hour (about 360) match its requests an hour (383). Two thirds of the requests are of two kinds: the wait for
+   contact requests, which the hub ends after 20 seconds each time, and the check every 30 seconds whether the hub is there. Without these two, the moments of
+   traffic drop from 229 to 51 an hour (P30) and from 220 to 62 (PH-1).
+3. **Deep sleep did not stop the network** on either phone (both Android 10, app with a running foreground service). The app has no exemption from battery saving. Newer
+   Android versions may differ.
+4. **The mail alarm is within Android's allowance.** It asks for every minute and gets one about every 10 minutes.
+5. **Huawei did not stop the app** in 8.7 hours lying still (BUG-20).
+
+**The Bluetooth filter on five phones** (screens on, on the cable, each phone sends and searches at the same time, 13 seconds for each kind of search; results, and in
+brackets how many came from IinPublic's signal):
+
+| Search | PH-1 (10) | P30 (10) | M10 (16) | C10 (14) | FRD (7) |
+|---|---|---|---|---|---|
+| Today: our service data, any content | 250 (10) | 316 (32) | 829 (61) | 56 (1) | 569 (0) |
+| Our service data, first byte given | **0** | 24 (24) | 59 (59) | 2 (2) | 0 |
+| Our mark in the service ID | 31 (31) | 30 (30) | 79 (79) | 11 (11) | 0 |
+
+- The obvious repair, naming the first byte, would have made the PH-1 deaf: its Bluetooth chip does not know this kind of data. **With our mark in the service ID,
+  four phones each heard all four others, and nothing else.** It needs a changed signal: the first half of the ID is the mark, the second half the changing part.
+- The FRD hears nothing with any filter. The app already searches without one on Android 7. Its (0) in the first row is this filter, not the app's search.
+- Gathering results in the chip and handing them over together works on the PH-1 and the P30, not on the other three.
+
 ## 2026-12-27 — the hike (P30 and PH-1, 1.0.478 debug, live site): both apps lived through it
 
 On battery from 08:44 to about 10:41, just under two hours, screens off. Logs were saved before anything else ran.
