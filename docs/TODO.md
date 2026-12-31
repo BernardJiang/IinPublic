@@ -138,6 +138,8 @@ UI-43 is done in 1.0.496 ([completed](completed.md#desktop-icon-2026-12-28)).
 UI-45 is done in 1.0.510 ([completed](completed.md#support-chat-2026-12-29)).
 UI-8, UI-44, UI-46 and UI-47, and TEST-12 with BUG-49, are done in 1.0.522, not released ([completed](completed.md#turned-phone-2026-12-30)).
 
+- [ ] **UI-48 — When Android turns dark with the app open, the page loads anew** and what is being typed is lost (seen on Android 14 and 16, 2026-12-30). Letting `MainActivity` take the change itself (`uiMode`, as for [UI-47](completed.md#turned-phone-2026-12-30)) keeps the page and the text, but the page stays bright: the WebView does not report the new `prefers-color-scheme`, not even when told again after the window's theme has changed. Next idea: the app tells the page, as it does for the keyboard, and the dark colours in `main.css` listen to that too. Test: in `native-app/62`, with `cmd uimode night yes` (Android 10 ignores the command).
+
 ### Simpler screens — started (owner, 2026-12-23)
 
 The app should be simple to look at and rich underneath. The graph keeps every fact; a page shows the one thing most
