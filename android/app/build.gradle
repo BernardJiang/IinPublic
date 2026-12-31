@@ -26,8 +26,8 @@ android {
         applicationId "com.iinpublic.app"
         minSdk 24
         targetSdk 36
-        versionCode 1000522
-        versionName "1.0.522"
+        versionCode 1000523
+        versionName "1.0.523"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -134,7 +134,6 @@ dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
     // registerForActivityResult / ActivityResultContracts (POST_NOTIFICATIONS runtime request)
     implementation 'androidx.activity:activity-ktx:1.8.2'
-    implementation 'com.google.android.material:material:1.11.0'
     implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.7.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'

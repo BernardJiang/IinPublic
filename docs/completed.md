@@ -2,6 +2,15 @@
 
 Last updated 2026-12-30
 
+<a id="play-2"></a>
+## 2026-12-30 — No outdated screen-edge calls in the Android app (PLAY-2; 1.0.523, not released)
+
+- **Google's note for 1.0.506** ("Your app uses deprecated APIs or parameters for edge-to-edge") came from the date picker of the Material library, which the app never used. The library is out.
+- **A second source had come in with 1.0.518:** `enableEdgeToEdge()`, Android's own helper, makes the same two calls (`setStatusBarColor`, `setNavigationBarColor`), so the note would have come back with the next release on Google Play. `MainActivity.showBackgroundBehindBars()` does its work with the theme's colours instead.
+- **It looks the same:** the colours of both bars, at the start and on the page, are equal before and after on all five test phones (Android 7, 10, 10, 14 and 16), on Android 16 also at night. `native-app/62` passed on all five and `native-app/60` on two, with a build shrunk by the release rules. Not checked: Android 8 and 9, and night on Android 10.
+- **It stays out:** the release stops if any code in the app file, a library's included, makes such a call (`scripts/check-android-outdated-calls.sh`). It finds both calls in 1.0.521.
+- The app's own code in the release file went from 1,086 to 793 KB, its resources from 797 to 424 KB.
+
 <a id="turned-phone-2026-12-30"></a><a id="bug-49"></a>
 ## 2026-12-30 — The app on its side: map, keyboard, tablet, split screen (UI-8, UI-44, UI-46, UI-47, PLAY-1, BUG-49, TEST-12; 1.0.522, not released)
 

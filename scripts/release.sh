@@ -153,6 +153,8 @@ fi
 # Google Play rejects 64-bit native code without 16 KB page support (libnode, native-lib, libc++).
 bash scripts/check-android-16kb.sh "$OUT/IinPublic-$VERSION.aab" "$OUT/IinPublic-$VERSION-android.apk" \
   || die "native libraries are not 16 KB page aligned (scripts/check-android-16kb.sh)"
+bash scripts/check-android-outdated-calls.sh "$OUT/IinPublic-$VERSION.aab" "$OUT/IinPublic-$VERSION-android.apk" \
+  || die "the app calls screen-edge functions that Google Play reports as outdated (scripts/check-android-outdated-calls.sh)"
 (cd "$OUT" && shasum -a 256 IinPublic-* > SHA256SUMS)
 ls -lh "$OUT"
 

@@ -17,11 +17,11 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import androidx.activity.addCallback
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.net.HttpURLConnection
 import java.net.URL
@@ -220,7 +220,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        showBackgroundBehindBars()
         if (savedInstanceState == null) keepOpenedMatch(intent)
 
         // Debug builds only: lets Playwright's _android module (or chrome://inspect)
@@ -294,6 +294,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         ensureNotificationPermissionThenStart()
+    }
+
+    /**
+     * The page's background shows behind Android's bars. Android 15 and newer always draw it so; before, the window has to
+     * ask, and the theme makes the bars see-through. `enableEdgeToEdge()` does the same with calls that Google Play reports
+     * as outdated (PLAY-2; scripts/check-android-outdated-calls.sh keeps them out).
+     */
+    private fun showBackgroundBehindBars() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !isNightMode()
+            isAppearanceLightNavigationBars = !isNightMode()
+        }
     }
 
     private fun isNightMode(): Boolean =

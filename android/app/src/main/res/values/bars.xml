@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 7 has white buttons only: they need something dark behind them. -->
+    <color name="navigation_bar">#801B1B1B</color>
+</resources>
