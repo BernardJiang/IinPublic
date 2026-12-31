@@ -357,6 +357,9 @@ export class PeerHostService {
       const joined = Number(snapshot.networkPath?.wifiJoined ?? 0);
       if (joined && joined !== this.wifiJoined) this.freeNetworkAppeared();
       this.wifiJoined = joined;
+      const left = Number(snapshot.networkPath?.wifiLeft ?? 0);
+      if (left && left !== this.wifiLeft) this.leftWifi();
+      this.wifiLeft = left;
     });
     // Checked all along (it does nothing while no host runs); unref'd, so it never keeps a process up.
     this.unattendedTimer = setInterval(() => this.checkUnattended(), UNATTENDED_CHECK_MS);
@@ -365,6 +368,18 @@ export class PeerHostService {
 
   /** How many Wi-Fi networks the phone had joined at the last report. */
   private wifiJoined = 0;
+  private wifiLeft = 0;
+
+  /**
+   * The phone has left a Wi-Fi network: links over it go to mobile data now, not when their next check finds out
+   * (BUG-52). The address can stay on the phone for a moment longer.
+   */
+  private leftWifi(): void {
+    for (const ms of [0, 300, 1_000]) {
+      const timer = setTimeout(() => { for (const session of listP2PSessions()) session.leaveGoneNetworks(); }, ms);
+      timer.unref?.();
+    }
+  }
 
   /**
    * The phone has joined a Wi-Fi network or a Wi-Fi Direct group: people it could not reach may be

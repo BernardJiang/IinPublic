@@ -276,13 +276,21 @@ describe('looking for a path', () => {
 });
 
 describe("a phone's connection", () => {
-  const over = (own: { type: string; host: string }, remoteCandidate: { type: string; host: string }) => {
+  const over = (own: { type: string; host: string; relatedAddress?: string }, remoteCandidate: { type: string; host: string }) => {
     const pc: any = new nodeWebRtc.NodeRTCPeerConnection({ iceServers: [] });
     Object.defineProperty(pc, 'iceTransports', { value: [{ connection: { protocols: [], nominated: { protocol: { localCandidate: own }, remoteCandidate } } }] });
     jest.spyOn(os, 'networkInterfaces').mockReturnValue({ rmnet_data0: [{ ...mobile, address: '100.64.0.7' }], wlan0: [{ ...mobile, address: '192.168.1.5' }] } as any);
     return pc.overFreeNetwork();
   };
   afterEach(() => jest.restoreAllMocks());
+
+  // The socket that asked the router for its outside address, used straight to the phone beside it (PH-1, 2026-12-31).
+  it('is so too over a socket that goes by its outside address, unless that socket is on mobile data', () => {
+    const beside = { type: 'host', host: '192.168.1.6' };
+    expect(over({ type: 'srflx', host: '203.0.113.7', relatedAddress: '192.168.1.5' }, beside)).toBe(true);
+    expect(over({ type: 'srflx', host: '203.0.113.8', relatedAddress: '100.64.0.7' }, beside)).toBe(false);
+    expect(over({ type: 'srflx', host: '203.0.113.7', relatedAddress: '192.168.1.5' }, { type: 'srflx', host: '203.0.113.9' })).toBe(false);
+  });
 
   it('is as good as it gets when it goes straight to the other one over Wi-Fi', () => {
     const wifi = { type: 'host', host: '192.168.1.5' };

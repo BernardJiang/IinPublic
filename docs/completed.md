@@ -2,6 +2,24 @@
 
 Last updated 2026-12-31
 
+<a id="left-wifi-2026-12-31"></a>
+## 2026-12-31 — A phone that leaves its Wi-Fi knows at once that the link is gone (BUG-52, second part; 1.0.531, not released)
+
+Found while looking for the 15 seconds below: in a series of seven leaves the PH-1 needed 6.6 to 10 seconds five times. Dialling took the usual 2.5; before that, nobody had noticed the loss.
+
+- **Cause:** what is sent from an address the phone no longer has is often lost without an error. The link was given up only when its checks had gone unanswered, after 0.5 to 6.8 seconds.
+- **Now** Android tells the node that a Wi-Fi was left, and the node tells the library which of its addresses are gone. It goes on over another path it has, or says at once that the link is down.
+- **Also:** a link straight to the other phone on the Wi-Fi was sometimes taken for one over the internet, when it used the socket that had asked the router for its outside address.
+
+| PH-1 leaves its Wi-Fi, a Talk each way every second | Leaves | The loss is noticed after | Linked over mobile data after |
+|---|---|---|---|
+| 1.0.530 | 26 | up to 6.8 s | 2.0 to 10.0 s |
+| 1.0.531 | 31 | 0.5 to 0.9 s | 1.0 to 4.8 s |
+
+Often the link did not break at all, in both versions. Every Talk arrived, but in two of the series nine Talks came late (BUG-53 in the TODO list).
+
+- **Tests:** `mobile-data-just-up.test.ts` (nothing sent fails, and the link is given up within 0.3 s), `p2p-path-move.test.ts`; `native-app/64` and `65` and the phone-path journeys again.
+
 <a id="link-moves-2026-12-31"></a>
 ## 2026-12-31 — An exchange moves to Wi-Fi by itself when the phone joins one (FEAT-15, second part; 1.0.530, not released)
 

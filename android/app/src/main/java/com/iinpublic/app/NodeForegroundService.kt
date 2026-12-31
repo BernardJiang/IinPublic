@@ -536,6 +536,7 @@ class NodeForegroundService : Service() {
             put("metered", capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) != true)
             put("transports", transports)
             put("wifiJoined", wifiJoins?.joined ?: 0)
+            put("wifiLeft", wifiJoins?.left ?: 0)
         }
     }
 

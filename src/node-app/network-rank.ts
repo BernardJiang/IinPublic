@@ -15,7 +15,7 @@ import { isMobileInterface, isWifiInterface } from './active-network';
 export const MOBILE_LOCAL_PREFERENCE = 8_191;
 
 /** An address of the phone as werift knows it: `priority` = kind of address, local preference, component. */
-export type RankedAddress = { host: string; type: string; priority: number };
+export type RankedAddress = { host: string; type: string; priority: number; relatedAddress?: string };
 
 export const localPreferenceOf = (priority: number): number => Math.floor(priority / 256) % 65_536;
 

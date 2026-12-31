@@ -13,6 +13,7 @@
  */
 import { webcrypto } from 'crypto';
 import type { Socket as DgramSocket } from 'dgram';
+import { networkInterfaces } from 'os';
 import * as werift from 'werift';
 import { isWifiDirectGroupAddress } from '../shared/wifi-direct-link';
 import { onMobileData, onWifi, rankByCost, type RankedAddress } from './network-rank';
@@ -131,7 +132,14 @@ export function weriftIceServers(servers: IceServer[]): Array<{ urls: string; us
 export const overWifiDirectOnly = (pair: { protocol: { localCandidate?: { host: string } | undefined }; remoteCandidate: { host: string } }): boolean =>
   isWifiDirectGroupAddress(pair.remoteCandidate.host) && isWifiDirectGroupAddress(pair.protocol.localCandidate?.host);
 
-type OwnAddress = { localCandidate?: RankedAddress; transport?: { socket?: DgramSocket }; sendData?: (data: Buffer, to: [string, number]) => Promise<void> };
+type OwnAddress = { localCandidate?: RankedAddress; transport?: { socket?: DgramSocket }; sendData?: (data: Buffer, to: [string, number]) => Promise<void>; onPathBroken?: { execute: (to: undefined, error: Error) => void } };
+/**
+ * The address of this device a socket sends from. One that asked the router for its outside address goes by
+ * that one in werift, and can still be the socket of a path straight to a phone on the same Wi-Fi.
+ */
+const ownAddress = ({ localCandidate }: OwnAddress): string | undefined =>
+  (localCandidate?.type === 'host' ? localCandidate.host : localCandidate?.type === 'srflx' ? localCandidate.relatedAddress : undefined);
+
 /** What this file reads of werift's ICE connection. */
 type IceConnection = {
   pairLocalProtocol: (protocol: OwnAddress) => void;
@@ -249,6 +257,19 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
     for (const ice of this.iceConnections()) for (const protocol of ice.protocols) reportPhoneSocket(protocol);
   }
 
+  /**
+   * The phone has left a Wi-Fi network. What is still sent from its address there is often lost without an error,
+   * and the link was only given up when its checks had gone unanswered for 4 to 7 s (PH-1, 2026-12-31). The library
+   * hears of it here, as it does from a failed send: it takes another path it has, or says that the link is down.
+   */
+  leaveGoneAddresses(): void {
+    const here = new Set(Object.values(networkInterfaces()).flatMap((entries) => (entries ?? []).map(({ address }) => address)));
+    for (const { protocols } of this.iceConnections()) for (const protocol of protocols) {
+      const mine = ownAddress(protocol);
+      if (mine && !here.has(mine)) protocol.onPathBroken?.execute(undefined, new Error('the phone has left this network'));
+    }
+  }
+
   private trying: ReturnType<typeof setInterval> | null = null;
 
   /**
@@ -293,8 +314,8 @@ class NodeRTCPeerConnection extends werift.RTCPeerConnection {
   overFreeNetwork(): boolean {
     const links = this.iceConnections();
     return links.length > 0 && links.every(({ nominated }) => {
-      const mine = nominated?.protocol.localCandidate;
-      if (!nominated || mine?.type !== 'host' || onMobileData(mine.host)) return false;
+      const mine = nominated && ownAddress(nominated.protocol);
+      if (!nominated || !mine || onMobileData(mine)) return false;
       return nominated.remoteCandidate.type === 'host' || LOCAL_ADDRESS.test(nominated.remoteCandidate.host);
     });
   }

@@ -789,6 +789,9 @@ export class P2PConversationSession {
     await this.pathMove.seek();
   }
 
+  /** This phone has left a network: its paths there are given up at once. Only a phone's node can tell. */
+  leaveGoneNetworks(): void { (this.pc as { leaveGoneAddresses?: () => void } | null)?.leaveGoneAddresses?.(); }
+
   get lookedForPaths(): number { return this.pathMove.looked; }
 
   /** The link is direct and costs nothing here; only a phone's node can tell. */

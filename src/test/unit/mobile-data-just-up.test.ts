@@ -5,6 +5,7 @@
  */
 import dgram from 'dgram';
 import dns from 'dns';
+import os from 'os';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -83,4 +84,37 @@ describe('two phones whose packets reach each other only after a while', () => {
       await Promise.all([a.close(), b.close()]);
     }
   }, 30_000);
+});
+
+describe('a phone that leaves the Wi-Fi its link runs over', () => {
+  it('gives the path up at once, although nothing it sends there fails', async () => {
+    const { __test: { NodeRTCPeerConnection } } = await import('../../node-app/werift-webrtc');
+    const real = dgram.Socket.prototype.send;
+    const [a, b] = [new NodeRTCPeerConnection({ iceServers: [] }), new NodeRTCPeerConnection({ iceServers: [] })] as any[];
+    try {
+      a.onicecandidate = ({ candidate }: any) => { if (candidate) void b.addIceCandidate(candidate).catch(() => undefined); };
+      b.onicecandidate = ({ candidate }: any) => { if (candidate) void a.addIceCandidate(candidate).catch(() => undefined); };
+      const channel = a.createDataChannel('test');
+      const open = new Promise<void>((resolve) => { channel.onopen = () => resolve(); });
+      await a.setLocalDescription(await a.createOffer());
+      await b.setRemoteDescription(a.localDescription);
+      await b.setLocalDescription(await b.createAnswer());
+      await a.setRemoteDescription(b.localDescription);
+      await open;
+
+      // Another network went: this link's address is still there.
+      a.leaveGoneAddresses();
+      await wait(300);
+      expect(a.connectionState).toBe('connected');
+
+      (dgram.Socket.prototype as any).send = function send(...args: any[]) { const done = args.at(-1); if (typeof done === 'function') setImmediate(() => done(null, 0)); };
+      const gone = jest.spyOn(os, 'networkInterfaces').mockReturnValue({});
+      try { a.leaveGoneAddresses(); } finally { gone.mockRestore(); }
+      await wait(300);
+      expect(a.connectionState).toBe('disconnected');
+    } finally {
+      (dgram.Socket.prototype as any).send = real;
+      await Promise.all([a.close(), b.close()]);
+    }
+  }, 20_000);
 });
