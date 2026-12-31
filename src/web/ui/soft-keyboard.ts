@@ -63,21 +63,33 @@ export function watchSoftKeyboard(): void {
   watching = true;
   const native = window as Window & { __iinpublicImeVisible?: boolean };
   let shown = '';
+  // As of the last picture on the screen, so before the change now reported.
+  let fieldInSight = true;
+  const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver((entries) => {
+    for (const entry of entries) if (entry.target === document.activeElement) fieldInSight = entry.isIntersecting;
+  });
   const update = (): void => {
     const viewport = window.visualViewport;
     const visualHeight = viewport?.scale === 1 ? viewport.height : window.innerHeight;
+    const wasOpenBefore = wasOpen;
     syncSoftKeyboard(window.innerWidth, window.innerHeight, visualHeight, native.__iinpublicImeVisible);
-    // The browser brings the field into sight as the keyboard opens, and only then do the bars around it give way.
     const now = `${wasOpen} ${window.innerWidth}x${visualHeight}`;
     if (now === shown) return;
     shown = now;
-    if (wasOpen) requestAnimationFrame(() => { if (wasOpen && writing()) document.activeElement?.scrollIntoView?.({ block: 'nearest' }); });
+    // The browser brings the field into sight as the keyboard opens, and only then do the bars around it give way.
+    // Whoever scrolled on to something else stays there. At once, not in the next frame: a scroll in between was undone.
+    if (wasOpen && writing() && (!wasOpenBefore || fieldInSight)) document.activeElement?.scrollIntoView?.({ block: 'nearest' });
   };
   update();
   window.addEventListener('resize', update);
   window.visualViewport?.addEventListener('resize', update);
   window.addEventListener('iinpublic-ime-change', update);
-  document.addEventListener('focusin', update);
+  document.addEventListener('focusin', () => {
+    fieldInSight = true;
+    sight?.disconnect();
+    if (writing()) sight?.observe(document.activeElement!);
+    update();
+  });
   document.addEventListener('focusout', () => window.setTimeout(update, 0));
   keepPlaceUnderTheFinger();
 }

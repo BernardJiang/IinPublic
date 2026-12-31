@@ -68,6 +68,34 @@ test.describe('Windows on a 360 px wide phone', () => {
     expect(Math.abs(await top() - before)).toBeLessThan(100);
   });
 
+  test('what I scrolled to stays when the keyboard changes its height (BUG-50)', async () => {
+    await page.setViewportSize({ width: WIDTH, height: 440 });
+    await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
+    await page.locator('#talk-type').selectOption('flow');
+    const question = page.locator('.question-item').first();
+    const field = question.locator('.question-text');
+    const box = question.locator('.question-reciprocal-tag');
+    await question.locator('.question-advanced').evaluate((more) => { (more as HTMLDetailsElement).open = true; });
+    await field.tap();
+    await expect(page.locator('body')).toHaveClass(/keyboard-open/);
+    await box.evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    await expect(field).not.toBeInViewport();
+    // The keyboard's word strip goes, and comes back. The page has seen the size before anything is expected of it.
+    for (const height of [480, 440]) {
+      await page.setViewportSize({ width: WIDTH, height });
+      await page.waitForFunction((size) => window.innerHeight === size, height);
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await expect(page.locator('body')).toHaveClass(/keyboard-open/);
+      await expect(field, `keyboard leaves ${height}px`).not.toBeInViewport({ timeout: 1 });
+      await expect(box).toBeInViewport();
+    }
+    // Still writing in sight of the field: it follows the room.
+    await field.scrollIntoViewIfNeeded();
+    await expect(field).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: WIDTH, height: 320 });
+    await expect(field).toBeInViewport({ ratio: 1 });
+  });
+
   test('a survey that cannot be saved says why on screen', async () => {
     await page.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.showTalkEditorDialog());
     await page.locator('input[name="talk-type-radio"][value="survey"]').check();

@@ -27,6 +27,16 @@ function drawResults(talkId: string): void {
 
 const overlay = (id: string, backId: string, inner = '') => `<div id="${id}" style="display:none"><button id="${backId}">‹</button>${inner}</div>`;
 
+/** jsdom draws nothing: a test says itself whether the field is in sight. The page keeps the one it is set up with. */
+let see: (inSight: boolean) => void = () => undefined;
+window.IntersectionObserver = class {
+  constructor(run: IntersectionObserverCallback) {
+    see = (isIntersecting) => run([{ target: document.activeElement!, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+  }
+  observe(): void { /* told by the test */ }
+  disconnect(): void { /* nothing kept */ }
+} as unknown as typeof IntersectionObserver;
+
 beforeEach(() => {
   localStorage.clear(); resetAnswerHistoryForTests();
   replies.length = 0; chats.length = 0;
@@ -183,16 +193,19 @@ it('keeps the tabs out of the keyboard after rotation and restores them when it 
   expect(document.body.classList.contains('keyboard-open')).toBe(false);
 });
 
-it('brings the field into sight after the bars around it gave way, once for each change of the room (UI-44)', () => {
-  const frames: FrameRequestCallback[] = [];
-  const frame = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => frames.push(run));
+it('brings the field into sight at each change of the room, unless the person scrolled on (UI-44, BUG-50)', () => {
   const field = document.getElementById('contacts-filter-topic')!;
   const intoSight = jest.fn();
   field.scrollIntoView = intoSight;
+  const native = window as Window & { __iinpublicImeVisible?: boolean };
   const ime = (open: boolean) => {
-    (window as Window & { __iinpublicImeVisible?: boolean }).__iinpublicImeVisible = open;
+    native.__iinpublicImeVisible = open;
     window.dispatchEvent(new Event('iinpublic-ime-change'));
-    frames.splice(0).forEach((run) => run(0));
+  };
+  const height = window.innerHeight;
+  const room = (to: number) => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, writable: true, value: to });
+    window.dispatchEvent(new Event('resize'));
   };
   try {
     watchSoftKeyboard();
@@ -200,15 +213,23 @@ it('brings the field into sight after the bars around it gave way, once for each
     ime(true);
     expect(document.body.classList.contains('keyboard-open')).toBe(true);
     expect(intoSight).toHaveBeenCalledTimes(1);
-    // Nothing changed: what the person scrolled to stays.
     ime(true);
     expect(intoSight).toHaveBeenCalledTimes(1);
+    room(300);
+    expect(intoSight).toHaveBeenCalledTimes(2);
+    // Scrolled on to something else: the keyboard's word strip comes and goes, the page stays.
+    see(false);
+    room(340);
+    room(300);
+    expect(intoSight).toHaveBeenCalledTimes(2);
+    // Closed and opened again: the field is what the keyboard is for.
     ime(false);
-    expect(intoSight).toHaveBeenCalledTimes(1);
+    expect(intoSight).toHaveBeenCalledTimes(2);
+    ime(true);
+    expect(intoSight).toHaveBeenCalledTimes(3);
   } finally {
-    delete (window as Window & { __iinpublicImeVisible?: boolean }).__iinpublicImeVisible;
-    window.dispatchEvent(new Event('iinpublic-ime-change'));
-    frame.mockRestore();
+    delete native.__iinpublicImeVisible;
+    room(height);
   }
 });
 

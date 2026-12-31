@@ -11,4 +11,5 @@ different from a tag, and the Talk editor's answer boxes are wide enough and sho
 Settings → Appearance: Classic text and another background are shown at once and are still there after a restart; a new
 user starts with colored text.
 A tap counts while the keyboard still has a word open, as a Pinyin keyboard always has: the page does not jump back to the
-text field under the finger (BUG-44, Chromium only).
+text field under the finger (BUG-44, Chromium only). Who scrolled on from the text field stays there when the keyboard
+changes its height; a field still in sight stays in sight (BUG-50).
