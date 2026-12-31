@@ -51,7 +51,7 @@ test('the app\'s lines of Android\'s battery record', async () => {
   const { readCheckin } = await load();
   const record = ['9,0,i,uid,10758,com.iinpublic.app', '9,10758,l,cpu,900,100,0', '9,10758,l,wua,*walarm*:com.iinpublic.app.MAILBOX_POLL,42',
     '9,10758,l,wl,IinPublic:mailbox-poll,0,f,0,0,0,0,7000,p,42,0,9,7100,0,bp,0,0,0,0,0,w,0,0,0,0',
-    '9,10758,l,blem,31306145,65,0,31309084,0,491625,0,0,0,0,0', '9,10311,l,wua,other,5'].join('\n');
-  assert.deepEqual(readCheckin(record, 10758), { bleResults: 491_625, found: true, wakeups: 42, wakelockMs: 7_000, cpuMs: 1_000 });
+    '9,10758,l,nt,10,20,3000,4000,1,2,30,40,0,0,0', '9,10758,l,blem,31306145,65,0,31309084,0,491625,0,0,0,0,0', '9,10311,l,wua,other,5'].join('\n');
+  assert.deepEqual(readCheckin(record, 10758), { network: { down: 3_010, up: 4_020, packets: 73 }, bleResults: 491_625, found: true, wakeups: 42, wakelockMs: 7_000, cpuMs: 1_000 });
   assert.equal(readCheckin(record, 10309).found, false);
 });

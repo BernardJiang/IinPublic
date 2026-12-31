@@ -122,6 +122,8 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
    * the GUI is its client (`peer.*` requests, the `peerHost` capability; owner 2026-12-06).
    */
   peerHostApiBase?: string;
+  /** The user opened the app. */
+  onForeground?: () => void;
 } = {}): {
   wipe: () => Promise<void>;
   /** With no window, the node's DM host takes waiting DMs (`PeerHostService.receiveMailbox`). */
@@ -212,6 +214,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
         if (typeof coreRequest.foreground !== 'boolean') throw new Error('foreground must be a boolean');
         nativeForeground = coreRequest.foreground;
         peerHost.setNativeForeground(nativeForeground);
+        if (nativeForeground) options.onForeground?.();
         return { ok: true };
       }
       return peerHost.handle(coreRequest, asker);

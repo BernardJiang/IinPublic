@@ -278,12 +278,12 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
         dataDir: path.join(DATA, name), nativeForeground: false,
       }) as any;
       const mesh = { joinRoom: jest.fn(async () => undefined), leaveRoom: jest.fn(), setGraphOwed: jest.fn(), getDiagnostics: () => ({}) };
-      const made: Array<{ position: () => unknown; stopped: boolean }> = [];
+      const made: Array<{ position: () => unknown; stopped: boolean; refresh: jest.Mock }> = [];
       service.identity = { userId: 'me', stageName: 'Me', pair: { pub: 'p', priv: 'p', epub: 'e', epriv: 'e' } };
       service.host = {
         mesh, stop: jest.fn(), releaseNearby: jest.fn(),
         createNearby: (options: { position: () => unknown }) => {
-          const runtime = { position: options.position, stopped: false, start: () => undefined, stop: () => { runtime.stopped = true; }, service: { refresh: jest.fn(async () => undefined), entries: () => [] } };
+          const runtime = { position: options.position, stopped: false, start: () => undefined, refresh: jest.fn(), stop: () => { runtime.stopped = true; }, service: { refresh: jest.fn(async () => undefined), entries: () => [] } };
           made.push(runtime);
           return runtime;
         },
@@ -382,13 +382,15 @@ describe('PeerHostService driven by RemotePeerHost: the GUI as the node\'s clien
       });
 
       it('asks the phone for nothing while the app is closed, unless that is switched on', async () => {
-        const { service, report } = start('follow-closed-off', { whileClosed: false });
+        const { service, made, report } = start('follow-closed-off', { whileClosed: false });
         const last = async () => (await report()).commands.at(-1);
         try {
           await report();
           service.applySearch();
           expect((await report()).commands).toEqual([]);
-          service.setNativeForeground(true); // the window opens: its daily track
+          expect(made[0]!.refresh).not.toHaveBeenCalled();
+          service.setNativeForeground(true); // the window opens: its daily track, and a look for people now
+          expect(made[0]!.refresh).toHaveBeenCalledTimes(1);
           expect(await last()).toMatchObject({ name: 'followLocation', args: ['track'] });
           await report({ following: 'track' });
           service.setNativeForeground(false);

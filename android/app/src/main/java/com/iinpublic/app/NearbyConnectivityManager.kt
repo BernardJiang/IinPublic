@@ -68,7 +68,7 @@ class NearbyConnectivityManager(
         private const val BLE_SCAN_RENEW_MS = 8 * 60_000L
         /** A phone nearby is heard several times a second; the same beacon is news this often. */
         private const val BLE_REPEAT_MS = 10_000L
-        val BLE_SERVICE_UUID: UUID = UUID.fromString("7db78a2e-30f4-4e86-9fb7-33a318ea7e81")
+        private val BLE_SERVICE_UUID: UUID = UUID.fromString("7db78a2e-30f4-4e86-9fb7-33a318ea7e81")
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -97,6 +97,7 @@ class NearbyConnectivityManager(
     private var bleScanActiveMs = 0L
     private var bleScanStarts = 0
     private var bleResults = 0
+    private var bleForeign = 0
     private var wifiDirectDiscoveryStartedAt: Long? = null
     private var wifiDirectDiscoveryActiveMs = 0L
     private var wifiDirectDiscoveryStarts = 0
@@ -372,8 +373,8 @@ class NearbyConnectivityManager(
             put("version", 1)
             put("elapsedMs", (now - measurementStartedAt).coerceAtLeast(0L))
             put("nsd", provider(nsdActiveMs, nsdStartedAt, nsdStarts))
-            put("bleAdvertise", provider(bleAdvertiseActiveMs, bleAdvertiseStartedAt, bleAdvertiseStarts).put("updates", bleAdvertiseUpdates).put("inPlace", presenceSet != null))
-            put("bleScan", provider(bleScanActiveMs, bleScanStartedAt, bleScanStarts).put("results", bleResults))
+            put("bleAdvertise", provider(bleAdvertiseActiveMs, bleAdvertiseStartedAt, bleAdvertiseStarts).put("updates", bleAdvertiseUpdates).put("inPlace", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O))
+            put("bleScan", provider(bleScanActiveMs, bleScanStartedAt, bleScanStarts).put("results", bleResults).put("foreign", bleForeign))
             put("wifiDirectDiscovery", provider(wifiDirectDiscoveryActiveMs, wifiDirectDiscoveryStartedAt, wifiDirectDiscoveryStarts).put("results", wifiDirectServiceResults))
         }
     }
@@ -425,15 +426,12 @@ class NearbyConnectivityManager(
     // ── OPEN-36 offline presence over BLE ──────────────────────────────────────────────────────
     // Wi-Fi Direct DNS-SD proved unreliable on hardware (queries time out while the peer is off
     // channel serving its access point), so phones announce themselves over BLE instead and use
-    // Wi-Fi Direct only as the IP link. Legacy advertising leaves 10 bytes of service data next to
-    // a 128-bit UUID; the payload is 8: version, 6-byte rotating id, flags.
+    // Wi-Fi Direct only as the IP link. What the beacon looks like: `BlePresenceSignal`.
 
-    private var presenceAdvertiseCallback: AdvertiseCallback? = null
     private var presenceScanCallback: ScanCallback? = null
     private var presencePayload: ByteArray? = null
-    /** Android 8+: one advertising set, its data replaced in place (OPEN-99). Null: the old way. */
-    private var presenceSet: BlePresenceAdvertiser? = null
-    private var presenceSetLoaded = false
+    private val markedAdvertiser by lazy { presenceAdvertiser(BlePresenceSignal.MARKED) }
+    private val dataAdvertiser by lazy { presenceAdvertiser(BlePresenceSignal.SERVICE_DATA) }
     private var bleAdvertiseUpdates = 0
 
     /**
@@ -446,51 +444,21 @@ class NearbyConnectivityManager(
         if (!hasBluetoothPermission()) { listener.onStatus("android-ble-presence", "permission-denied"); return }
         val adapter = context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
         if (adapter?.isEnabled != true) { listener.onStatus("android-ble-presence", "unavailable", "disabled"); return }
-        val parcelUuid = ParcelUuid(BLE_SERVICE_UUID)
         // The foreground service replays its checkpoint when Android redelivers/configures it.
         // Do not churn an already-identical advertiser, and do not restart advertising merely
         // because the policy opens or closes a scan window.
-        val set = loadPresenceAdvertisingSet()
-        if (set != null) {
-            if (presencePayload?.contentEquals(payload) != true || !set.active) {
-                if (set.active) {
-                    // A new rotating id: the same advertisement, new data (no stop/start).
-                    set.update(payload)
-                    bleAdvertiseUpdates += 1
-                } else {
-                    bleAdvertiseStartedAt = SystemClock.elapsedRealtime()
-                    bleAdvertiseStarts += 1
-                    set.start(adapter, parcelUuid, payload)
-                }
-                presencePayload = payload.copyOf()
+        if (presencePayload?.contentEquals(payload) != true || !markedAdvertiser.active) {
+            if (markedAdvertiser.active) {
+                markedAdvertiser.update(payload)
+                bleAdvertiseUpdates += 1
+            } else {
+                bleAdvertiseStartedAt = SystemClock.elapsedRealtime()
+                bleAdvertiseStarts += 1
+                markedAdvertiser.start(adapter, payload)
             }
-        } else if (presencePayload?.contentEquals(payload) != true || presenceAdvertiseCallback == null) {
-            val now = SystemClock.elapsedRealtime()
-            bleAdvertiseStartedAt?.let { bleAdvertiseActiveMs += now - it }
-            presenceAdvertiseCallback?.let { runCatching { adapter.bluetoothLeAdvertiser?.stopAdvertising(it) } }
             presencePayload = payload.copyOf()
-            bleAdvertiseStartedAt = now
-            bleAdvertiseStarts += 1
-            presenceAdvertiseCallback = object : AdvertiseCallback() {
-                override fun onStartSuccess(settingsInEffect: AdvertiseSettings) = listener.onStatus("android-ble-presence", "running")
-                override fun onStartFailure(errorCode: Int) {
-                    val failedAt = SystemClock.elapsedRealtime()
-                    if (presenceAdvertiseCallback === this) {
-                        bleAdvertiseStartedAt?.let { bleAdvertiseActiveMs += failedAt - it }
-                        bleAdvertiseStartedAt = null
-                        presenceAdvertiseCallback = null
-                        presencePayload = null
-                    }
-                    listener.onStatus("android-ble-presence", "degraded", "advertise:$errorCode")
-                }
-            }.also { callback ->
-                adapter.bluetoothLeAdvertiser?.startAdvertising(
-                    AdvertiseSettings.Builder().setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED).setConnectable(false).build(),
-                    AdvertiseData.Builder().setIncludeDeviceName(false).addServiceData(parcelUuid, payload).build(),
-                    callback,
-                )
-            }
         }
+        if (dataAdvertiser.active) dataAdvertiser.update(payload) else dataAdvertiser.start(adapter, payload)
         if (!scan) {
             val stoppedAt = SystemClock.elapsedRealtime()
             bleScanStartedAt?.let { bleScanActiveMs += stoppedAt - it }
@@ -501,7 +469,7 @@ class NearbyConnectivityManager(
         if (presenceScanCallback != null) return
         presenceScanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val bytes = result.scanRecord?.getServiceData(parcelUuid) ?: return
+                val bytes = BlePresenceSignal.read(result.scanRecord) ?: run { bleForeign += 1; return }
                 bleResults += 1
                 val now = SystemClock.elapsedRealtime()
                 val beacon = bytes.joinToString("") { "%02x".format(it) }
@@ -515,11 +483,9 @@ class NearbyConnectivityManager(
         }.also { callback ->
             bleScanStartedAt = SystemClock.elapsedRealtime()
             bleScanStarts += 1
-            // Android 7 (Honor FRD-L04): the hardware offload filter for 128-bit service data
-            // dropped every result while the radio saw dozens per second. Scan unfiltered there —
-            // onScanResult already checks the service data — and keep the cheap hardware filter
-            // on 8.0+, where it works and is required for scans to continue with the screen off.
-            val filters = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) listOf(ScanFilter.Builder().setServiceData(parcelUuid, null).build()) else emptyList()
+            // Android 7 (Honor FRD-L04) hears nobody through a filter for a 128-bit id: no filter there.
+            // From 8.0 on it works, and Android goes on searching with the screen off only with one.
+            val filters = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) listOf(BlePresenceSignal.filter()) else emptyList()
             adapter.bluetoothLeScanner?.startScan(
                 filters,
                 ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(),
@@ -553,8 +519,8 @@ class NearbyConnectivityManager(
         bleAdvertiseStartedAt = null
         bleScanStartedAt?.let { bleScanActiveMs += now - it }
         bleScanStartedAt = null
-        presenceAdvertiseCallback?.let { runCatching { adapter?.bluetoothLeAdvertiser?.stopAdvertising(it) } }; presenceAdvertiseCallback = null
-        presenceSet?.stop(adapter)
+        markedAdvertiser.stop(adapter)
+        dataAdvertiser.stop(adapter)
         presencePayload = null
         stopPresenceScan(adapter)
     }
@@ -590,31 +556,37 @@ class NearbyConnectivityManager(
         }.getOrNull()?.also { wifiAwareProvider = it }
     }
 
-    private fun loadPresenceAdvertisingSet(): BlePresenceAdvertiser? {
-        if (presenceSetLoaded) return presenceSet
-        presenceSetLoaded = true
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-        val events = object : BlePresenceAdvertiser.Events {
-            override fun running() = listener.onStatus("android-ble-presence", "running")
-            override fun failed(reason: String) {
-                val failedAt = SystemClock.elapsedRealtime()
-                bleAdvertiseStartedAt?.let { bleAdvertiseActiveMs += failedAt - it }
-                bleAdvertiseStartedAt = null
-                presencePayload = null
-                listener.onStatus("android-ble-presence", "degraded", reason)
-            }
-            override fun restarted(reason: String) {
-                bleAdvertiseStarts += 1
-                listener.onStatus("android-ble-presence", "running", "restarted:$reason")
-            }
-        }
+    /** Android 8+: one advertising set, its data replaced in place (OPEN-99), loaded by name as above. */
+    private fun presenceAdvertiser(signal: BlePresenceSignal): BlePresenceAdvertiser {
+        val events = presenceEvents(signal)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return BlePresenceLegacyAdvertiser(signal, events)
         return runCatching {
             Class.forName("com.iinpublic.app.BlePresenceAdvertisingSet")
-                .getDeclaredConstructor(BlePresenceAdvertiser.Events::class.java)
-                .newInstance(events) as BlePresenceAdvertiser
-        }.onFailure { error ->
+                .getDeclaredConstructor(BlePresenceSignal::class.java, BlePresenceAdvertiser.Events::class.java)
+                .newInstance(signal, events) as BlePresenceAdvertiser
+        }.getOrElse { error ->
             listener.onStatus("android-ble-presence", "degraded", "advertising-set-load:${error.javaClass.simpleName}")
-        }.getOrNull()?.also { presenceSet = it }
+            BlePresenceLegacyAdvertiser(signal, events)
+        }
+    }
+
+    private fun presenceEvents(signal: BlePresenceSignal) = object : BlePresenceAdvertiser.Events {
+        /** Phones with the current app hear this one: only it decides whether the beacon is on. */
+        private val counts = signal == BlePresenceSignal.MARKED
+        override fun running() { if (counts) listener.onStatus("android-ble-presence", "running") }
+        override fun failed(reason: String) {
+            if (!counts) { listener.onStatus("android-ble-presence", "running", "for-older-apps:$reason"); return }
+            val failedAt = SystemClock.elapsedRealtime()
+            bleAdvertiseStartedAt?.let { bleAdvertiseActiveMs += failedAt - it }
+            bleAdvertiseStartedAt = null
+            presencePayload = null
+            listener.onStatus("android-ble-presence", "degraded", reason)
+        }
+        override fun restarted(reason: String) {
+            if (!counts) return
+            bleAdvertiseStarts += 1
+            listener.onStatus("android-ble-presence", "running", "restarted:$reason")
+        }
     }
 
     /** Android 13+: NEARBY_WIFI_DEVICES. Older: Wi-Fi Direct scan/group APIs require fine location. */
@@ -633,18 +605,4 @@ class NearbyConnectivityManager(
         val epoch = System.currentTimeMillis() / (15 * 60_000)
         return MessageDigest.getInstance("SHA-256").digest("$seaPub:$epoch".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
     }
-}
-
-/** The presence advertiser on Android 8+ (`BlePresenceAdvertisingSet`); no API-26 types here. */
-interface BlePresenceAdvertiser {
-    interface Events {
-        fun running()
-        fun failed(reason: String)
-        /** An in-place update was refused, so the advertisement was started over. */
-        fun restarted(reason: String)
-    }
-    val active: Boolean
-    fun start(adapter: BluetoothAdapter, uuid: ParcelUuid, payload: ByteArray)
-    fun update(payload: ByteArray)
-    fun stop(adapter: BluetoothAdapter?)
 }

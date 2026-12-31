@@ -92,6 +92,8 @@ export type PeerHostNearbyOptions = {
   countIdentity?: () => NearbyCountIdentity | null;
   position: () => { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
   isPaused?: () => boolean;
+  /** Nobody looks at the app. */
+  offScreen?: () => boolean;
   /** The people the phone's radios reach directly (`NearbyV3ServiceDeps.closePubs`). */
   closePubs?: () => readonly string[];
   storage: Storage;
@@ -258,6 +260,7 @@ export class PeerHost implements PeerHostClient {
       ...(options.pinnedAttestorKeys ? { pinnedAttestorKeys: options.pinnedAttestorKeys } : {}),
       position: options.position,
       ...(options.isPaused ? { isPaused: options.isPaused } : {}),
+      ...(options.offScreen ? { offScreen: options.offScreen } : {}),
       ...(options.closePubs ? { closePubs: options.closePubs } : {}),
       onCounts: (counts) => this.ports.emit({ type: 'nearby-counts', ...counts }),
       onRoster: (members, entries) => this.ports.emit({ type: 'nearby-roster', members, entries: [...entries] }),

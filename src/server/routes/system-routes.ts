@@ -84,6 +84,7 @@ import {
 import { NearbyV3Hub } from '../services/nearby-v3-hub';
 import { NearbyAttestor } from '../services/nearby-attestor';
 import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
+import type { HubLine } from '../../node-app/hub-line';
 import { hubNearbyV3Config, registerNearbyV3Routes } from './nearby-v3-routes';
 import { captureHeapGrowth, captureRuntimeWindow, collectGarbage, readLogTail, soulShape } from '../services/runtime-profiler';
 import { getStorageStress, startStorageStress } from '../services/storage-stress';
@@ -151,6 +152,9 @@ export type E2eServerSnapshot = {
 };
 
 type RegisterSystemRoutesDeps = {
+  nearbyKnockMailbox?: NearbyKnockMailbox;
+  /** A phone's open request at the hub (mailbox-routes.ts keeps it). */
+  hubLine?: HubLine;
   gun: any;
   gunService?: GunService;
   /** P0 step 7: clear broadcastTagPopularityStore + mailboxStore for testing. */
@@ -235,6 +239,8 @@ export function registerSystemRoutes(
     abuseDefenseConfig,
     hubRelayClient,
     hubOutbox,
+    hubLine,
+    nearbyKnockMailbox = new NearbyKnockMailbox(),
     activeRoomSource,
     onPlaceActive,
     techSupportStore,
@@ -255,7 +261,6 @@ export function registerSystemRoutes(
   const signalingByConversation = new Map<string, SignalingRelayFrame[]>();
   const presenceByUserId = new Map<string, PresenceRecord>();
   const nearbyV3Hub = new NearbyV3Hub(hubNearbyV3Config(), Date.now(), (placeId) => onPlaceActive?.(placeId));
-  const nearbyKnockMailbox = new NearbyKnockMailbox();
   let nearbyAttestor: NearbyAttestor | null = null;
   const getNearbyAttestor = () => (nearbyAttestor ??= new NearbyAttestor());
   const peerAckInbox = new Map<string, PeerAckMessage[]>();
@@ -409,7 +414,7 @@ export function registerSystemRoutes(
   };
 
   // Nearby v3 (docs/design/nearby-and-place-chatrooms.md §3.7): cards, introductions, statistics.
-  registerNearbyV3Routes(app, { hub: nearbyV3Hub, knocks: nearbyKnockMailbox, attestor: getNearbyAttestor, relay: relayToHub });
+  registerNearbyV3Routes(app, { hub: nearbyV3Hub, knocks: nearbyKnockMailbox, attestor: getNearbyAttestor, relay: relayToHub, ...(hubLine ? { line: hubLine } : {}) });
 
   // Room list: every room with ≥ 1 person, nearest first (or busiest / most room), paged.
   app.get('/api/active-rooms', async (req, res) => {

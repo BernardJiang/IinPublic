@@ -110,6 +110,34 @@ describe('Nearby v3 knock', () => {
     expect([pinned, cards]).toEqual([['adam'], ['adam']]);
   });
 
+  it('calls back somebody whose knock came too late to open the link, once, and nobody who is blocked or too old', async () => {
+    const [adam, eve] = [await SEA.pair() as SeaSigningPair, await SEA.pair() as SeaSigningPair];
+    let nowMs = Date.now();
+    const pinned: string[] = [];
+    const missed: Array<[string, number]> = [];
+    const gate = new NearbyKnockGate({
+      localPub: () => eve.pub,
+      mesh: { pinPeer: (userId: string) => { pinned.push(userId); }, isPinned: () => false } as never,
+      incomingLimit: () => 5,
+      isBlocked: (userId) => userId === 'mallory',
+      onMissed: (card, at) => { missed.push([card.userId, at]); },
+      now: () => nowMs,
+    });
+    const at = nowMs;
+    const knock = async (userId: string, card = true) => createNearbyKnock({
+      fromUserId: userId, pair: adam, toPub: eve.pub, now: new Date(at),
+      card: card ? await fakeSign({ userId, pair: adam, point: SD, lifetimeMs: 900_000 }) : null,
+    });
+    const knocks = [await knock('adam'), await knock('adam'), await knock('mallory'), await knock('nocard', false)];
+    nowMs += 9 * 60_000;
+    expect(await Promise.all([gate.receive(knocks[2]), gate.receive(knocks[3])])).toEqual(['rejected', 'rejected']);
+    expect(await gate.receive(knocks[0])).toBe('missed');
+    expect(await gate.receive(knocks[1])).toBe('rejected');
+    expect([pinned, missed]).toEqual([[], [['adam', at]]]);
+    nowMs += 3 * 60_000;
+    expect(await gate.receive(await knock('adam'))).toBe('rejected');
+  });
+
   it('opens the link for a knock, skips blocked people and stops at the incoming limit', async () => {
     const eve = await SEA.pair() as SeaSigningPair;
     const pins: string[] = [];

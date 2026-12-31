@@ -1,4 +1,6 @@
 /** The node looks for people over the phone's radios itself (owner, 2026-12-23). */
+import { createServer } from 'http';
+import type { AddressInfo } from 'net';
 import { NativeRadioLink, type RadioSnapshot } from '../../node-app/native-radio-link';
 import { hubServesSearch, NearbyLocalSearch } from '../../node-app/nearby-local-search';
 import { BASELINE_ROOM_PROTOCOL_CHECKPOINT } from '../../shared/active-exchange-room';
@@ -45,13 +47,14 @@ describe('NativeRadioLink', () => {
 
 describe('NearbyLocalSearch', () => {
   /** An Android service that carries out every command and reports back. */
-  function phone(current: { settings: LocalSearchSettings | null }) {
+  function phone(current: { settings: LocalSearchSettings | null; onScreen?: boolean; apiBase?: string }) {
     const radio = new NativeRadioLink();
     const commands: string[] = [];
     let state = snapshot();
     let live = true;
     const search = new NearbyLocalSearch({
-      radio, apiBase: 'http://127.0.0.1:1', localPub: () => 'pub', settings: () => current.settings, listedPubs: () => [],
+      radio, apiBase: current.apiBase ?? 'http://127.0.0.1:1', localPub: () => 'pub', settings: () => current.settings, listedPubs: () => [],
+      onScreen: () => current.onScreen === true,
       addGunPeer: () => undefined, networkChanged: () => undefined, onEvent: () => undefined, onReadinessGap: () => undefined, log: () => undefined,
     });
     const loop = (async () => {
@@ -99,6 +102,18 @@ describe('NearbyLocalSearch', () => {
       expect(t.search.state()).toBeNull();
     } finally { await t.end(); }
   });
+
+  it.each([[true, '/api/local-link/hub-status'], [false, '/api/local-link/hub-status?line=1']])(
+    'with the app on screen (%s) it asks whether the hub is there by %s', async (onScreen, expected) => {
+      const asked: string[] = [];
+      const node = createServer((req, res) => { asked.push(req.url ?? ''); res.end('{"reachable":true}'); });
+      await new Promise<void>((resolve) => { node.listen(0, '127.0.0.1', resolve); });
+      const t = phone({ settings: settings(), onScreen, apiBase: `http://127.0.0.1:${(node.address() as AddressInfo).port}` });
+      try {
+        await until(() => asked.some((url) => url.includes('hub-status')));
+        expect(new Set(asked.filter((url) => url.includes('hub-status')))).toEqual(new Set([expected]));
+      } finally { await t.end(); node.closeAllConnections(); await new Promise((resolve) => node.close(resolve)); }
+    });
 
   it('uses the hub only over a network the user allows', () => {
     const path = (transports: string[], metered = false, connected = true) => ({ transports, metered, connected });

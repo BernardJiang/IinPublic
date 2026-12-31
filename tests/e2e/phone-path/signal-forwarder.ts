@@ -15,6 +15,8 @@ export type SignalForwarder = {
   slowRooms(ms: number): void;
   /** Signals the phones gave up while they were held. */
   lost(): number;
+  /** Everything asked of the hub so far: when, how, and by which path. */
+  asked: Array<{ at: number; method: string; path: string }>;
   close(): void;
 };
 
@@ -25,8 +27,10 @@ export async function signalForwarder(hubPort: number): Promise<SignalForwarder>
   let gate: Promise<void> = Promise.resolve();
   let roomsMs = 0;
   let isOffline = false;
+  const asked: SignalForwarder['asked'] = [];
   const server = http.createServer((req, res) => {
     if (isOffline) { req.socket.destroy(); return; }
+    asked.push({ at: Date.now(), method: req.method ?? '', path: req.url ?? '' });
     const forward = () => {
       const upstream = http.request({ host: '127.0.0.1', port: hubPort, path: req.url, method: req.method, headers: req.headers }, (answer) => {
         res.writeHead(answer.statusCode ?? 502, answer.headers);
@@ -54,6 +58,7 @@ export async function signalForwarder(hubPort: number): Promise<SignalForwarder>
     online: () => { isOffline = false; },
     slowRooms: (ms) => { roomsMs = ms; },
     lost: () => lost,
+    asked,
     close: () => { open(); server.closeAllConnections(); server.close(); },
   };
 }

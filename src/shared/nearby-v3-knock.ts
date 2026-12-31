@@ -28,6 +28,15 @@ export type NearbyKnock = {
 };
 
 export const NEARBY_KNOCK_LIFETIME_MS = 60_000;
+/**
+ * A knock that nobody took waits this long, a little longer than a phone's open line to the hub can be dead
+ * without anybody noticing (`quiet-line-pace.ts`). The knocker has given up by then, so the phone calls back.
+ * There is no server that keeps people together afterwards: a knock lost is a person missed.
+ */
+export const NEARBY_KNOCK_KEPT_MS = 11 * 60_000;
+
+/** The shape of a channel's name. */
+export const NEARBY_KNOCK_CHANNEL = /^[0-9a-f]{64}$/;
 
 /** Where knocks for `pub` are written: a channel only the holder of `pub` listens to. */
 export function nearbyKnockChannel(pub: string): string {
@@ -70,7 +79,7 @@ export async function createNearbyKnock(input: {
 
 export async function verifyNearbyKnock(
   value: unknown,
-  input: { localPub: string; now?: Date },
+  input: { localPub: string; now?: Date; maxAgeMs?: number },
 ): Promise<{ ok: true; knock: NearbyKnock } | { ok: false; reason: string }> {
   if (!value || typeof value !== 'object') return { ok: false, reason: 'malformed knock' };
   const knock = value as Partial<NearbyKnock>;
@@ -88,14 +97,15 @@ export async function verifyNearbyKnock(
   }
   const now = input.now ?? new Date();
   const issuedAt = Date.parse(knock.issuedAt);
-  if (!Number.isFinite(issuedAt) || Math.abs(now.getTime() - issuedAt) > NEARBY_KNOCK_LIFETIME_MS) {
+  const maxAgeMs = input.maxAgeMs ?? NEARBY_KNOCK_LIFETIME_MS;
+  if (!Number.isFinite(issuedAt) || now.getTime() - issuedAt > maxAgeMs || issuedAt - now.getTime() > NEARBY_KNOCK_LIFETIME_MS) {
     return { ok: false, reason: 'stale knock' };
   }
   const verification = await verifySignedP2PEnvelopeProof({
     proof: knock.proof,
     payload: signingPayload(knock as NearbyKnock),
     now,
-    maxSkewMs: NEARBY_KNOCK_LIFETIME_MS,
+    maxSkewMs: maxAgeMs,
   });
   return verification.ok ? { ok: true, knock: knock as NearbyKnock } : verification;
 }

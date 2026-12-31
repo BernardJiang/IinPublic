@@ -37,6 +37,8 @@ night of the same phones without the app, so the battery numbers are those of th
    Android versions may differ.
 4. **The mail alarm is within Android's allowance.** It asks for every minute and gets one about every 10 minutes.
 5. **Huawei did not stop the app** in 8.7 hours lying still (BUG-20).
+6. **Two thirds of the app's bytes did not go to the hub** (added later the same day; the recorder stood only at the hub, these are Android's own counts). All of the app's traffic was 8.3 MB up and
+   12.7 MB down on the P30, 11.0 and 13.3 MB on the PH-1, of it with the hub 1.5 and 4.1 MB, 1.9 and 4.5 MB. The rest went from phone to phone. What it carried is not known yet.
 
 **The Bluetooth filter on five phones** (screens on, on the cable, each phone sends and searches at the same time, 13 seconds for each kind of search; results, and in
 brackets how many came from IinPublic's signal):
@@ -51,6 +53,15 @@ brackets how many came from IinPublic's signal):
   four phones each heard all four others, and nothing else.** It needs a changed signal: the first half of the ID is the mark, the second half the changing part.
 - The FRD hears nothing with any filter. The app already searches without one on Android 7. Its (0) in the first row is this filter, not the app's search.
 - Gathering results in the chip and handing them over together works on the PH-1 and the P30, not on the other three.
+
+**The same with the signal of 1.0.526** (2026-12-31: the first 4 bytes of the service ID are the mark, the other 12 the changing part; each phone sends the old and the new signal
+at the same time):
+
+| Search | PH-1 (10) | P30 (10) | M10 (16) | C10 (14) | FRD (7) |
+|---|---|---|---|---|---|
+| Our service data, any content (up to 1.0.525) | 331 (34) | 370 (51) | 927 (128) | 57 (5) | 893 (44) |
+| **Our mark in the service ID** | **27 (27)** | **41 (41)** | **68 (68)** | **6 (6)** | 0 |
+| No filter | 272 (55) | 380 (60) | 762 (103) | 48 (9) | 742 (51) |
 
 ## 2026-12-27 — the hike (P30 and PH-1, 1.0.478 debug, live site): both apps lived through it
 

@@ -502,6 +502,31 @@ test.describe('Native app: four Android phones in one current Nearby room (OPEN-
       }).toEqual(peers.map(() => peers.length - 1));
     }
 
+    // BUG-51: from Android 8 on, the phone's chip passes on IinPublic's signals alone; every other device around
+    // stays out. Without the internet the phones had to hear each other this way.
+    const heard = () => Promise.all(peers.map((peer) => peer.user.window.evaluate(async () => {
+      const scan = (await (window as any).__iinpublicNearbyOffline?.getDiagnostics?.())?.nativeMeasurements?.bleScan;
+      return { ours: Number(scan?.results ?? 0), foreign: Number(scan?.foreign ?? -1) };
+    })));
+    if (OFFLINE_WIFI_DIRECT) {
+      const listening = peers.map((peer) => !BLUETOOTH_OFF_SERIALS.has(peer.device.serial));
+      await expect.poll(async () => (await heard()).map((phone, at) => !listening[at] || phone.ours > 0), {
+        timeout: 60_000, intervals: [2_000, 5_000], message: 'every phone should hear the others over Bluetooth',
+      }).toEqual(peers.map(() => true));
+    }
+    const signals = await heard();
+    console.log(`[four-phone-nearby] Bluetooth signals: ${peers.map((peer, at) => `${peer.device.name} ${signals[at]!.ours} ours, ${signals[at]!.foreign} foreign`).join(' | ')}`);
+    expect(signals.map((phone, at) => (peers[at]!.sdk >= 26 ? phone.foreign : 0))).toEqual(peers.map(() => 0));
+
+    // FEAT-12: the hub holds one open request of each phone, which stands for "the hub is there" and brings
+    // mail and contact requests.
+    if (!OFFLINE_WIFI_DIRECT) {
+      await expect.poll(() => Promise.all(peers.map((peer) => peer.user.window.evaluate(async () =>
+        (await (await fetch('/api/local-link/hub-status?line=1', { cache: 'no-store' })).json())?.line === true))), {
+        timeout: 60_000, intervals: [2_000, 5_000], message: 'every phone should have its line to the hub open',
+      }).toEqual(peers.map(() => true));
+    }
+
     const runId = `open40-nearby-${Date.now()}`;
     // One Talk per phone, each received by the next phone (journey shared with staged/stage4/07).
     if (!BACKGROUND_ONLY) deliveryMs.push(...await ringTalkJourney(peers.map(participant), runId));

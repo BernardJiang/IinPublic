@@ -450,7 +450,7 @@ describe('mailbox routes', () => {
       registerMailboxRoutes(app, { mailboxStore: new MailboxStore(), hubRelayClient: hubRelayClient as never, nodeEnv: 'test' });
       const res = await request(app).get('/api/mailbox/sleeper/wait').query({ since: '2026-10-10T00:00:00.000Z', timeoutMs: 5_000 });
       expect(res.body).toEqual({ changed: true, ids: ['hub_env'], latest: '2026-10-11T00:00:00.000Z' });
-      expect(hubRelayClient.waitMailbox).toHaveBeenCalledWith('sleeper', '2026-10-10T00:00:00.000Z', 5_000, expect.anything(), undefined);
+      expect(hubRelayClient.waitMailbox).toHaveBeenCalledWith('sleeper', '2026-10-10T00:00:00.000Z', 5_000, expect.anything(), undefined, expect.objectContaining({ waitMs: 5_000 }));
     });
 
     // A phone that changed networks was deaf to its mailbox for up to four minutes (2026-12-24).

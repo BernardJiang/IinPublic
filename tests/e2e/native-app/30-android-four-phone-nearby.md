@@ -7,6 +7,11 @@ The ordinary run keeps the LAN hub reachable and does not claim offline Wi-Fi Di
 
 Run with `E2E_REAL_ANDROID_FOUR_PHONE_NEARBY=1` and four configured phones.
 
+**Bluetooth (BUG-51).** From Android 8 on, not one signal of another device may reach the app: the phone's Bluetooth chip passes on ours alone.
+In the offline run every phone must have heard the others that way. The run prints both counts for each phone.
+
+**The open line (FEAT-12).** In the online run the hub holds one open request of each phone.
+
 The Android sweep selects the three-phone offline run from reserved devices that advertise Wi-Fi
 Direct and run Android 10 or later. The offline group uses app-selected credentials. For a direct
 offline run, set `E2E_NEARBY_OFFLINE_WIFI_DIRECT=1` and select three compatible phones with

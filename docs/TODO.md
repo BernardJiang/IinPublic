@@ -36,10 +36,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
   - [ ] A signed release build, and hours of real idle on battery (so far a few minutes of forced Doze).
   - Known limit: a phone that stops its WebView package (the M10 does, WebView Dev) stops the app with it, node included;
     Android starts it again minutes later ([seen 2026-12-24](completed.md#match-alert-lost-2026-12-24)).
-- [ ] **BUG-51 — The Bluetooth search takes in the signals of every device around.** Its filter lets everything through; on the PH-1 that was 16 results a
-  second, very likely the reason why its processor was awake for 99 % of a night ([measured](testing/field-runs.md#resting-2026-12-31)). Tried on five phones: with our mark in the service ID only our own
-  signals arrive, on all but Android 7, which has no filter today either. Changes the signal, so versions before it are no longer found over Bluetooth by the new one
-  unless both signals are sent for a while. Then the same night again.
 - [ ] **BUG-4 — Idle cost (OPEN-124).** Down to about 5 % of a core on the P30 and 9 % on the Honor. Left: phones on one LAN
   pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that
   is then replaced. The battery run is TEST-3.
@@ -184,12 +180,19 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
   [Plan](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned). Belongs with BUG-1, BUG-4 and BUG-20.
   - Known from the hike (2026-12-27): on mobile data the mail check every minute kept the PH-1's radio on for 50 of 116 minutes, 167 of the app's 171 mAh.
-  - [x] Measure first, at rest in the Wi-Fi: the night of 2026-12-31 ([result](testing/field-runs.md#resting-2026-12-31)). Two causes stand out: the Bluetooth filter
-    (BUG-51), and two kinds of request that make about 170 extra moments of network traffic an hour.
+  - [x] Measure first, at rest in the Wi-Fi: the night of 2026-12-31 ([result](testing/field-runs.md#resting-2026-12-31)). Two causes stood out: the Bluetooth filter
+    ([BUG-51, fixed](completed.md#bug-51)), and two kinds of request that make about 170 extra moments of network traffic an hour.
   - [ ] The same on mobile data, and one night without the app to know what the phones use by themselves. Switch Bluetooth off and on before each: a phone goes on
     counting the scan of an app that was killed ([why](completed.md#bluetooth-stops-2026-12-27)).
-  - [ ] End what works against Android, in this order: one open request of minutes for mail and contact requests instead of one that ends every 20 seconds, no check for the hub while that
-    request is open, the Bluetooth scan restarted every 8 minutes at medium power, the mail alarm that asks for every minute.
+  - [x] One quiet line to the hub for mail and contact requests, no check for the hub while it is open, the mail alarm every 10 minutes instead of every minute, a phone with nobody near
+    asks for people only with its card ([1.0.526](completed.md#quiet-line-2026-12-31)). Rules for an app without a server in the middle: [design](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned).
+  - [ ] **The same night again** on the same two phones, to compare (planned for the night of 2026-12-31).
+  - [ ] **On the live site the web server in front of the hub sends a small packet every 15 seconds on every open connection** (Caddy's default, seen 2026-12-31), which wakes a resting phone about 240 times an
+    hour whatever the app does. `keepalive_interval` in its settings changes that. Owner: yes (2026-12-31), together with the next release.
+  - [ ] **What the phones say to each other at rest.** That night two thirds of the app's bytes went from phone to phone (PH-1: 24 MB in all, 6 MB of it with the hub), though only about 8 links an hour were opened.
+    Find out what an opened link carries when there is no news.
+  - [ ] **Two sleeping phones without internet and without a common Wi-Fi:** do they wake each other over Bluetooth, and how soon? On battery, screens off.
+  - [ ] The Bluetooth scan restarted every 8 minutes at medium power; the card every 3 minutes and the question who is still there every 5 could ride on the open line.
   - [ ] Count for each radio how often it looked, why, what it found and what it cost.
   - [ ] A first rule for each radio, one at a time, not one formula for all. Unit tests play through whole days.
   - [ ] Rules for how the radios affect each other: a Wi-Fi Direct search disturbs Wi-Fi, Bluetooth finds people for Wi-Fi Direct, a new Wi-Fi saves a GPS look.
@@ -209,6 +212,9 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
     hub. Clearing the hub needs the owner's word.
   - Account records from before 1.0.497 at the live hub still have a square of about 1 km. Each is replaced when that person starts the new version; those who never do keep it (owner's word needed).
   - The hub still listens to `update_location` over the socket; no app sends it any more.
+
+- [ ] **CLEAN-3 — Stop sending the old Bluetooth signal.** Since 1.0.526 each phone sends two: the new one with our mark, and the old one so that apps up to 1.0.525 still find it. Take the old one out
+  (`BlePresenceSignal.SERVICE_DATA` and its advertiser) once those versions are refused or gone.
 
 ### Store page: "Build your digital you" (owner, 2026-12-30)
 

@@ -5,6 +5,8 @@ import { BUNDLED_PROTOCOL_MANIFEST_HISTORY } from '../../shared/production-proto
 import { parseMapBounds } from '../../shared/map-dots';
 import { parseNearbyRankKey } from '../../shared/nearby-v3-ranking';
 import { isPublicLocation } from '../../shared/public-location';
+import { NEARBY_KNOCK_CHANNEL } from '../../shared/nearby-v3-knock';
+import type { HubLine } from '../../node-app/hub-line';
 import { NearbyPresenceConflictError, NearbyV3Hub } from '../services/nearby-v3-hub';
 import type { NearbyAttestor } from '../services/nearby-attestor';
 import { NEARBY_KNOCK_MAX_WAIT_MS, type NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
@@ -35,11 +37,13 @@ export function registerNearbyV3Routes(
     knocks: NearbyKnockMailbox;
     /** Signs the daily beacon and each key's first-seen day (§3.7 "Ranking"). */
     attestor?: () => NearbyAttestor;
+    /** A phone's open line to the hub, which may bring the contact requests too. */
+    line?: Pick<HubLine, 'listen'>;
     /** Forwards to the hub; returns false when this server is the hub. */
     relay: (res: express.Response, path: string, method: 'GET' | 'POST', body?: unknown, timeoutMs?: number) => Promise<boolean>;
   },
 ): void {
-  const { hub, knocks, relay } = deps;
+  const { hub, knocks, relay, line } = deps;
   // Created on first use: a phone's embedded node forwards these to the hub and never needs one.
   const attestor = deps.attestor;
 
@@ -78,14 +82,14 @@ export function registerNearbyV3Routes(
   // A long poll: answers as soon as a knock for this channel arrives, or empty after `waitMs`.
   app.get('/api/nearby/v3/knocks/:channel', async (req, res) => {
     const channel = String(req.params.channel || '');
-    if (!/^[0-9a-f]{64}$/.test(channel)) {
+    if (!NEARBY_KNOCK_CHANNEL.test(channel)) {
       res.status(400).json({ error: 'channel must be a knock channel' });
       return;
     }
     const cursor = Math.max(0, Math.floor(Number(req.query.after) || 0));
     const waitMs = Math.max(0, Math.min(NEARBY_KNOCK_MAX_WAIT_MS, Math.floor(Number(req.query.waitMs) || 0)));
     const path = `/api/nearby/v3/knocks/${channel}?after=${cursor}&waitMs=${waitMs}`;
-    if (await relay(res, path, 'GET', undefined, waitMs + 5_000)) return;
+    if (!line?.listen(channel) && await relay(res, path, 'GET', undefined, waitMs + 5_000)) return;
     res.json(await knocks.read(channel, cursor, waitMs));
   });
 

@@ -69,7 +69,9 @@ export function readCheckin(checkin, uid) {
   const sum = (kind, column) => rows.filter((cols) => cols[3] === kind).reduce((total, cols) => total + (Number(cols[column]) || 0), 0);
   // cpu: time in the app's own code, time in the system for it. wl: name, full, f, count, …, partial time (column 11).
   // blem: total time, count, …, results (column 9): everything the search handed over, also what the app then throws away.
-  return { bleResults: sum('blem', 9), found: rows.length > 0, wakeups: sum('wua', 5), wakelockMs: sum('wl', 11), cpuMs: sum('cpu', 4) + sum('cpu', 5) };
+  // nt: bytes on mobile data in and out, on Wi-Fi in and out (4 to 7), the same in packets (8 to 11). With what goes from phone to phone.
+  const network = { down: sum('nt', 4) + sum('nt', 6), up: sum('nt', 5) + sum('nt', 7), packets: [8, 9, 10, 11].reduce((total, column) => total + sum('nt', column), 0) };
+  return { network, bleResults: sum('blem', 9), found: rows.length > 0, wakeups: sum('wua', 5), wakelockMs: sum('wl', 11), cpuMs: sum('cpu', 4) + sum('cpu', 5) };
 }
 
 function main(folder) {
@@ -109,9 +111,12 @@ function main(folder) {
     for (const [key, name] of [['bleScan', 'Bluetooth scan'], ['bleAdvertise', 'Bluetooth announcing'], ['nsd', 'Search in the Wi-Fi'], ['wifiDirectDiscovery', 'Wi-Fi Direct search']]) {
       // The counters begin with the process: after a new start they only tell about the time since.
       const each = is?.[key]; const through = read('pid.txt').trim() === start.pids[serial];
-      const [ms, starts, results] = ['activeMs', 'starts', 'results'].map((field) => (each?.[field] ?? 0) - (through ? was?.[key]?.[field] ?? 0 : 0));
-      put(`${name}, the app’s count`, each ? `${minutes(ms)}, begun ${starts}×${each.results === undefined ? '' : `, ${results} found`}` : '–');
+      const [ms, starts, results, foreign] = ['activeMs', 'starts', 'results', 'foreign'].map((field) => (each?.[field] ?? 0) - (through ? was?.[key]?.[field] ?? 0 : 0));
+      put(`${name}, the app’s count`, each ? `${minutes(ms)}, begun ${starts}×${each.results === undefined ? '' : `, ${results} found`}${each.foreign === undefined ? '' : `, ${foreign} from other devices`}` : '–');
     }
+    // Its record may begin a little before the cable came out; the hub's part is exact.
+    put('All the app’s traffic, phone to phone included', app.found
+      ? `${Math.round(app.network.up / 1024)} KB up, ${Math.round(app.network.down / 1024)} KB down, ${(app.network.packets / hours / 60).toFixed(0)} packets a minute` : 'not in the record');
     put('To and from the hub', `${Math.round(hub.up / 1024)} KB up, ${Math.round(hub.down / 1024)} KB down`);
     put('Minutes with traffic', `${hub.busyMinutes} of ${Math.round(hours * 60)}`);
     put('Longest silence', minutes(hub.silence));

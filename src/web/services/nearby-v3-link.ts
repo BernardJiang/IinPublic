@@ -2,6 +2,7 @@ import {
   createNearbyKnock,
   nearbyKnockChannel,
   verifyNearbyKnock,
+  NEARBY_KNOCK_KEPT_MS,
   NEARBY_KNOCK_LIFETIME_MS,
   type NearbyKnock,
 } from '../../shared/nearby-v3-knock';
@@ -55,7 +56,7 @@ export const NEARBY_KNOCK_PIN_MS = 60_000;
 
 /**
  * The receiving side of knocks: verifies each one, skips blocked people and anyone past the incoming
- * limit, and opens (pins) the link for the rest. Past the limit the knocker's request times out and
+ * limit, and opens (pins) the link for the rest. A knock that is too old for that is answered with a call back. Past the limit the knocker's request times out and
  * they try someone else; nothing tells them why.
  */
 export class NearbyKnockGate {
@@ -68,14 +69,16 @@ export class NearbyKnockGate {
     incomingLimit: () => number;
     isBlocked?: (userId: string) => boolean;
     onCard?: (card: NearbyCard) => void;
+    /** Somebody knocked while nothing could reach me, and has given up since. */
+    onMissed?: (card: NearbyCard, knockedAtMs: number) => void;
     now?: () => number;
   }) {}
 
-  async receive(value: unknown): Promise<'accepted' | 'refreshed' | 'rejected' | 'busy'> {
+  async receive(value: unknown): Promise<'accepted' | 'refreshed' | 'rejected' | 'busy' | 'missed'> {
     const localPub = this.deps.localPub();
     if (!localPub) return 'rejected';
     const nowMs = this.deps.now?.() ?? Date.now();
-    const verification = await verifyNearbyKnock(value, { localPub, now: new Date(nowMs) });
+    const verification = await verifyNearbyKnock(value, { localPub, now: new Date(nowMs), maxAgeMs: NEARBY_KNOCK_KEPT_MS });
     if (!verification.ok) return 'rejected';
     const knock = verification.knock;
     if (knock.card && !isAcceptedPeerVersion(knock.card.appVersion)) return 'rejected';
@@ -87,8 +90,15 @@ export class NearbyKnockGate {
     for (const [userId, until] of this.accepted) if (until <= nowMs) this.accepted.delete(userId);
     const known = this.accepted.has(knock.fromUserId) || this.deps.mesh.isPinned(knock.fromUserId);
     if (!known && this.accepted.size >= this.deps.incomingLimit()) return 'busy';
+    const knockedAtMs = Date.parse(knock.issuedAt);
+    const missed = nowMs - knockedAtMs > NEARBY_KNOCK_LIFETIME_MS;
+    if (missed && (known || !knock.card)) return 'rejected';
     this.accepted.set(knock.fromUserId, nowMs + NEARBY_KNOCK_PIN_MS);
-    this.deps.mesh.pinPeer(knock.fromUserId, knock.fromPub, NEARBY_KNOCK_PIN_MS, { fromKnock: true, knockedAtMs: Date.parse(knock.issuedAt) });
+    if (missed) {
+      this.deps.onMissed?.(knock.card!, knockedAtMs);
+      return 'missed';
+    }
+    this.deps.mesh.pinPeer(knock.fromUserId, knock.fromPub, NEARBY_KNOCK_PIN_MS, { fromKnock: true, knockedAtMs });
     if (knock.card && knock.card.pub === knock.fromPub) this.deps.onCard?.(knock.card);
     return known ? 'refreshed' : 'accepted';
   }

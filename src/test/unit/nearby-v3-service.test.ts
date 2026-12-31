@@ -53,6 +53,8 @@ type Phone = {
   service: NearbyV3Service; position: NearbyV3Position; online: boolean; storage: Map<string, string>; stageName?: string;
   /** Whom its radios reach directly (NEAR-1). */
   close: string[];
+  /** Nobody looks at this phone. */
+  offScreen: boolean;
 };
 
 function network(config: NearbyV3Config, points: PublicLocation[], options: { seed?: number; vouching?: boolean } = {}) {
@@ -94,7 +96,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     },
   };
   const add = (pub: string, point: PublicLocation, storage = new Map<string, string>()) => {
-    const phone = { position: { point, traveler: false, scope: 'nearby' as const }, online: true, storage, close: [] as string[] } as Phone;
+    const phone = { position: { point, traveler: false, scope: 'nearby' as const }, online: true, storage, close: [] as string[], offScreen: false } as Phone;
     phone.service = new NearbyV3Service({
       config: () => config,
       identity: () => ({
@@ -104,6 +106,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
       }),
       position: () => phone.position,
       closePubs: () => phone.close,
+      offScreen: () => phone.offScreen,
       hub: {
         async heartbeat(card) {
           if (hubDown || !phone.online) throw new Error('hub unreachable');
@@ -310,6 +313,57 @@ describe('NearbyV3Service', () => {
     p1.stageName = 'JerryOv';
     await p1.service.refresh();
     expect(p0.service.entries()[0]!.card.stageName).toBe('JerryOv');
+  });
+
+  it('off screen with nobody near, it searches only when its card goes out anyway; a newcomer finds it at once (FEAT-12)', async () => {
+    const net = network(config(), [SD]);
+    const alone = net.phones.get('p0')!;
+    const searches = () => net.told.filter((entry) => entry.from === 'p0' && entry.to === 'hub').length;
+    const hour = async () => { const [from, sent] = [searches(), net.heartbeats.length]; for (let i = 0; i < 120; i += 1) await net.round(); return [searches() - from, net.heartbeats.length - sent]; };
+    await alone.service.tick();
+    expect(await hour()).toEqual([120, 20]);
+    alone.offScreen = true;
+    expect(await hour()).toEqual([20, 20]);
+    const newcomer = net.add('new', SD);
+    await newcomer.service.tick();
+    expect(alone.service.entries().map((entry) => entry.card.pub)).toEqual(['new']);
+    // They leave again. Looked at, it searches at once, not with its next card.
+    newcomer.online = false;
+    for (let i = 0; i < 60; i += 1) await net.round();
+    expect(alone.service.entries()).toEqual([]);
+    let before = searches();
+    while (searches() === before) await net.round();
+    before = searches();
+    await net.round();
+    expect(searches()).toBe(before);
+    alone.offScreen = false;
+    await alone.service.refresh();
+    expect(searches()).toBe(before + 1);
+  });
+
+  it('calls back somebody who knocked while nothing could reach it: each is on the other\'s list again (FEAT-12)', async () => {
+    const net = network(config(), [SD, SD]);
+    const [adam, eve] = [net.phones.get('p0')!, net.phones.get('p1')!];
+    for (const phone of [adam, eve]) { phone.service.start(); await phone.service.tick(); }
+    try {
+      await net.round();
+      const knockedAt = net.now();
+      const card = adam.service.card()!;
+      // Eve's line is dead: Adam's swaps stay unanswered and he takes her off his list.
+      eve.online = false;
+      await adam.service.probe('p1');
+      expect(adam.service.entries()).toEqual([]);
+      eve.online = true;
+      net.advance(8 * 60_000);
+      const swaps = net.swapsFrom.length;
+      await eve.service.callBack(card, knockedAt);
+      expect(adam.service.entries().map((entry) => entry.card.pub)).toEqual(['p1']);
+      expect(eve.service.entries().map((entry) => entry.card.pub)).toEqual(['p0']);
+      expect(net.swapsFrom.length).toBe(swaps + 1);
+      // Told twice, or in contact since: no second call.
+      await eve.service.callBack(card, knockedAt);
+      expect(net.swapsFrom.length).toBe(swaps + 1);
+    } finally { adam.service.stop(); eve.service.stop(); }
   });
 
   it('puts a knocker on the list from the card in the knock, before any link is up', async () => {

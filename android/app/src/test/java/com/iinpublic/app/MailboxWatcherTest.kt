@@ -23,6 +23,12 @@ class MailboxWatcherTest {
     }
 
     @Test
+    fun theAlarmLooksSeldomWhileTheLineToTheHubIsUp() {
+        assertEquals(600_000L, MailboxWatcher.nextPoll(lineUp = true))
+        assertEquals(60_000L, MailboxWatcher.nextPoll(lineUp = false))
+    }
+
+    @Test
     fun waitRetryBacksOffWithinBounds() {
         assertEquals(5_000L, MailboxWatcher.nextWaitRetry(0L))
         assertEquals(10_000L, MailboxWatcher.nextWaitRetry(5_000L))

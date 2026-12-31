@@ -25,14 +25,15 @@ const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Res
  * own mesh carries gossip and Talks; while Nearby is active it runs in personal mode with the list
  * as its roster (`NEARBY_V3_ROOM_ID`).
  */
+/** How often the runtime checks whether my scope or point changed. */
+const POSITION_WATCH_MS = 1_000;
+const KNOCK_WAIT_MS = 110_000;
+
 /**
  * Knocks through the hub's mailbox (`/api/nearby/v3/knocks`). A phone reaches the hub over HTTP
  * only, so the Gun channel carries knocks between phones on one LAN, and this carries them
  * everywhere else. The receiver long-polls its own channel.
  */
-/** How often the runtime checks whether my scope or point changed. */
-const POSITION_WATCH_MS = 1_000;
-
 export class HttpNearbyKnockChannel {
   constructor(private readonly apiBase: () => string) {}
 
@@ -53,11 +54,12 @@ export class HttpNearbyKnockChannel {
       while (!stopped) {
         controller = new AbortController();
         try {
-          // A 20 s long poll; 30 s bounds a hung one so the loop retries instead of waiting forever.
+          // On a phone the node answers this, mostly from its open line to the hub (`HubLine`). The
+          // time limit bounds a hung one, so the loop retries instead of waiting forever.
           const response = await fetchWithTimeout(
-            `${this.apiBase()}/api/nearby/v3/knocks/${channel}?after=${cursor}&waitMs=20000`,
+            `${this.apiBase()}/api/nearby/v3/knocks/${channel}?after=${cursor}&waitMs=${KNOCK_WAIT_MS}`,
             { cache: 'no-store', signal: controller.signal },
-            30_000,
+            KNOCK_WAIT_MS + 10_000,
           );
           if (!response.ok) throw new Error(`knocks failed (${response.status})`);
           const body = await response.json() as { knocks?: unknown[]; cursor?: unknown };
@@ -242,6 +244,8 @@ export type NearbyV3RuntimeDeps = {
   /** Where my card says I am, and in which scope: Nearby, or a Place (`place:<id>`, at its pin). */
   position: () => { point: PublicLocation; traveler: boolean; scope?: NearbyCardScope } | null;
   isPaused?: () => boolean;
+  /** Nobody looks at the app (`NearbyV3ServiceDeps.offScreen`). */
+  offScreen?: () => boolean;
   /** The people the phone's radios reach directly (`NearbyV3ServiceDeps.closePubs`). */
   closePubs?: () => readonly string[];
   /** The list changed: it is the roster of the current scope (Nearby or the Place). */
@@ -312,6 +316,7 @@ export class NearbyV3Runtime {
       localBoard: this.board,
       storage: deps.storage,
       ...(deps.isPaused ? { isPaused: deps.isPaused } : {}),
+      ...(deps.offScreen ? { offScreen: deps.offScreen } : {}),
       ...(deps.closePubs ? { closePubs: deps.closePubs } : {}),
       onChange: (entries) => {
         deps.onRoster(entries.map((entry) => ({
@@ -330,6 +335,7 @@ export class NearbyV3Runtime {
       mesh: deps.mesh,
       incomingLimit: () => deps.config().incomingConnections,
       onCard: (card) => { void this.service.offerCard(card).catch(() => undefined); },
+      onMissed: (card, knockedAtMs) => { void this.service.callBack(card, knockedAtMs).catch(() => undefined); },
     });
   }
 

@@ -52,6 +52,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   oldAppPhone: 18176 + OFFSET,
   /** phone-path/49: a phone whose owner a stranger publishes other keys for. */
   ownKeysPhone: 18175 + OFFSET,
+  /** phone-path/50: a phone that lies still with its app closed. */
+  idlePhone: 18174 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

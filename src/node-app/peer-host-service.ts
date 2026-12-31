@@ -339,6 +339,7 @@ export class PeerHostService {
       apiBase: options.apiBase,
       localPub: () => (this.host && !this.networkPaused ? this.identity?.pair.pub ?? null : null),
       settings: () => this.localSearchSettings(),
+      onScreen: () => this.attended(),
       listedPubs: () => this.nearby?.service.entries().map((entry) => entry.card.pub) ?? null,
       addGunPeer: (url) => { addGunPeers(options.gun, [url]); },
       networkChanged: () => this.host?.mesh.networkChanged(),
@@ -579,8 +580,7 @@ export class PeerHostService {
   setNativeForeground(foreground: boolean): void {
     if (this.retired || this.nativeForeground === foreground) return;
     this.nativeForeground = foreground;
-    if (foreground) this.lastPollAt = Date.now();
-    else this.host?.mesh.setGraphOwed(this.graphOwedPeers);
+    if (foreground) { this.lastPollAt = Date.now(); this.nearby?.refresh(); } else this.host?.mesh.setGraphOwed(this.graphOwedPeers);
     for (const wake of this.waiters) wake();
     this.checkUnattended();
   }
@@ -1431,6 +1431,7 @@ export class PeerHostService {
       pinnedAttestorKeys: () => this.settings?.pinnedAttestorKeys ?? [],
       // The node runs with no window; only an explicit pause from the GUI holds Nearby back.
       isPaused: () => this.settings?.paused === true,
+      offScreen: () => !this.attended(),
       closePubs: () => this.closePeople.pubs(),
     });
     if (!runtime) return false;

@@ -21,6 +21,9 @@ import { registerTalkRoutes } from './routes/talk-routes';
 import { registerUserRoutes } from './routes/user-routes';
 import { registerSocketHandlers } from './socket/register-socket-handlers';
 import { MailboxStore } from './services/mailbox-store';
+import { NearbyKnockMailbox } from './services/nearby-knock-mailbox';
+import { HubLine } from '../node-app/hub-line';
+import { quietGet } from '../node-app/quiet-get';
 import { registerMailboxRoutes } from './routes/mailbox-routes';
 import { TechSupportDurableStore } from './services/techsupport-durable-store';
 import { UserKeyRegistry } from './services/user-key-registry';
@@ -99,12 +102,14 @@ class IinPublicServer {
   private techSupportAnnouncements!: TechSupportAnnouncementService;
   private hubRelayClient?: EmbeddedHubRelayClient;
   private hubOutbox?: HubOutbox;
+  private hubLine?: HubLine;
   private lanGunDiscovery?: LanGunDiscovery;
   private backgroundTalkAgent?: BackgroundTalkAgent;
   /** A phone/desktop node: the hub that `/api/debug/hub-reach` probes. */
   private hubReachDebugUrl = '';
 
   private mailboxStore = new MailboxStore();
+  private nearbyKnocks = new NearbyKnockMailbox();
   private mailboxSweepTimer: ReturnType<typeof setInterval> | undefined;
   private techSupportStore = new TechSupportDurableStore();
   private presenceStore = new PresenceDurableStore();
@@ -158,9 +163,12 @@ class IinPublicServer {
     ) {
       this.hubRelayClient = new EmbeddedHubRelayClient({
         upstreamHubBaseUrl: embedded.upstreamHubBaseUrl,
+        quiet: quietGet,
       });
       const outbox = new HubOutbox(this.hubRelayClient, path.join(process.env.IINPUBLIC_DATA_DIR || process.cwd(), 'hub-outbox'));
       this.hubRelayClient.onAnswer = () => outbox.hubAnswered();
+      this.hubLine = new HubLine(this.nearbyKnocks);
+      this.hubRelayClient.onNoAnswer = () => this.hubLine?.doubted();
       this.hubOutbox = outbox;
       this.hubReachDebugUrl = embedded.upstreamHubBaseUrl;
     }
@@ -236,6 +244,8 @@ class IinPublicServer {
 
   private setupRoutes(): void {
     registerSystemRoutes(this.app, {
+      nearbyKnockMailbox: this.nearbyKnocks,
+      ...(this.hubLine ? { hubLine: this.hubLine } : {}),
       gun: this.gun,
       gunService: this.gunService,
       clearForTesting: this.clearForTesting.bind(this),
@@ -311,6 +321,8 @@ class IinPublicServer {
       mailboxStore: this.mailboxStore,
       techSupportStore: this.techSupportStore,
       nodeEnv: process.env.NODE_ENV,
+      knocks: this.nearbyKnocks,
+      ...(this.hubLine ? { hubLine: this.hubLine } : {}),
       ...(this.hubRelayClient ? { hubRelayClient: this.hubRelayClient } : {}),
     });
 
@@ -318,6 +330,7 @@ class IinPublicServer {
       const deviceCore = registerCoreRoutes(this.app, this.gun, coreToken, process.env.IINPUBLIC_DATA_DIR || process.cwd(), {
         // Created below; read at wipe time.
         alsoWipe: async () => { this.hubOutbox?.wipe(); await this.backgroundTalkAgent?.forget(); },
+        onForeground: () => this.hubLine?.renew(),
         // IINPUBLIC_PEER_HOST=off: the page runs the peer host as in a browser (A/B diagnosis).
         ...(process.env.IINPUBLIC_PEER_HOST === 'off' ? {} : { peerHostApiBase: `http://127.0.0.1:${Number(process.env.IINPUBLIC_LOCAL_PORT || process.env.PORT || 8088)}` }),
       });
@@ -362,7 +375,7 @@ class IinPublicServer {
     });
 
     // OPEN-36: on-device loopback TURN relay for Wi-Fi Direct links — never on a hub.
-    if (isLoopbackEmbeddedNode(process.env)) registerLocalLinkRoutes(this.app, this.gun);
+    if (isLoopbackEmbeddedNode(process.env)) registerLocalLinkRoutes(this.app, this.gun, this.hubLine);
 
     // §16.5's verifier — routes 503 gracefully (not a startup crash) when
     // ATTESTATION_VERIFIER_KEY_FILE isn't configured on this deployment yet. On an embedded/

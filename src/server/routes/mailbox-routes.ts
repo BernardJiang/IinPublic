@@ -7,7 +7,9 @@
  *   DELETE /api/mailbox/:recipientId/:id      ack/delete after successful local processing; body
  *                                             { proof } opens the envelope's lock (mailbox-ack.ts)
  *   GET    /api/mailbox/:recipientId/wait     long-poll: ids only, answered when an envelope newer
- *                                             than `since` exists/arrives or after `timeoutMs`
+ *                                             than `since` exists/arrives or after `timeoutMs`.
+ *                                             `held=1`: a blank goes ahead as soon as the wait begins;
+ *                                             `knocks=<channel>&after=<cursor>`: brings contact requests too
  *
  * The server NEVER sees plaintext — ciphertext is an opaque string produced by the sender
  * using SEA ECDH against the recipient's epub key. The server only knows {recipientId,
@@ -42,6 +44,10 @@ import type { MailboxLookGate } from '../services/mailbox-look-gate';
 import { MailboxSenderLimits } from '../services/mailbox-sender-limits';
 import { senderAddress } from '../services/sender-address';
 import type { EmbeddedHubRelayClientLike } from '../../node-app/embedded-hub-relay-client';
+import { HubLine } from '../../node-app/hub-line';
+import { NEARBY_KNOCK_CHANNEL } from '../../shared/nearby-v3-knock';
+import { QUIET_LINE } from '../../shared/quiet-line-pace';
+import { NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
 
 export type RegisterMailboxRoutesDeps = {
   mailboxStore: MailboxStore;
@@ -58,6 +64,10 @@ export type RegisterMailboxRoutesDeps = {
    * own separate device/process never sees mail a sender's embedded node stored only locally.
    */
   hubRelayClient?: EmbeddedHubRelayClientLike;
+  /** Contact requests kept here for their recipients. */
+  knocks?: NearbyKnockMailbox;
+  /** A phone's open request at the hub. */
+  hubLine?: HubLine;
   nodeEnv?: string | undefined;
   /** Who may look into a mailbox. Left out: everybody (tests of the store behind it). */
   mayLook?: MailboxLookGate;
@@ -84,9 +94,12 @@ type MailboxLike = {
   getQueueSizes(): Record<string, number> | Promise<Record<string, number>>;
 };
 
-/** OPEN-44 long-poll bounds. Below common proxy/idle limits; one network wake per window. */
+/** OPEN-44 long-poll bounds: how long a phone may wait at the hub, and its own service at its node. */
 export const MAILBOX_WAIT_DEFAULT_MS = 4 * 60_000;
-export const MAILBOX_WAIT_MAX_MS = 9 * 60_000;
+export const MAILBOX_WAIT_MAX_MS = QUIET_LINE.maxMs + 20_000;
+const MAILBOX_NODE_WAIT_MAX_MS = 60 * 60_000;
+/** Said to the phone's service with a list of mail: it need not look often. */
+const HUB_LINE_HEADER = 'X-IinPublic-Hub-Line';
 /**
  * When a phone's wait at the hub is repeated after it failed: every second while a new network
  * settles, then the pause doubles up to the last value.
@@ -94,7 +107,8 @@ export const MAILBOX_WAIT_MAX_MS = 9 * 60_000;
 const HUB_WAIT_RETRY_MS = 1_000;
 const HUB_WAIT_SETTLING_MS = 20_000;
 const HUB_WAIT_RETRY_MAX_MS = 30_000;
-const MAILBOX_WAITERS_PER_RECIPIENT = 8;
+/** A phone that changes networks leaves a dead wait behind each time, until its time is up. */
+const MAILBOX_WAITERS_PER_RECIPIENT = 16;
 
 export type MailboxWaitResult = { changed: boolean; ids: string[]; latest: string };
 
@@ -112,6 +126,7 @@ export function registerMailboxRoutes(
   app: express.Application,
   {
     mailboxStore, techSupportStore, hubRelayClient, nodeEnv,
+    knocks = new NearbyKnockMailbox(), hubLine = new HubLine(knocks),
     mayLook = async () => 'unsigned', senderLimits = new MailboxSenderLimits(), senderAddressOf = senderAddress,
   }: RegisterMailboxRoutesDeps,
 ): void {
@@ -224,6 +239,8 @@ export function registerMailboxRoutes(
       if (!await lookAllowed(req, res, recipientId)) return;
       let envelopes = await storeFor(recipientId).list(recipientId, undefined, req.query.proves === '1');
       if (hubRelayClient) {
+        hubLine.checkOverdue();
+        if (hubLine.up) res.set(HUB_LINE_HEADER, 'up');
         try {
           const remote = await hubRelayClient.listMailboxEnvelopes(recipientId, req.get(MAILBOX_LOOK_HEADER));
           const byId = new Map<string, MailboxEnvelope>();
@@ -265,13 +282,17 @@ export function registerMailboxRoutes(
       const since = typeof req.query.since === 'string' ? req.query.since.slice(0, 40) : '';
       const requested = Number(req.query.timeoutMs);
       const timeoutMs = Number.isFinite(requested) && requested > 0
-        ? Math.min(MAILBOX_WAIT_MAX_MS, requested)
+        ? Math.min(hubRelayClient ? MAILBOX_NODE_WAIT_MAX_MS : MAILBOX_WAIT_MAX_MS, requested)
         : MAILBOX_WAIT_DEFAULT_MS;
       const snapshot = async (): Promise<MailboxWaitResult> =>
         mailboxWaitSnapshot(await storeFor(recipientId).list(recipientId, undefined, req.query.proves === '1'), since);
+      const channel = !hubRelayClient && NEARBY_KNOCK_CHANNEL.test(String(req.query.knocks || '')) ? String(req.query.knocks) : '';
+      const after = Math.max(0, Math.floor(Number(req.query.after) || 0));
+      const withKnocks = async (result: MailboxWaitResult) => (channel ? { ...result, ...await knocks.read(channel, after, 0) } : result);
       const now = await snapshot();
-      if (now.changed) {
-        res.json(now);
+      const knocked = channel ? (await knocks.read(channel, after, 0)).knocks.length : 0;
+      if (now.changed || knocked) {
+        res.json(await withKnocks(now));
         return;
       }
       const set = waiters.get(recipientId) ?? new Set<() => void>();
@@ -287,6 +308,7 @@ export function registerMailboxRoutes(
         finished = true;
         if (timer) clearTimeout(timer);
         set.delete(wake);
+        stopKnocks?.();
         hubAbort.abort();
         const local = await snapshot().catch(() => now);
         const result: MailboxWaitResult = fromHub
@@ -296,24 +318,35 @@ export function registerMailboxRoutes(
               latest: fromHub.latest > local.latest ? fromHub.latest : local.latest,
             }
           : local;
-        if (!res.headersSent) res.json(result);
+        if (held) res.end(JSON.stringify(await withKnocks(result)));
+        else if (!res.headersSent) res.json(await withKnocks(result));
       };
       const wake = (): void => { void finish(); };
+      const stopKnocks = channel ? knocks.watch(channel, wake) : undefined;
+      const held = req.query.held === '1';
       // Android closes every connection of a network it leaves, this one too. Not asked again, the
       // phone was deaf to its mailbox until the wait ran out, up to four minutes (2026-12-24).
       const waitAtHub = async (): Promise<void> => {
         const until = Date.now() + timeoutMs;
+        const look = req.get(MAILBOX_LOOK_HEADER);
         let failingSince = 0;
         let failures = 0;
         let pauseMs = HUB_WAIT_RETRY_MS;
         while (!finished) {
           const askedAt = Date.now();
+          const line = hubLine.ask(Math.max(1, until - askedAt));
           try {
-            const answer = await hubRelayClient!.waitMailbox!(recipientId, since, Math.max(1, until - askedAt), hubAbort.signal, req.get(MAILBOX_LOOK_HEADER));
+            const answer = await hubRelayClient!.waitMailbox!(recipientId, since, line.waitMs, AbortSignal.any([hubAbort.signal, line.signal]), look, line);
+            await line.answered(answer);
             if (failures) console.info(`[mailbox] the hub answered the wait at try ${failures + 1}, asked ${askedAt - failingSince} ms after it first failed`);
-            await finish(answer);
-            return;
+            failures = 0;
+            if (answer.changed) return await finish(answer);
+            // No mail: contact requests, or a quiet line's time was up. Asked again, but never in a rush.
+            if (Date.now() - askedAt < HUB_WAIT_RETRY_MS) await new Promise<void>((resolve) => { setTimeout(resolve, HUB_WAIT_RETRY_MS).unref?.(); });
+            continue;
           } catch {
+            if (finished) return line.dropped();
+            if (line.failed()) continue;
             // One that was held open for a while had reached the hub: this is a new interruption.
             if (!failures || Date.now() - askedAt >= HUB_WAIT_SETTLING_MS) {
               failingSince = Date.now();
@@ -336,8 +369,10 @@ export function registerMailboxRoutes(
         finished = true;
         if (timer) clearTimeout(timer);
         set.delete(wake);
+        stopKnocks?.();
         hubAbort.abort();
       });
+      if (held) { res.type('json'); res.write(' '); }
       if (hubRelayClient?.waitMailbox) void waitAtHub();
     } catch (error) {
       if (!res.headersSent) res.status(400).json({ error: (error as Error).message });

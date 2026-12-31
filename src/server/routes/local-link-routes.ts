@@ -1,6 +1,7 @@
 import type express from 'express';
 import { LocalLinkTurnRelay } from '../services/local-link-turn-relay';
 import { resolveEmbeddedNodeConfig } from '../../shared/embedded-node-config';
+import type { HubLine } from '../../node-app/hub-line';
 
 const HUB_STATUS_TIMEOUT_MS = 3_000;
 const HUB_STATUS_CACHE_MS = 10_000;
@@ -24,7 +25,7 @@ function isLoopbackRequest(req: express.Request): boolean {
  * when the server runs as a loopback-only embedded node, and every call must come from loopback —
  * the hub never exposes it.
  */
-export function registerLocalLinkRoutes(app: express.Application, gun?: any): void {
+export function registerLocalLinkRoutes(app: express.Application, gun?: any, line?: Pick<HubLine, 'up' | 'confirmed'>): void {
   let relay: LocalLinkTurnRelay | null = null;
 
   // Only a group owner accepts signaling records it did not request itself. Those records are
@@ -52,13 +53,16 @@ export function registerLocalLinkRoutes(app: express.Application, gun?: any): vo
   });
 
   // Offline mode (OPEN-36) forms Wi-Fi Direct groups only while the hub is unreachable; the page's
-  // CSP keeps it from probing the hub itself.
+  // CSP keeps it from probing the hub itself. `line=1`: a request that the hub holds open is answer
+  // enough (the app is off screen); without it the hub is asked.
   let hubStatus: { reachable: boolean; checkedAt: number } | null = null;
   app.get('/api/local-link/hub-status', async (req, res) => {
     if (!isLoopbackRequest(req)) return void res.status(403).json({ error: 'loopback only' });
     const now = Date.now();
+    if (req.query.line === '1' && line?.up) return void res.json({ reachable: true, checkedAt: new Date(now).toISOString(), line: true });
     if (!hubStatus || now - hubStatus.checkedAt > HUB_STATUS_CACHE_MS) {
       hubStatus = { reachable: await probeHub(resolveEmbeddedNodeConfig(process.env).upstreamHubBaseUrl), checkedAt: now };
+      if (hubStatus.reachable) line?.confirmed();
     }
     res.json({ reachable: hubStatus.reachable, checkedAt: new Date(hubStatus.checkedAt).toISOString() });
   });

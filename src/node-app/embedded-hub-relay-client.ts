@@ -2,6 +2,9 @@ import { lookIntoMailbox, MAILBOX_LOOK_HEADER, type MailboxLook } from '../share
 import { classifyServerConnectorPath } from '../shared/p2p-runtime';
 import type { User } from '../shared/types';
 import type { MailboxEnvelope } from '../server/services/mailbox-store';
+import { QUIET_LINE_GRACE_MS } from '../shared/quiet-line-pace';
+import type { HubLineAnswer, HubLineRequest } from './hub-line';
+import type { quietGet } from './quiet-get';
 import type { RoomCreationCredit } from '../shared/room-creation-credit';
 
 export type RelayRoomMember = {
@@ -115,8 +118,8 @@ export interface EmbeddedHubRelayClientLike {
   /** Ack a hub envelope after this embedded node has durably processed it. */
   deleteMailboxEnvelope?(recipientId: string, envelopeId: string, proof?: string, signed?: string): Promise<void>;
   /** OPEN-44: the hub's mailbox long-poll (ids only). Optional for test doubles. */
-  waitMailbox?(recipientId: string, since: string, timeoutMs: number, signal?: AbortSignal, signed?: string):
-    Promise<{ changed: boolean; ids: string[]; latest: string }>;
+  waitMailbox?(recipientId: string, since: string, timeoutMs: number, signal?: AbortSignal, signed?: string, line?: Pick<HubLineRequest, 'knocks' | 'onHeld'>):
+    Promise<{ changed: boolean; ids: string[]; latest: string } & HubLineAnswer>;
   /**
    * Generic counterpart to the bespoke relays above, for src/server/routes/graph-relay-routes.ts's
    * small allowlist of opaque-JSON-blob Gun paths (identity-linking, WP5 device-sync — see that
@@ -202,10 +205,15 @@ export const ROOM_MEMBERSHIP_TIMEOUT_MS = 8_000;
 export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
   private readonly baseUrl: string;
   private readonly requestTimeoutMs: number;
+  private readonly quiet: typeof quietGet;
   /** The hub answered a request, whatever it said: there is a network (`hub-outbox.ts`). */
   onAnswer?: () => void;
+  /** The hub did not answer a request in its time, or could not be reached. */
+  onNoAnswer?: () => void;
 
-  constructor(params: { upstreamHubBaseUrl: string; requestTimeoutMs?: number }) {
+  /** `quiet`: how to ask for something that may take minutes. Handed in, because it needs Node, and this file also runs in a page. */
+  constructor(params: { upstreamHubBaseUrl: string; requestTimeoutMs?: number; quiet?: typeof quietGet }) {
+    this.quiet = params.quiet ?? ((url, { headers, signal }) => fetch(url, { headers: headers ?? {}, ...(signal ? { signal } : {}) }));
     this.baseUrl = params.upstreamHubBaseUrl.replace(/\/+$/, '');
     this.requestTimeoutMs = params.requestTimeoutMs ?? 2_500;
   }
@@ -480,20 +488,25 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     timeoutMs: number,
     signal?: AbortSignal,
     signed?: string,
-  ): Promise<{ changed: boolean; ids: string[]; latest: string }> {
-    const params = new URLSearchParams({ since, timeoutMs: String(timeoutMs), proves: '1' });
-    // Not `request()`: its short timeout would cut the long-poll; the hub ends it at `timeoutMs`.
-    const response = await lookIntoMailbox(this.lookFor(signed), recipientId, (headers) => fetch(
+    line?: Pick<HubLineRequest, 'knocks' | 'onHeld'>,
+  ): Promise<{ changed: boolean; ids: string[]; latest: string } & HubLineAnswer> {
+    const params = new URLSearchParams({
+      since, timeoutMs: String(timeoutMs), proves: '1', held: '1',
+      ...(line?.knocks ? { knocks: line.knocks.channel, after: String(line.knocks.after) } : {}),
+    });
+    const response = await lookIntoMailbox(this.lookFor(signed), recipientId, (headers) => this.quiet(
       `${this.baseUrl}/api/mailbox/${encodeURIComponent(recipientId)}/wait?${params.toString()}`,
-      { headers, ...(signal ? { signal } : {}) },
+      { headers, signal, timeoutMs: timeoutMs + QUIET_LINE_GRACE_MS, onHeld: line?.onHeld },
     ));
     this.onAnswer?.();
     if (!response.ok) throw new EmbeddedHubRelayRequestError(response.status, '', `mailbox wait failed with ${response.status}`);
-    const body = (await response.json()) as { changed?: unknown; ids?: unknown; latest?: unknown };
+    const body = (await response.json()) as { changed?: unknown; ids?: unknown; latest?: unknown; knocks?: unknown; cursor?: unknown };
     return {
       changed: body.changed === true,
       ids: Array.isArray(body.ids) ? body.ids.map(String) : [],
       latest: typeof body.latest === 'string' ? body.latest : since,
+      ...(Array.isArray(body.knocks) ? { knocks: body.knocks } : {}),
+      ...(typeof body.cursor === 'number' ? { cursor: body.cursor } : {}),
     };
   }
 
@@ -644,7 +657,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
           ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
           : {}),
         signal: controller.signal,
-      });
+      }).catch((error) => { this.onNoAnswer?.(); throw error; });
       this.onAnswer?.();
       const parsed = await response.json().catch(() => ({}));
       return { status: response.status, body: parsed };
@@ -661,7 +674,7 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
         signal: controller.signal,
-      });
+      }).catch((error) => { this.onNoAnswer?.(); throw error; });
       this.onAnswer?.();
       if (!response.ok && !returned.includes(response.status)) {
         const text = await response.text().catch(() => '');

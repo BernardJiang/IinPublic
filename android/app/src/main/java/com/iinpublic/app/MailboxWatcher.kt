@@ -58,7 +58,12 @@ internal class MailboxWatcher(
         private const val WAKE_LOCK_MS = 20_000L
         private const val MAX_SEEN = 500
         private const val LATEST_PREF = "latest"
+        /** While the node has an open line to the hub, mail comes over it: the alarm only makes sure. */
+        private const val LINE_POLL_INTERVAL_MS = 10 * 60_000L
+        private const val LINE_HEADER = "X-IinPublic-Hub-Line"
         private const val WAIT_TIMEOUT_MS = 4 * 60_000L
+        /** For mail the node keeps the time at the hub itself (`hub-line.ts`); this is only between the two of us. */
+        private const val MAIL_WAIT_TIMEOUT_MS = 60 * 60_000L
         private const val WAIT_RETRY_MIN_MS = 5_000L
         private const val WAIT_RETRY_MAX_MS = 5 * 60_000L
         private const val WAITING_NOTIFIED_PREF = "waiting_notified_at"
@@ -117,6 +122,9 @@ internal class MailboxWatcher(
         } catch (_: Exception) {
             null
         }
+
+        /** When the next alarm is due (pure, unit-tested). */
+        internal fun nextPoll(lineUp: Boolean): Long = if (lineUp) LINE_POLL_INTERVAL_MS else POLL_INTERVAL_MS
 
         /** Failure backoff for the long-poll loop (pure, unit-tested). */
         internal fun nextWaitRetry(previousMs: Long): Long =
@@ -195,6 +203,8 @@ internal class MailboxWatcher(
     private val waiter = Executors.newSingleThreadExecutor()
     private val questionWaiter = Executors.newSingleThreadExecutor()
     @Volatile private var questionConnection: HttpURLConnection? = null
+    @Volatile private var mailConnection: HttpURLConnection? = null
+    @Volatile private var lineUp = false
     @Volatile private var running = false
     @Volatile private var waitLoopStarted = false
 
@@ -203,6 +213,7 @@ internal class MailboxWatcher(
         if (clean == prefs.getString(RECIPIENT_PREF, "")) return
         // A different identity on this install: forget the old one's seen ids.
         prefs.edit().putString(RECIPIENT_PREF, clean).remove(SEEN_PREF).remove(LATEST_PREF).apply()
+        mailConnection?.disconnect() // the wait was for the other identity
     }
 
     fun start() {
@@ -220,6 +231,7 @@ internal class MailboxWatcher(
         running = false
         alarmManager().cancel(pollIntent())
         questionConnection?.disconnect()
+        mailConnection?.disconnect()
         questionWaiter.shutdownNow()
     }
 
@@ -251,7 +263,7 @@ internal class MailboxWatcher(
     private fun scheduleNext() {
         alarmManager().setAndAllowWhileIdle(
             AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + POLL_INTERVAL_MS,
+            SystemClock.elapsedRealtime() + nextPoll(lineUp),
             pollIntent(),
         )
     }
@@ -262,6 +274,7 @@ internal class MailboxWatcher(
         if (!MainActivity.isInForeground) checkWaitingQuestions()
         val recipient = prefs.getString(RECIPIENT_PREF, "").orEmpty()
         if (recipient.isBlank()) return
+        lineUp = false
         val ids = fetchEnvelopeIds(recipient)
         if (ids == null) {
             Log.i(TAG, "poll: mailbox unreachable")
@@ -309,15 +322,17 @@ internal class MailboxWatcher(
 
     private fun waitOnce(recipient: String, since: String): Triple<Boolean, List<String>, String>? = try {
         val path = URLEncoder.encode(recipient, "UTF-8").replace("+", "%20")
-        val query = "since=" + URLEncoder.encode(since, "UTF-8") + "&timeoutMs=$WAIT_TIMEOUT_MS"
+        val query = "since=" + URLEncoder.encode(since, "UTF-8") + "&timeoutMs=$MAIL_WAIT_TIMEOUT_MS"
         val conn = URL("http://127.0.0.1:$port/api/mailbox/$path/wait?$query").openConnection() as HttpURLConnection
         conn.setRequestProperty("Authorization", "Bearer $nodeToken")
         conn.connectTimeout = 5_000
-        conn.readTimeout = (WAIT_TIMEOUT_MS + 30_000L).toInt()
+        conn.readTimeout = (MAIL_WAIT_TIMEOUT_MS + 30_000L).toInt()
+        mailConnection = conn
         try {
             if (conn.responseCode != 200) null
             else parseWaitResponse(conn.inputStream.bufferedReader().use { it.readText() })
         } finally {
+            mailConnection = null
             conn.disconnect()
         }
     } catch (_: Exception) {
@@ -332,7 +347,10 @@ internal class MailboxWatcher(
         conn.readTimeout = 10_000
         try {
             if (conn.responseCode != 200) null
-            else parseEnvelopeIds(conn.inputStream.bufferedReader().use { it.readText() })
+            else {
+                lineUp = conn.getHeaderField(LINE_HEADER) == "up"
+                parseEnvelopeIds(conn.inputStream.bufferedReader().use { it.readText() })
+            }
         } finally {
             conn.disconnect()
         }

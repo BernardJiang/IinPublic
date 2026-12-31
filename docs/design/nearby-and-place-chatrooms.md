@@ -175,7 +175,7 @@ Scanning and advertising never pause (product owner, 2026-12-23); off screen the
 
 ### How often the radios work: adaptive, within Android's rules (owner decision 2026-12-27, planned)
 
-Tracked as [FEAT-12](../TODO.md). Not built yet; until then the policy above applies, on and off screen.
+Tracked as [FEAT-12](../TODO.md). Built so far: the open line to the hub (below, 1.0.526). Until the rest is, the policy above applies, on and off screen.
 
 **Decision.** With the app on screen the search goes on as today. Off screen, every radio (Wi-Fi, Wi-Fi Direct,
 Bluetooth, mobile data, GPS) works **as often as the moment is worth it**: no fixed interval, and never against an Android
@@ -196,6 +196,49 @@ rule stays: search never ends by itself, all of it runs in the node, and nobody 
    local Wi-Fi search and GPS start when those hear something, or when they are the only way to find anyone.
 5. **Being reachable does not slow down.** Messages and contact requests come through one open request to the hub, as soon as
    Android lets them. Only looking for people on our own initiative adapts.
+
+**No server in the middle (owner, 2026-12-31).** A server-centred app has one line to care for: its server keeps everything until the phone asks, so a line that dies
+unnoticed only makes things late. Here people reach each other, and the hub only introduces them and holds what cannot be handed over at once. That gives other rules:
+
+1. **Being called costs nothing, asking does.** My card at the hub, on the local Wi-Fi and over Bluetooth lets others find *me*. A resting phone does not go on asking who is there:
+   whoever comes near knocks. With nobody near it asks the hub only when its card goes out anyway, every 3 minutes, not every 30 seconds (1.0.526).
+2. **A missed knock is a missed person.** Nobody brings two people together again later. So a knock that nobody took waits for 11 minutes, longer than a dead line can go unnoticed, and the phone then
+   calls back itself (1.0.526). Until then it was gone after one minute.
+3. **Direct links are silent or closed.** They open when there is something to exchange and close 30 seconds after the last use, as in [WireGuard](https://www.wireguard.com/quickstart/), which sends nothing while idle. An open
+   WebRTC link asks for the other side's consent [every 5 seconds](https://www.rfc-editor.org/rfc/rfc7675.txt), so keeping one open "to be ready" is the most expensive way to wait.
+4. **News spreads fast, silence slowly.** Swaps between neighbours follow [Trickle (RFC 6206)](https://www.rfc-editor.org/rfc/rfc6206.txt): the pause doubles while nothing is new and falls back at any change. Without the hub up to 5 minutes;
+   with it, a slow repair every 10.
+5. **The hub is one way among several.** Without it, Wi-Fi, Bluetooth and Wi-Fi Direct do the same work, and nothing above may depend on it alone.
+
+**How one phone wakes another whose sleep it does not know (owner's question, 2026-12-31).** Phones cannot agree on a time to be awake, and need not: when a phone sleeps, its main
+processor sleeps, not its radio chips. So one side always calls, the other always listens at low power, and the call itself is the alarm clock.
+
+| Way | The sleeping phone's ear | The caller | Wakes it? |
+|---|---|---|---|
+| Internet | The Wi-Fi or mobile chip holds the open line to the hub | A knock at the hub, a message | Yes, at once, as long as Android lets the app use the network in deep sleep (seen on Android 10 and 14) |
+| Bluetooth | The chip listens in short windows and passes on only our mark | Every phone announces itself four times a second, asleep too: the chip does it alone | Yes, when a window and a signal meet. No agreement needed, since signals come far more often than windows |
+| Same Wi-Fi, no internet | The Wi-Fi chip takes what is addressed to the phone; what is sent to everybody often does not get through while it sleeps | A direct request to an address known from Bluetooth or an earlier search | Yes, once the address is known |
+| Wi-Fi Direct | None: both have to search at the same moment | | No. It opens only after Bluetooth has woken both |
+
+- This is why the Bluetooth filter matters (BUG-51): it decides who may wake the phone. With the old one every headset and watch around did.
+- It is the pattern of the [contact-tracing apps of 2020](https://arxiv.org/pdf/2005.10187): announce about four times a second, listen for a few seconds every few minutes. Ours listens more often than that.
+- **When the call is not heard, the note waits and the sleeper calls back**: a knock 11 minutes at the hub, a Talk or message in the sender's outbox and the mailbox, a card with the neighbours. Whoever wakes last finds the other's
+  note, so one of the two is always awake at the decisive moment.
+- **Not proven yet:** two phones asleep on battery, no internet, no common Wi-Fi: do they wake each other over Bluetooth, and how soon? To be measured (FEAT-12).
+
+**The open line to the hub (1.0.526; owner, 2026-12-31: "follow the other popular or standard method to balance between power consumption and missing
+opportunity to connect").** An idle phone keeps one request open at the hub (`src/node-app/hub-line.ts`). Mail and knocks come over it at once. How often it is renewed only decides how
+long a dead line goes unnoticed: routers and mobile networks forget a quiet connection without telling anybody, whatever app it belongs to.
+
+- **How long it stays open** is learned for each network (`src/shared/quiet-line-pace.ts`), in the way and with the numbers of the network library WeChat published
+  ([Mars](https://github.com/Tencent/mars/blob/master/mars/stn/config.h)): 3½ minutes at first, one minute more after five good rounds, up to 9 min 40 s. After two lost rounds it goes back by
+  80 s and stays there for a week. What differs from WeChat is what a lost round costs, which rule 2 takes care of. For comparison: [RFC 6202](https://www.rfc-editor.org/rfc/rfc6202.txt) calls
+  30 s safe and 120 s tried for a browser's waiting request, which is what the page uses.
+- **It counts as "the hub is there"** as long as the hub holds it, off screen. On screen the hub is asked every 30 s as before. Any other request without an answer ends that trust; the hub is
+  then asked, and the line opened anew. Opening the app opens it anew too.
+- **The mail alarm** asks for every 10 minutes while the line is up, for every minute while it is not. It also finds a line whose answer is overdue: a sleeping phone's own clocks stand still.
+- **No pings.** Node's `fetch` pings an idle connection every 60 s, so the line does not use it (`quiet-get.ts`). The web server in front of the hub must not ping either
+  (Caddy does so every 15 s unless `keepalive_interval` says otherwise).
 
 **How the radios affect each other.** What is known so far; the list will grow with the measurements.
 

@@ -1,11 +1,9 @@
 package com.iinpublic.app
 
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertisingSet
 import android.bluetooth.le.AdvertisingSetCallback
 import android.bluetooth.le.AdvertisingSetParameters
-import android.os.ParcelUuid
 import androidx.annotation.RequiresApi
 
 /**
@@ -19,9 +17,11 @@ import androidx.annotation.RequiresApi
  * 7's verifier would reject the manager if it named these types.
  */
 @RequiresApi(26)
-class BlePresenceAdvertisingSet(private val events: BlePresenceAdvertiser.Events) : BlePresenceAdvertiser {
+class BlePresenceAdvertisingSet(
+    private val signal: BlePresenceSignal,
+    private val events: BlePresenceAdvertiser.Events,
+) : BlePresenceAdvertiser {
     private var adapter: BluetoothAdapter? = null
-    private var uuid: ParcelUuid? = null
     private var callback: AdvertisingSetCallback? = null
     private var set: AdvertisingSet? = null
     /** The payload to show: applied when the set has started, if it changed while starting. */
@@ -30,14 +30,10 @@ class BlePresenceAdvertisingSet(private val events: BlePresenceAdvertiser.Events
 
     override val active: Boolean get() = callback != null
 
-    private fun data(uuid: ParcelUuid, payload: ByteArray): AdvertiseData =
-        AdvertiseData.Builder().setIncludeDeviceName(false).addServiceData(uuid, payload).build()
-
-    override fun start(adapter: BluetoothAdapter, uuid: ParcelUuid, payload: ByteArray) {
+    override fun start(adapter: BluetoothAdapter, payload: ByteArray) {
         stop(adapter)
         val advertiser = adapter.bluetoothLeAdvertiser ?: run { events.failed("advertise:no-advertiser"); return }
         this.adapter = adapter
-        this.uuid = uuid
         this.payload = payload.copyOf()
         this.shown = payload.copyOf()
         val parameters = AdvertisingSetParameters.Builder()
@@ -65,9 +61,8 @@ class BlePresenceAdvertisingSet(private val events: BlePresenceAdvertiser.Events
                 // The update was refused: start over with the latest payload (the old way).
                 val latest = this@BlePresenceAdvertisingSet.payload ?: return
                 val a = this@BlePresenceAdvertisingSet.adapter ?: return
-                val u = this@BlePresenceAdvertisingSet.uuid ?: return
                 events.restarted("data:$status")
-                start(a, u, latest)
+                start(a, latest)
             }
 
             override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
@@ -75,7 +70,7 @@ class BlePresenceAdvertisingSet(private val events: BlePresenceAdvertiser.Events
             }
         }
         callback = started
-        runCatching { advertiser.startAdvertisingSet(parameters, data(uuid, payload), null, null, null, started) }
+        runCatching { advertiser.startAdvertisingSet(parameters, signal.data(payload), null, null, null, started) }
             .onFailure { error -> clear(); events.failed("advertise:${error.javaClass.simpleName}") }
     }
 
@@ -87,10 +82,9 @@ class BlePresenceAdvertisingSet(private val events: BlePresenceAdvertiser.Events
     private fun applyLatest() {
         val s = set ?: return // still starting: applied once started
         val latest = payload ?: return
-        val u = uuid ?: return
         if (shown?.contentEquals(latest) == true) return
         shown = latest.copyOf()
-        runCatching { s.setAdvertisingData(data(u, latest)) }
+        runCatching { s.setAdvertisingData(signal.data(latest)) }
     }
 
     override fun stop(adapter: BluetoothAdapter?) {

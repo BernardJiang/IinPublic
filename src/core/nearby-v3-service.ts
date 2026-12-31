@@ -142,6 +142,8 @@ export type NearbyV3ServiceDeps = {
   random?: () => number;
   /** True while the app is in the background: gossip slows down (cards are still reissued). */
   isPaused?: () => boolean;
+  /** True while nobody looks at the app: with nobody near, it asks the hub less often. Left out: as `isPaused`. */
+  offScreen?: () => boolean;
   onChange?: (entries: readonly NearbyListEntry[]) => void;
   log?: (message: string) => void;
 };
@@ -398,6 +400,17 @@ export class NearbyV3Service {
    */
   async offerCard(card: NearbyCard): Promise<void> {
     await this.ingest([card], card.pub, { from: card.pub, hop: 0 });
+  }
+
+  /**
+   * This person knocked while nothing could reach me and has given up since, perhaps taken me off their
+   * list: a swap from my side puts us on each other's.
+   */
+  async callBack(card: NearbyCard, knockedAtMs: number): Promise<void> {
+    if (!this.running || card.scope !== this.ensureList()?.ownerInfo.scope) return;
+    if ((this.contactedAt.get(card.pub) ?? 0) > knockedAtMs || !await this.isValid(card)) return;
+    this.log(`calling ${card.userId.slice(0, 8)} back: they knocked ${Math.round((this.now() - knockedAtMs) / 1000)} s ago`);
+    await this.gossipOnce(card);
   }
 
   /** The group I am meeting in the current scope (1 when nothing was switched today). */
@@ -671,7 +684,8 @@ export class NearbyV3Service {
     this.backOnline = false;
     // A failed heartbeat is retried every pass: the hub's lease lasts two reissue periods, so
     // waiting for the next reissue let one or two timeouts under load drop me from "M online".
-    const changedCard = backOnline || this.heartbeatOwed || this.cardIsStale(position, identity.userId, nowMs, config)
+    const cardDue = backOnline || this.heartbeatOwed || this.cardIsStale(position, identity.userId, nowMs, config);
+    const changedCard = cardDue
       ? (await this.reissueCard(position, identity, nowMs, config)) || backOnline
       : false;
 
@@ -683,7 +697,10 @@ export class NearbyV3Service {
     const groupShort = laterGroup && list.size < config.capacity
       && nowMs - this.lastGroupSearchAt >= config.gossipPeriodMs;
     const audienceRecheck = this.audienceStale && nowMs - this.lastAudienceSearchAt >= config.gossipPeriodMs;
-    if (searchKey !== this.searchedKey || list.size === 0 || groupShort || audienceRecheck) {
+    // Whoever comes near finds my card at the hub and knocks. So with nobody near and nobody looking at the
+    // app, the search only goes along when my card goes out anyway (every 3 minutes, not every 30 seconds).
+    const alone = list.size === 0 && (cardDue || !this.searchedEmpty || !(this.deps.offScreen ?? this.deps.isPaused)?.());
+    if (searchKey !== this.searchedKey || alone || groupShort || audienceRecheck) {
       if (laterGroup) this.lastGroupSearchAt = nowMs;
       const order = this.beaconString();
       this.audienceStale = false;

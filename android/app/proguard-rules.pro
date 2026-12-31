@@ -26,6 +26,11 @@
     <init>(android.content.Context, com.iinpublic.app.NearbyConnectivityManager$Listener, android.os.Handler);
 }
 
+# The same for the API-26 beacon advertiser: getDeclaredConstructor(BlePresenceSignal, Events).
+-keep class com.iinpublic.app.BlePresenceAdvertisingSet {
+    <init>(com.iinpublic.app.BlePresenceSignal, com.iinpublic.app.BlePresenceAdvertiser$Events);
+}
+
 # Keep crash stack traces readable once mapping.txt is uploaded to Play Console.
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile

@@ -14,6 +14,8 @@ export type NearbyLocalSearchPorts = {
   /** My signing key while this node runs its network, else null: the search then stops. */
   localPub: () => string | null;
   settings: () => LocalSearchSettings | null;
+  /** Somebody looks at the app: then the hub is asked at every check. */
+  onScreen: () => boolean;
   /** The people on my Nearby (or Place) list. */
   listedPubs: () => string[] | null;
   addGunPeer: (url: string) => void;
@@ -129,7 +131,7 @@ export class NearbyLocalSearch {
 
   /** The hub answers, over a network the user lets the search use. */
   private async hubReachable(): Promise<boolean> {
-    const res = await fetchWithTimeout(`${this.ports.apiBase}/api/local-link/hub-status`, { cache: 'no-store' });
+    const res = await fetchWithTimeout(`${this.ports.apiBase}/api/local-link/hub-status${this.ports.onScreen() ? '' : '?line=1'}`, { cache: 'no-store' });
     if (!res.ok || ((await res.json()) as { reachable?: unknown }).reachable !== true) return false;
     const settings = this.ports.settings();
     const path = this.ports.radio.current()?.networkPath;

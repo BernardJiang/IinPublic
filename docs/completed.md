@@ -1,6 +1,33 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-30
+Last updated 2026-12-31
+
+<a id="quiet-line-2026-12-31"></a>
+## 2026-12-31 — A resting phone keeps one quiet line to the hub (FEAT-12, step 2; 1.0.526, not released)
+
+The [night at rest](testing/field-runs.md#resting-2026-12-31) showed two phones sending about 400 requests an hour each while nothing happened. Two thirds were of two kinds: waiting for contact requests
+(ended by the hub every 20 seconds) and asking whether the hub is there (every 30).
+
+- **One open request brings both mail and contact requests** and stands for "the hub is there" while the app is off screen. How long it stays open is learned for each network, 3½ to almost 10 minutes, the way WeChat does it.
+  The alarm that looks for mail asks for every 10 minutes while the line is up, for every minute while it is not.
+- **No server in the middle, so two things differ from WeChat (owner).** A contact request that nobody took used to be gone after a minute, and with it the person: now it waits for 11 minutes, and the phone
+  calls back by itself. And a phone with nobody near asked for people every 30 seconds: off screen it asks only when its card goes out anyway, every 3 minutes, because whoever comes near finds the card and knocks.
+- **On screen nothing changes**, and opening the app looks for people at once.
+- **Counted in one quiet minute of a phone with its app closed** (`phone-path/50`): no wait of its own for contact requests, no check of the hub, the open request not renewed, at most one search. A newcomer still got a direct link to
+  it, and a letter was announced within 5 seconds.
+- **Tests:** `quiet-line-pace` plays whole nights (about 60 renewals instead of some 1,500 requests; on a network that forgets a connection after 5 minutes it settles at 4 min 10 s), `hub-line` (unit, and with a real hub and node over
+  HTTP), `nearby-knock-mailbox`, `nearby-v3-link`, `nearby-v3-service`. Each fails when its rule is taken out.
+- **Left:** the same night again, to compare; and the web server in front of the live hub, which wakes phones by itself ([FEAT-12](TODO.md)).
+
+<a id="bug-51"></a>
+## 2026-12-31 — Only IinPublic's Bluetooth signals wake the phone (BUG-51; 1.0.526, not released)
+
+- **What was wrong:** the search filtered nothing, so every Bluetooth device around reached the app: 491,625 results in one night on the PH-1, 24,841 of them ours.
+- **Now** the first 4 bytes of our service ID are a mark, which the phones' Bluetooth chips can really filter by. Tried first with a small app on all five phones ([table](testing/field-runs.md#resting-2026-12-31)), then in the app:
+  phones of `native-app/30` heard each other and not one other device, without internet (53, 41 and 9 signals of ours, 0 foreign).
+- **Android 7** has no filter that works, so the FRD searches without one, as before.
+- **Apps up to 1.0.525 still find new ones:** the old signal is sent beside the new one for a while (CLEAN-3). The other way round the new app does not hear the old signal; it is then found by the other phone, or by Wi-Fi and the hub.
+- That the filter explains why the PH-1 was awake for 99 % of the night is likely, not proven; the next night will tell.
 
 <a id="release-1-0-525"></a>
 ## 2026-12-30 — 1.0.525 released to iinpublic.com and the five test phones

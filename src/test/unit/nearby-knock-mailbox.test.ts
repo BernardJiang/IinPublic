@@ -8,9 +8,10 @@ import SEA from 'gun/sea';
 import express from 'express';
 import request from 'supertest';
 import type { SeaSigningPair } from '../../shared/p2p-runtime';
-import { createNearbyKnock, nearbyKnockChannel, NEARBY_KNOCK_LIFETIME_MS } from '../../shared/nearby-v3-knock';
+import { createNearbyKnock, nearbyKnockChannel, NEARBY_KNOCK_KEPT_MS, NEARBY_KNOCK_LIFETIME_MS } from '../../shared/nearby-v3-knock';
 import { NearbyKnockMailbox, NEARBY_KNOCK_MAILBOX_PER_CHANNEL } from '../../server/services/nearby-knock-mailbox';
 import { registerNearbyV3Routes, hubNearbyV3Config } from '../../server/routes/nearby-v3-routes';
+import { HubLine } from '../../node-app/hub-line';
 import { NearbyV3Hub } from '../../server/services/nearby-v3-hub';
 
 describe('Nearby knock mailbox', () => {
@@ -49,8 +50,31 @@ describe('Nearby knock mailbox', () => {
     }
     const channel = nearbyKnockChannel(alice.pub);
     expect((await mailbox.read(channel, 0, 0)).knocks).toHaveLength(NEARBY_KNOCK_MAILBOX_PER_CHANNEL);
-    nowMs += NEARBY_KNOCK_LIFETIME_MS;
+    nowMs += NEARBY_KNOCK_KEPT_MS;
     expect((await mailbox.read(channel, 0, 0)).knocks).toEqual([]);
+  });
+
+  it('keeps a knock that never arrived for the phone to call back, and one that did for a minute', async () => {
+    let nowMs = Date.now();
+    const hub = new NearbyKnockMailbox(() => nowMs);
+    const channel = nearbyKnockChannel(alice.pub);
+    const knock = await createNearbyKnock({ fromUserId: 'bob', pair: bob, toPub: alice.pub, card: null, now: new Date(nowMs) });
+    await hub.post(knock);
+    // Handed out over a line that was dead: she never asks for what comes after it.
+    expect((await hub.read(channel, 0, 0)).knocks).toEqual([knock]);
+    nowMs += 10 * 60_000;
+    const late = await hub.read(channel, 0, 0);
+    expect(late.knocks).toEqual([knock]);
+    // Her node takes it from the line, though no longer from anybody who posts it anew.
+    const line = new HubLine(new NearbyKnockMailbox(() => nowMs), () => nowMs, () => 'wlan0');
+    line.listen(channel);
+    const node = (line as unknown as { knocks: NearbyKnockMailbox }).knocks;
+    await line.ask(60_000).answered(late);
+    expect((await node.read(channel, 0, 0)).knocks).toEqual([knock]);
+    await expect(hub.post(knock)).rejects.toThrow('stale');
+    // Now she has it: a page that starts anew does not get it again.
+    await hub.read(channel, late.cursor, 0);
+    expect((await hub.read(channel, 0, 0)).knocks).toEqual([]);
   });
 
   it('serves the mailbox over HTTP, and a phone node forwards it to the hub', async () => {
