@@ -117,6 +117,8 @@ deferred items wait until the owner promotes them. Inside a category the most im
   busy with an Android build and five Jest runs; the file took 31 seconds instead of 2.4. The messages were not kept. Not
   seen again in 48 runs under load, in two repeats of the same mix, or with stalls of 0.7 and 1.5 seconds put in on
   purpose. If it comes back: keep the whole log and look at the step list in its message first.
+- [ ] **TEST-14 — 46 test files do not say which part of the specification they cover (2026-12-31).** `npm run coverage:check` lists them; it needs a `covers:`
+  line in each companion page. The check is in no test run, so nobody saw it since November.
 
 ## 3. GUI and layout
 
@@ -177,7 +179,8 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
   fixed interval and always within Android's limits, so that approval stays easy. Today only GPS slows down off screen.
   [Plan](design/nearby-and-place-chatrooms.md#how-often-the-radios-work-adaptive-within-androids-rules-owner-decision-2026-12-27-planned). Belongs with BUG-1, BUG-4 and BUG-20.
   - Known from the hike (2026-12-27): on mobile data the mail check every minute kept the PH-1's radio on for 50 of 116 minutes, 167 of the app's 171 mAh.
-  - [ ] Measure first: two unplugged phones that see each other, screens off, on our own hub. Switch Bluetooth off and on before: a phone goes on
+  - [ ] Measure first (running since the night of 2026-12-30, `native-app/63` and `scripts/read-resting-phones.mjs`; mobile data still needs a
+    run of its own): two unplugged phones that see each other, screens off, on our own hub. Switch Bluetooth off and on before: a phone goes on
     counting the scan of an app that was killed ([why](completed.md#bluetooth-stops-2026-12-27)).
   - [ ] End what works against Android: the mail alarm every minute, the Bluetooth scan restarted every 8 minutes at medium power, several open
     requests and timers instead of one.

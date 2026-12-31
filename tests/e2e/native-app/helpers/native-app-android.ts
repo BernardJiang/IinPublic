@@ -405,7 +405,7 @@ export async function attachAndroidProcess(serial: string): Promise<AndroidUser>
   }
 }
 
-async function disposeAndroidTransport(user: AndroidUser | undefined): Promise<void> {
+export async function disposeAndroidTransport(user: AndroidUser | undefined): Promise<void> {
   if (!user) return;
   if (user.cdpBrowser) await settleWithin(user.cdpBrowser.close(), 3_000);
   if (user.device) await settleWithin(user.device.close(), 3_000);

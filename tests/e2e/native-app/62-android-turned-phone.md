@@ -1,5 +1,5 @@
 # Native app 62 — One real phone, turned (one phone)
-covers: SPEC-7.6
+covers: SPEC-26.2
 
 1. **UI-8, PLAY-1:** upright and on its side, the page fills what Android's own bars and a notch leave free. The five tabs, the map, the
    statistics, the Talk editor, a settings page, a person and a chat have nothing past their edges, and the map shows its legend and

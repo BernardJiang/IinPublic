@@ -34,6 +34,9 @@ How to read it:
   phones stay on USB, so it is the model's estimate, not measured drain. The P30 (Huawei) reports
   near-zero app CPU time and the C10/FRD report no per-app network bytes on this path, so those
   cells are missing.
+- **Corrected 2026-12-31:** the test asked with `--checkin`, which on some phones first gives a kept, older battery record (a PH-1 gave
+  one from 17 days before); it now asks with `-c`. The numbers in this file stand: where the raw results hold the processor time a second
+  time, from the threads, both agree. The P30 reports no processor time, so its estimates cannot be checked that way.
 - **Delivery** includes the receiver accepting the Talk. One Talk to one phone over LAN took
   ~3.8 s end to end on 1.0.166: 0.7 s for the sender's outbox writes, 0.9 s for the receiver's
   announcement check, 2.4 s for its body handling (OPEN-72 cut that to 1.45 s in 1.0.167), and the

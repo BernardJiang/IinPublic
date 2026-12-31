@@ -277,7 +277,7 @@ async function discoveryState(phone: Phone): Promise<string> {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-/** The app's line from `dumpsys batterystats --checkin`: estimated mAh, bytes, wakelock time. */
+/** The app's line from `dumpsys batterystats -c`: estimated mAh, bytes, wakelock time. Not `--checkin`: that gives a kept older record first. */
 function parseBatteryStats(checkin: string, uid: string): Record<string, unknown> {
   const rows = checkin.split('\n').map((line) => line.split(',')).filter((cols) => cols[1] === uid && cols[2] === 'l');
   const out: Record<string, unknown> = {};
@@ -291,8 +291,8 @@ function parseBatteryStats(checkin: string, uid: string): Record<string, unknown
   const pwi = checkin.split('\n').map((line) => line.split(',')).find((cols) => cols[3] === 'pwi' && cols[4] === 'uid' && cols[1] === uid);
   if (pwi) out.estimatedMah = Number(pwi[5]);
   const wakelocks = rows.filter((cols) => cols[3] === 'wl');
-  // wl: name, full time, f, count, partial time, p, count, …
-  out.partialWakelockMs = wakelocks.reduce((sum, cols) => sum + (Number(cols[8]) || 0), 0);
+  // wl: name, full time, f, count, current, max, total, partial time, p, count, …
+  out.partialWakelockMs = wakelocks.reduce((sum, cols) => sum + (Number(cols[11]) || 0), 0);
   const wifi = rows.find((cols) => cols[3] === 'wfl');
   if (wifi) out.wifiScanMs = Number(wifi[5]) || 0;
   const cpu = rows.find((cols) => cols[3] === 'cpu');
@@ -840,7 +840,7 @@ test.describe('Native app: transport measurements on real phones', () => {
         console.log(`[measure] threads ${phone.device.name} ${JSON.stringify(threads)}`);
       });
       for (const phone of phones) {
-        const checkin = await adb(phone.device.serial, 'dumpsys', 'batterystats', '--checkin').catch(() => '');
+        const checkin = await adb(phone.device.serial, 'dumpsys', 'batterystats', '-c').catch(() => '');
         const series = states[phone.device.name]!;
         const changes = series.filter((state, index) => index > 0 && state !== series[index - 1]).length;
         evidence.idle[phone.device.name] = {
