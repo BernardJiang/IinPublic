@@ -97,15 +97,16 @@ test.describe('Two real phones: the free network', () => {
     const linkedMs = Date.now() - metAt;
 
     // The map behind the Nearby list comes from the internet, once: up to 0.9 MB in the first minute. Five quiet
-    // seconds alone can be the ones before it begins.
+    // seconds alone can be the ones before it begins. A map that does not come in 8 seconds is given up for the list.
     const mapParts = () => a.page.evaluate(() => performance.getEntriesByType('resource').filter(({ name }) => /^https:/.test(name)).length);
+    const mapGivenUp = () => a.page.evaluate(() => document.getElementById('chatroom-list-view-btn')?.getAttribute('aria-pressed') === 'true');
     let before = await bytes(SIM);
     let parts = 0;
     await expect.poll(async () => {
       const [last, lastParts] = [before, parts];
       [before, parts] = [await bytes(SIM), await mapParts()];
-      return parts > 0 && parts === lastParts && before.mobile - last.mobile < 3_000;
-    }, { timeout: 90_000, intervals: [5_000], message: 'the map should be loaded' }).toBe(true);
+      return (parts > 0 || await mapGivenUp()) && parts === lastParts && before.mobile - last.mobile < 3_000;
+    }, { timeout: 90_000, intervals: [5_000], message: 'the map should be loaded or given up' }).toBe(true);
     for (let i = 0; i < TALKS; i += 1) await Promise.all([send(a, b, `free-a-${i}-end`), send(b, a, `free-b-${i}-end`)]);
     for (const [who, from] of [[a, 'b'], [b, 'a']] as const) {
       await expect.poll(() => seen(who, `free-${from}`), { timeout: 60_000, message: `every Talk of ${from} should arrive` }).toBe(TALKS);

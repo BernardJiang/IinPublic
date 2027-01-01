@@ -6,6 +6,8 @@ import { resetAnswerHistoryForTests } from '../../web/ui/answer-history-storage'
 import { answerTalkMatchesQuery, applyMeAnswerFilter, displayAnswersList } from '../../web/ui/answers-view';
 import { longPress } from './helpers/long-press';
 import { bindGraphLinks, clearContactsFocus, clearMeFocus, getContactsFocus, getMeFocus, openMeFocus, tagFaceHtml } from '../../web/ui/graph-focus';
+import { refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
+import { setRememberedAnswersSource } from '../../web/ui/remembered-answers';
 import { uiText } from '../../web/ui/ui-translations';
 import { tagRowDetailsHtml } from '../../web/ui/tag-row-details';
 
@@ -57,6 +59,27 @@ describe('answers view models', () => {
     expect(drawPairs([pairRecord('t1', 'Tennis partner', '01', [['Do you play?', 'Yes']]), again]).map(pairOf)).toEqual([['Do you play?', '→ No']]);
     const [row] = drawPairs(['t1', 't2', 't3'].map((id, i) => pairRecord(id, `Talk ${id}`, `0${i + 1}`, [['Do you play?', 'Yes']])));
     expect(row!.querySelector('[data-testid="answer-talks"]')?.textContent).toBe('💬 3');
+  });
+
+  it('shows ✋ on an answer given Just once, also when the app has read my answers before Me is opened', async () => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let remembered: unknown[] = [];
+    let answered: unknown[] = [];
+    setRememberedAnswersSource(async () => remembered);
+    setGraphAnswerHistorySource(async () => answered);
+    try {
+      drawPairs([]);
+      await wait(20); // What the chatbot remembers was read just now: nothing.
+      remembered = [{ key: 'k', questionKey: 'q', questionText: 'Coffee?', answerTexts: ['Yes'], reuse: 'once' }];
+      answered = [{ appTalkId: 't1', when: 1, mode: 'manual', mine: false, talk: { title: 'Coffee', type: 'flow', questions: [] }, answers: [{ questionId: 'q_0', answerId: 'a_0', answerText: 'Yes' }] }];
+      expect(await refreshGraphAnswerHistory()).toBe(true); // The app's own reading, when the core announced the answer.
+      drawPairs([pairRecord('t1', 'Coffee', '01', [['Coffee?', 'Yes']])]);
+      await wait(2_300);
+      expect(document.querySelector('[data-testid="answer-manual"]')?.textContent).toBe('✋');
+    } finally {
+      setRememberedAnswersSource(null);
+      setGraphAnswerHistorySource(null);
+    }
   });
 
   it('names no Talk type and lists no Talks', () => {

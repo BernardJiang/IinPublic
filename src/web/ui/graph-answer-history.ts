@@ -158,6 +158,11 @@ export function graphAnsweredBodies(): { revision: number; bodies: ReadonlyMap<s
   return { revision, bodies };
 }
 
+/** Counts up with every change of the records, whoever asked for them. */
+export function graphAnswerHistoryRevision(): number {
+  return revision;
+}
+
 /** Diagnostics for e2e specs: the Talks whose Me tab answers come from the graph. */
 export function graphAnswerHistoryTalkIds(): string[] {
   return [...byTalk.keys()];

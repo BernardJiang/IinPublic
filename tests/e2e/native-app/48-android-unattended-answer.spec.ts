@@ -74,7 +74,8 @@ function watchQuestionAlerts(serial: string): { count(): number; polls(): number
 }
 
 /**
- * The watcher looks once a minute (MailboxWatcher.POLL_INTERVAL_MS), up to 45 s later when Android groups alarms.
+ * The watcher looks once a minute, or every ten minutes while the quiet line to the hub is open (MailboxWatcher.nextPoll),
+ * up to 45 s later when Android groups alarms.
  * Its own alarm's message makes it look now: debug builds take it from adb (src/debug/AndroidManifest.xml). A phone
  * that ignores it is waited for.
  */
@@ -250,8 +251,8 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         console.log(`[unattended] node back ${Date.now() - crashedAt} ms after the crash`);
         pidBefore = await appPid(serialA!);
         await letWatcherLook(serialA!, alerts, 2);
-        // Without the test it looks again by itself within the minute.
-        await expect.poll(() => nextOwnLookInSeconds(serialA!), { timeout: 10_000, message: 'no next look is planned' }).toBeLessThanOrEqual(60);
+        // Without the test it looks again by itself: within ten minutes, as mail itself comes over the open line.
+        await expect.poll(() => nextOwnLookInSeconds(serialA!), { timeout: 10_000, message: 'no next look is planned' }).toBeLessThanOrEqual(600);
         expect(alerts.running(), 'the log was not being read').toBe(true);
         expect(alerts.count(), 'the same question was announced again after the restart').toBe(1);
         expect(await questions()).toEqual(before);

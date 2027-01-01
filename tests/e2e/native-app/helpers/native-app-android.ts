@@ -84,6 +84,10 @@ export async function attachAndroidFailureDiagnostics(users: readonly Pick<Andro
     // As files in the job's own folder: the next job of a sweep overwrites the HTML report (2026-12-24).
     const permissions = await execFileAsync('adb', ['-s', serial, 'shell', `dumpsys package ${ANDROID_PACKAGE} | grep -E 'permission.*granted='; logcat -d -b events | grep -E 'GrantPermissions|InstalledAppDetails' | tail -40`], { timeout: 15_000, maxBuffer: 8 * 1024 * 1024 })
       .then((result) => String(result.stdout), (error: unknown) => String(error));
+    // A window of the phone over the app stops its page: a flood warning did, for two minutes (2027-01-01).
+    const inFront = await execFileAsync('adb', ['-s', serial, 'shell', 'dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity"'])
+      .then((result) => String(result.stdout).trim(), () => '');
+    if (inFront && !inFront.includes(ANDROID_PACKAGE)) console.log(`[android] not our app is in front on ${serial}: ${inFront}`);
     for (const [name, text] of [[`${serial}-logcat.txt`, diagnostics.logcat], [`${serial}-node-stdio.txt`, diagnostics.nodeStdio],
       [`${serial}-permissions.txt`, permissions]] as const) {
       const file = testInfo.outputPath(name);

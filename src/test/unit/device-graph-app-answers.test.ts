@@ -378,6 +378,32 @@ describe('app answers in the device graph', () => {
     ]);
   });
 
+  it('my values for the same question on two branches are two answers, also where my own choice does not lead', async () => {
+    const d = setup();
+    const amount = (id: string, from: string) => ({
+      id, text: 'How many do you have?', builtIn: { kind: 'quantity', quantity: 1 }, contextPath: [{ questionId: 'q_0', answerId: from }],
+      answers: [{ id: `${id}_compatible`, text: 'Compatible', isMatch: true, isTerminal: true }, { id: `${id}_incompatible`, text: 'Not compatible', isIgnore: true, isTerminal: true }],
+    });
+    const mine = await d.graph.talks.create({
+      title: 'Stationery', type: 'route', language: 'en', isAdult: false,
+      questions: [
+        { id: 'q_0', text: 'Which item?', answers: [{ id: 'a_book', text: 'Notebook', nextQuestionId: 'q_1' }, { id: 'a_pen', text: 'Pen', nextQuestionId: 'q_2' }] },
+        amount('q_1', 'a_book'), amount('q_2', 'a_pen'),
+      ],
+    } as any);
+    d.own.set('app-stationery', mine);
+    const save = (books: number) => d.app.recordHistory(record('app-stationery', [
+      { questionId: 'q_0', answerId: 'a_book', mode: 'manual' },
+      { questionId: 'q_1', answerId: 'typed:quantity', typedValue: { kind: 'quantity', quantity: books }, mode: 'typed' },
+      { questionId: 'q_2', answerId: 'typed:quantity', typedValue: { kind: 'quantity', quantity: 1 }, mode: 'typed' },
+    ]));
+    const listed = async () => (await d.app.history())[0]!.answers.map((a) => `${a.questionId} ${a.answerText}`);
+    await save(5);
+    expect(await listed()).toEqual(['q_0 Notebook', 'q_1 5', 'q_2 1']);
+    await save(7);
+    expect(await listed()).toEqual(['q_0 Notebook', 'q_1 7', 'q_2 1']);
+  });
+
   it('a Talk only the app has (a starter tag) still teaches the chatbot', async () => {
     const d = setup();
     d.localBodies.set('starter-tennis', { ...tennis(), id: 'starter-tennis' });

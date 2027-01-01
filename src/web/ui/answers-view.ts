@@ -12,7 +12,7 @@ import { syncFilterSummary } from './filter-summary';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
 import { graphOpenAttrs } from './graph-open';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { ensureGraphAnswerHistory } from './graph-answer-history';
+import { ensureGraphAnswerHistory, graphAnswerHistoryRevision } from './graph-answer-history';
 import { answerModeOf, refreshRememberedAnswers, refreshRememberedAnswersAfterChange, type AnswerMode } from './remembered-answers';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
@@ -308,8 +308,11 @@ const talkOf = (el: HTMLElement) => ({
  */
 let answersRowSelection: RowSelection | null = null;
 let selectionDeps: AnswersViewDeps | null = null;
-/** The graph has a new answer: what the chatbot remembers may have changed with it. */
-let answersChanged = true;
+/**
+ * The records as of the last drawing. With a new answer, what the chatbot remembers may have changed too, whoever read
+ * the records since (the app reads them when the core announces an answer).
+ */
+let drawnRevision = -1;
 const rowMode = (row: HTMLElement): AnswerMode | null => answerModeOf(row.dataset.topic || '', row.dataset.answer || '', !!row.dataset.tagState);
 const setRowMode = (row: HTMLElement, mode: AnswerMode): void => selectionDeps?.setAnswerMode?.(row.dataset.topic || '', row.dataset.answer || '', !!row.dataset.tagState, mode);
 const rowTalkIds = (row: HTMLElement): string[] => (row.dataset.talkIds || row.dataset.talkId || '').split(' ').filter(Boolean);
@@ -378,13 +381,13 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   const renderSeq = ++answersRenderSeq;
   // The graph's answers are read after drawing; a change draws the list again.
   void ensureGraphAnswerHistory().then((changed) => {
-    if (changed) answersChanged = true;
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
-  void (answersChanged ? refreshRememberedAnswersAfterChange(2_000) : refreshRememberedAnswers(30_000)).then((changed) => {
+  const changedSince = graphAnswerHistoryRevision() !== drawnRevision;
+  drawnRevision = graphAnswerHistoryRevision();
+  void (changedSince ? refreshRememberedAnswersAfterChange(2_000) : refreshRememberedAnswers(30_000)).then((changed) => {
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   });
-  answersChanged = false;
 
   // docs/TODO.md §LL.2 follow-up: delegated on document.body (not #answers-content) so `deps`
   // stashed on the container and read at click time (not closed over at bind time) always

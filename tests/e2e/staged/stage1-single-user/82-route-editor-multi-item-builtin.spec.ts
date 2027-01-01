@@ -160,18 +160,21 @@ test.describe('Route editor: multi-item branching + builtIn leaf questions (§BB
       // My declarations for this Talk, as the graph chatbot reads them (one per branch).
       const entry = Object.values((window as any).__iinpublic_collection?.('myTalks') ?? {}).find((candidate: any) => candidate.title === talkTitle) as any;
       const view = entry?.fullTalk ? await (window as any).__iinpublic_graph_chatbot_view?.(entry.fullTalk, true) : null;
+      const stored = ((await (window as any).__iinpublic_graph_answer_history?.()) ?? []).find((candidate: any) => candidate.talk?.title === talkTitle);
       return {
         items: record?.items,
+        // What the device graph keeps, and Me shows from then on: the page's own copy stands in only for a moment.
+        stored: (stored?.answers ?? []).filter((answer: any) => answer.typedValue).map((answer: any) => `${answer.questionId} ${answer.typedValue.quantity}`),
         quantities: Object.values(view?.typed ?? {}).map((value: any) => value.quantity).sort((a: number, b: number) => a - b),
       };
     }, title);
     // The edit reaches the device graph just after the save.
     await expect.poll(async () => (await readAfterEdit()).quantities).toEqual([1, 7]);
-    const afterEdit = await readAfterEdit();
-    expect(afterEdit.items).toEqual(expect.arrayContaining([
+    await expect.poll(async () => (await readAfterEdit()).stored, { message: 'each branch keeps its own value' }).toEqual(['q_1 7', 'q_2 1']);
+    await expect.poll(async () => (await readAfterEdit()).items).toEqual(expect.arrayContaining([
       expect.objectContaining({ questionId: 'q_1', typedValue: { kind: 'quantity', quantity: 7 } }),
       expect.objectContaining({ questionId: 'q_2', typedValue: { kind: 'quantity', quantity: 1 } }),
     ]));
-    expect(afterEdit.quantities).toEqual([1, 7]);
+    expect((await readAfterEdit()).quantities).toEqual([1, 7]);
   });
 });

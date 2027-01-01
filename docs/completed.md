@@ -2,6 +2,19 @@
 
 Last updated 2027-01-01
 
+<a id="same-question-two-branches-2027-01-01"></a>
+## 2027-01-01 — The same question on two branches keeps both answers (1.0.536, not released)
+
+Found by the complete release test of 1.0.535; both were in the app, not in the tests.
+
+- **BUG-56: in my own Talk, two branches that ask the same question kept one answer.** "How many do you have?" under Notebook (5) and under Pen (1): a moment after saving, Me showed Notebook 1 and no Pen. My Talk has my values on every branch, also
+  where my own choice does not lead, and the device graph filed them all under the choice I made. Older than the merge (1.0.533 has it too), only hidden for the first two seconds. The Talk itself and the values the chatbot answers
+  with were right. A Talk saved before shows its values right again once one of them is changed.
+- **✋ on an answer given "Just once" was missing on Me for up to 30 seconds** (since the merge, 1.0.534): the app now reads my answers by itself when one is added, and Me then no longer noticed that what the chatbot remembers had changed too.
+- Journey 82 now reads what the device graph keeps, not only the page's own copy; it fails on 1.0.533.
+- Two phone journeys follow what the app is meant to do: with its quiet line to the hub open, a phone looks for mail every ten minutes (since 1.0.526), and a map that does not come within eight seconds gives way to the list (since 1.0.529).
+- A failed phone journey now names a window of the phone that stood over the app: a flood warning of the weather service stopped its page for two minutes in the middle of one.
+
 <a id="results-seen-and-groups-2027-01-01"></a>
 ## 2027-01-01 — Results without the extra button, no needless Wi-Fi Direct group at home (1.0.535, not released)
 

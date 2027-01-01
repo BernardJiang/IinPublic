@@ -80,8 +80,13 @@ export function situate(structure: TalkStructure, steps: AnswerStep[], perspecti
     let parent: SituatedAnswer | undefined;
     if (structure.type === 'route' && question.contextPath) {
       for (const step of [...question.contextPath].reverse()) {
-        if (byId.get(step.questionId)?.pairTag) continue;
+        const asked = byId.get(step.questionId);
+        if (asked?.pairTag) continue;
         parent = done.get(step.questionId);
+        // My own Talk has my values on every branch, also where my own choice does not lead. Under that choice, the same
+        // question on two branches ("How many do you have?") was one answer, and the last value took the other's place.
+        const branch = asked?.answers.find((a) => a.id === step.answerId)?.text;
+        if (parent && branch !== undefined && !parent.chosenTexts.includes(branch)) parent = { ...parent, chosenTexts: [branch] };
         break;
       }
     } else if (structure.type !== 'survey') {
