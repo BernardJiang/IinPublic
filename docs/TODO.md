@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-30. All open work, in five categories:
+Last reviewed 2027-01-01. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -24,15 +24,15 @@ deferred items wait until the owner promotes them. Inside a category the most im
 | iinpublic.com and the five test phones | **1.0.525 since 2026-12-30** (23:30) (tag `v1.0.525`; [record](completed.md#release-1-0-525)). Android download: our own-key file of 1.0.525 (OPEN-115). People who still have 1.0.395 from Google Play and people here do not meet until they update ([version rule](completed.md#old-versions-2026-12-29)) |
 | New in 1.0.525 since 1.0.506, not on Google Play yet | [The app on its side, with its keyboard and in split screen; a notice no longer takes a tap meant for a row](completed.md#turned-phone-2026-12-30); [no outdated screen-edge calls](completed.md#play-2). [A user ID belongs to its keys](completed.md#user-id-keys-2026-12-30); [only its owner looks into a mailbox](completed.md#mailbox-look-2026-12-30); [my public record and my blocks carry my signature](completed.md#own-word-2026-12-30); [row presses, shared controls and the Nearby link](completed.md#shared-ui-controls-2026-12-30). [A waiting message is taken out of the mailbox only by its two people](completed.md#mailbox-lock-2026-12-29). A chat is linked directly again after a restart ([BUG-46](completed.md#bug-46)); the chat with TechSupport is encrypted like every other, with no copy on the server ([UI-45](completed.md#support-chat-2026-12-29)); until they update, people with 1.0.506 from Google Play do not see its answers; "Erase my data, keep my ID" in Settings ([FEAT-14](completed.md#feat-14-2026-12-29)), and the others' apps do not send the old chats back ([BUG-45](completed.md#bug-45-2026-12-29)); a tap next to an open Pinyin keyboard counts ([BUG-44](completed.md#bug-44-2026-12-29)) |
 | New in 1.0.506 since 1.0.490 | 1.0.491: a closed app follows the phone only after "Agree". 1.0.492: start picture in the current colors. 1.0.493 and 1.0.494: [the logic for earlier versions is out](completed.md#clean-1-2026-12-28), the two chatbot orders on Me sort again (BUG-34). 1.0.495: [who leaves stays gone](completed.md#bug-35-2026-12-28) (BUG-35). 1.0.496: the desktop app has the violet and yellow icon. 1.0.497: [the area others see is 3 km wide by default](completed.md#area-3km-2026-12-28), the hub never keeps a finer one (BUG-36), location with the app closed is offered to everyone. 1.0.500: [whoever the phone reaches over Wi-Fi or Bluetooth is on its Nearby list](completed.md#near-1-2026-12-28). 1.0.501: [✈ for everyone without real GPS, and ✈ and 🤖 on the avatar](completed.md#avatar-marks-2026-12-28) (1.0.503: the robot only in a Talk's lists); [two gaps when the app is killed](completed.md#bug-40-41-2026-12-28) (BUG-40, BUG-41). 1.0.504: [a new Talk no longer waits for somebody who just left](completed.md#bug-42-2026-12-29) (BUG-42). 1.0.505: [a new name stays](completed.md#bug-43-2026-12-29) (BUG-43), and [apps older than 1.0.500 are not talked to](completed.md#old-versions-2026-12-29) |
-| `dev.claude`, not released | 1.0.526 to 1.0.533 ([completed.md](completed.md), from the top): a resting phone keeps one quiet line, free Wi-Fi before mobile data, the map stays on the device |
+| `dev.claude`, not released | 1.0.526 to 1.0.534 ([completed.md](completed.md), from the top): a resting phone keeps one quiet line, free Wi-Fi before mobile data, the map stays on the device |
 | Release gate for 1.0.525 | Passed 2026-12-30 on the third run with zero failures: `test:all` and the five-phone sweep at the same time in 34 minutes, and the check on two phones. The first run found [BUG-50](completed.md#bug-50), the second a fault in a test helper. A change to the app needs a new run before a release |
 
 ## 1. Bug fixes on existing features
 
 ### Active
 
-- [ ] **BUG-53 — Repeat on the phones:** fixed in 1.0.532 ([completed.md](completed.md#bug-53)) and checked with unit tests and between two browsers. Still to do: the series with the P30 and the PH-1 (off the Wi-Fi and on it again, a Talk
-  each way every second), once their night measurement is over.
+- [ ] **BUG-55 — Back on the Wi-Fi, two phones can stay on mobile data (2027-01-01).** In one of 42 returns the PH-1's link to the P30 found no better path in the 6 seconds it looks, and nobody
+  looked again: a minute later it still ran over mobile data, until the next change of network. Look again after a while as long as both have a free network and the link is not on it.
 
 - [ ] **BUG-1 — Android background service (D10).** Search, Talks, answers, files, DMs and alerts work with the
   window closed ([evidence](TODO-HISTORY.md#active-maintenance-queue--website-and-android-first)). Left:
@@ -116,7 +116,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
   can do in that time. [History](TODO-HISTORY.md#open-129)
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
-- [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
+- [ ] **TEST-7 — Prove which build was tested (architecture F).** Local evidence binds a named APK or
+  AAB file to its source manifest and test report and rejects substitutions. Left: wire the selected
+  file to Android installation and the release gate.
 - [ ] **TEST-14 — 46 test files do not say which part of the specification they cover (2026-12-31).** `npm run coverage:check` lists them; it needs a `covers:`
   line in each companion page. The check is in no test run, so nobody saw it since November.
 
@@ -162,12 +164,15 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 ### In progress
 
-- [ ] **FEAT-2 — [Recent-activity figures](FEATURE-TODO.md#feature-open-123) (OPEN-123, owner priority).** Left: large histories, and the Me view still reads everything.
+- [ ] **FEAT-2 — [Recent-activity figures](FEATURE-TODO.md#feature-open-123) (OPEN-123, owner priority).** Me
+  reuses its answer-history snapshot between writes. Left: full reconstruction still runs on refresh and large histories need qualification.
 - [ ] **FEAT-3 — [Daily location tracks](FEATURE-TODO.md#feature-open-127) (OPEN-127).** Left: checks on phones and the location disclosures.
 - [ ] **FEAT-4 — [Match-collection outings](FEATURE-TODO.md#feature-open-81) (OPEN-81).** Left: cold start and abuse rules; the walk is TEST-3.
 - [ ] **FEAT-5 — [Precise location to one contact](FEATURE-TODO.md#feature-deferred-04) (DEFERRED-04).** Left: device permission and recovery after a restart.
-- [ ] **FEAT-6 — [Statistics review](FEATURE-TODO.md#feature-open-128) (OPEN-128).** Left: agree what is counted; test with 300 Talks and 500 people;
-  and the owner's question of 2026-12-23, [do we record enough, and combine it well?](FEATURE-TODO.md#open-128-enough)
+- [ ] **FEAT-6 — [List orders and statistics](FEATURE-TODO.md#feature-open-128) (OPEN-128).** The four
+  tabs have the proposed orders. Results and the dashboard use the same current reply identities,
+  and a 300-Talk, 500-peer desktop fixture covers the main paths. Remaining work includes confirmed
+  delivery denominators and broader block, retention, retraction and device qualification.
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.

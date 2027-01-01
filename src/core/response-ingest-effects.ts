@@ -12,6 +12,7 @@ export type DecryptedTalkResponse = {
 
 export type ResponseIngestContext = {
   collectionSessionId?: string;
+  talkVersionId?: string;
   answers?: any[];
   responderName?: string;
   isChatbotResponse?: boolean;
@@ -24,6 +25,7 @@ export type ResponseExchangeMeta = {
   answers: any[];
   byChatbot: boolean;
   collectionSessionId?: string;
+  talkVersionId?: string;
 };
 
 export type ResponseIngestEvent =
@@ -218,6 +220,7 @@ export class ResponseIngestEffects {
         answers: decrypted.answers,
         byChatbot: decrypted.isChatbotResponse,
         ...(context.collectionSessionId ? { collectionSessionId: context.collectionSessionId } : {}),
+        ...(context.talkVersionId ? { talkVersionId: context.talkVersionId } : {}),
       },
     });
 

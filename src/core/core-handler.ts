@@ -454,6 +454,8 @@ export function createCoreHandler(store: GraphStore, options: {
       }
       case 'graph.outcomeRecordsFor':
         return graph.graph ? graph.graph.exchange.outcomeRecordsFor(request.talkId, request.responderIds) : {};
+      case 'graph.placeVisitTimes':
+        return graph.graph ? graph.graph.nearby.visitTimes(request.placeIds) : {};
       case 'graph.respondedTo':
         return graph.graph ? graph.graph.exchange.respondedTo(request.talkId) : {};
       case 'graph.deletedAt':
@@ -553,6 +555,15 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.talkBody': {
         if (!graph.graph) return null;
         let own = graph.ownTalks ? await graph.ownTalks.graphTalkId(request.talkId) : undefined;
+        if (request.versionId) {
+          if (!own) return null;
+          if (request.versionId !== own) {
+            const revision = await graph.graph.store.get(souls.event(request.versionId));
+            if (linkSoul(revision?.talk) !== souls.event(own)) return null;
+          }
+          const version = await graph.graph.talks.readVersion(own, request.versionId);
+          return version ? { ...appTalkOf(version), id: request.talkId } : null;
+        }
         if (!own && graph.ownTalks) {
           // A Talk I just created whose entry the core has, but not yet written into the graph (that
           // follows the collection write): written now, as an offer does (real-phone release smoke
@@ -587,7 +598,7 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.pass':
         return { ok: chatbot ? await chatbot.pass(request.talk, request.passed) : false };
       case 'graph.answerHistory':
-        return graph.appAnswers ? graph.appAnswers.history(request.months ? { months: request.months } : {}) : [];
+        return graph.appAnswers ? graph.appAnswers.history(request) : [];
       case 'graph.recentAnswerHistory':
         return graph.appAnswers ? graph.appAnswers.recentHistory(request) : { records: [], coverage: 'partial' };
       case 'graph.backfillRecentAnswerHistory':

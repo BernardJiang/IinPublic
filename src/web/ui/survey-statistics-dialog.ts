@@ -2,11 +2,14 @@ import {
   aggregateByRegion,
   aggregateByTime,
   aggregateCrossQuestion,
+  replyDetailKey,
   summarize,
   type StatsByRegion,
   type StatsByTime,
   type StatsSummary,
   type TalkResponse,
+  type TalkResultActivity,
+  type TalkStatsView,
   type TalkType,
 } from '../../shared/talk-stats';
 import {
@@ -15,19 +18,24 @@ import {
 } from '../services/local-peer-derivation';
 import { escapeHtml } from './ui-formatters';
 import { bindGraphPageBack, graphPageHtml } from './graph-pages';
-import { graphOpenAttrs } from './graph-open';
+import { graphOpenAttrs, setReplyCohort } from './graph-open';
 import type { ReplyScope } from './graph-focus';
 import type { UiTranslationKey } from './ui-translations';
+import { appBarIcon } from './app-bar-icons';
+import { canShareIosTalk, shareIosTalk } from '../services/ios-app-ui';
 import {
   buildSurveyFollowUpDraft,
   createSurveyQuestionLabel,
+  formatKnownTalkActivity,
   questionsWithCounts,
+  reconcileReplyDetails,
   renderStatisticsMetricCard,
   statisticsDayLabel,
   SURVEY_ANONYMITY_MIN_COUNT,
   toSurveyByDayCsv,
   toSurveyByRegionCsv,
   toSurveySummaryCsv,
+  unansweredBranches,
   type SurveyFollowUpDraft,
   type SurveyFormatText,
   type SurveyStatisticsEntry,
@@ -40,6 +48,13 @@ export type SurveyStatisticsDialogOptions = {
   talkId: string;
   entry: SurveyStatisticsEntry | undefined;
   exchanges: LocalTalkExchange[];
+  activity?: TalkStatsView | undefined;
+  readActivity?: (isOpen: () => boolean, update: (activity: TalkResultActivity | undefined) => void) => void;
+  allowLegacyEmptyCohort?: boolean;
+  readExchanges?: () => LocalTalkExchange[];
+  readRevision?: (versionId: string, show: (body: SurveyStatisticsEntry['fullTalk'] | null) => void) => void;
+  hasUnreviewed?: (activity: TalkResultActivity) => boolean;
+  review?: (activity: TalkResultActivity) => void;
   text: SurveyText;
   formatText: SurveyFormatText;
   downloadCsv: DownloadCsv;
@@ -48,6 +63,21 @@ export type SurveyStatisticsDialogOptions = {
   facts?: (entry: SurveyStatisticsEntry) => string[];
   edit?: () => void;
 };
+
+export function updateTalkResultsActivity(
+  element: HTMLElement,
+  activity: TalkStatsView | undefined,
+  text: SurveyText,
+  formatText: SurveyFormatText,
+): void {
+  const label = formatKnownTalkActivity(activity, text, formatText);
+  const detailCount = Number(element.dataset.replyDetailCount);
+  const scope = label && detailCount !== activity?.knownResponders
+    ? formatText('talkResultsAvailableDetails', { count: detailCount })
+    : '';
+  element.textContent = [label, scope].filter(Boolean).join(' · ');
+  element.hidden = !label;
+}
 
 export type SurveyStatisticsDashboardOptions = {
   body: HTMLElement | null;
@@ -59,16 +89,19 @@ export type SurveyStatisticsDashboardOptions = {
   /** The Talk as written, to show its questions and answers whether or not anyone chose them. */
   questions?: NonNullable<SurveyStatisticsEntry['fullTalk']>['questions'];
   allResponses?: TalkResponse[];
+  verified?: boolean;
+  /** Which version of the Talk was answered is known: only then can a branch be ruled out. */
+  versionKnown?: boolean;
   text: SurveyText;
   formatText: SurveyFormatText;
   downloadCsv: DownloadCsv;
 };
 
-export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOptions): void {
+export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOptions): HTMLElement {
   const { talkId, entry, exchanges, text, formatText, downloadCsv, openFollowUp } = options;
   const title =
     String(entry?.title || text('surveyDefaultTitle')).trim() || text('surveyDefaultTitle');
-  const questionLabel = createSurveyQuestionLabel(entry);
+  let questionLabel = createSurveyQuestionLabel(entry);
   const allResponses = buildTalkResponsesFromExchanges(talkId, exchanges);
   const talkType = (entry?.fullTalk?.type || entry?.type || allResponses[0]?.talkType || 'survey') as TalkType;
   // Every Talk type has results (tap the stats line on my row); only a Survey offers a follow-up.
@@ -79,10 +112,15 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   // One page per Talk (UI-21): what I wrote, what came back, and Edit in the top bar. A tag has
   // nothing to edit: it is liked or passed.
   const canEdit = !!options.edit && talkType !== 'tag' && !!entry?.fullTalk && ['created', 'copied'].includes(String(entry.role));
+  const shareLabel = escapeHtml(text('shareTalkLink'));
+  const shareButton = entry?.role === 'created' && canShareIosTalk()
+    ? `<button type="button" class="header-btn" id="share-talk-link-btn" aria-label="${shareLabel}">${appBarIcon('share')}</button>`
+    : '';
+  const editButton = canEdit ? `<button type="button" class="header-btn" id="talk-page-edit-btn" data-testid="talk-page-edit-btn" title="${text('editorEditTitle')}" aria-label="${text('editorEditTitle')}">✏️</button>` : '';
   modal.innerHTML = graphPageHtml({
     titleHtml: escapeHtml(title),
     subtitleHtml: escapeHtml((entry && options.facts?.(entry))?.filter(Boolean).join(' · ') || (isSurvey ? text('surveyAnalyticsTitle') : text('talksResults'))),
-    ...(canEdit ? { barHtml: `<button type="button" class="header-btn" id="talk-page-edit-btn" data-testid="talk-page-edit-btn" title="${text('editorEditTitle')}" aria-label="${text('editorEditTitle')}">✏️</button>` } : {}),
+    barHtml: shareButton + editButton,
     backId: 'survey-stats-close-btn',
     backText: text('graphBack'),
     bodyId: 'survey-stats-body',
@@ -93,9 +131,7 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
 
   modal.querySelector('#talk-page-edit-btn')?.addEventListener('click', () => options.edit?.());
 
-  const summary = summarize(talkId, talkType, allResponses);
-  const byDay = aggregateByTime(talkId, allResponses, 'day');
-  const byRegion = aggregateByRegion(talkId, allResponses);
+  let summary = summarize(talkId, talkType, allResponses);
 
   const followUpButton = modal.querySelector<HTMLButtonElement>('#survey-stats-followup-btn');
   if (followUpButton) {
@@ -106,19 +142,113 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
     });
   }
 
-  renderSurveyStatisticsDashboard({
-    body: modal.querySelector<HTMLElement>('#survey-stats-body'),
-    summary,
-    byDay,
-    byRegion,
-    questionLabel,
-    title,
-    questions: entry?.fullTalk?.questions,
-    allResponses,
-    text,
-    formatText,
-    downloadCsv,
+  const body = modal.querySelector<HTMLElement>('#survey-stats-body')!;
+  const activity = document.createElement('p');
+  activity.className = 'stats-note';
+  activity.dataset.talkResultsActivity = talkId;
+  activity.dataset.testid = 'talk-results-activity';
+  const coverage = document.createElement('p');
+  coverage.className = 'stats-note';
+  coverage.setAttribute('role', 'status');
+  const review = document.createElement('button');
+  review.type = 'button';
+  review.className = 'btn';
+  review.textContent = text('talksReviewReplies');
+  review.hidden = true;
+  const revisionLabel = document.createElement('label');
+  revisionLabel.textContent = text('talkResultsRevision');
+  revisionLabel.hidden = true;
+  const revision = document.createElement('select');
+  revision.className = 'form-input';
+  revision.dataset.testid = 'talk-results-revision';
+  revisionLabel.append(' ', revision);
+  const details = document.createElement('div');
+  body.append(activity, coverage, review, revisionLabel, details);
+  let current: TalkResultActivity | undefined;
+  let grouped: Map<string, LocalTalkExchange[]> | undefined;
+  const versionsRead = new Map<string, SurveyStatisticsEntry['fullTalk'] | null>();
+  let rendered = '';
+  const renderDetails = (): void => {
+    const versionId = revision.value;
+    const rows = grouped?.get(versionId) ?? (grouped ? [] : options.readExchanges?.() ?? exchanges);
+    const isWrittenVersion = versionId === entry?.fullTalk?.graphVersionId;
+    // Replies from before versions were kept name none: shown with the Talk as it is written now.
+    const body = !grouped || !grouped.size || !versionId || isWrittenVersion ? entry?.fullTalk : versionsRead.get(versionId);
+    const signature = JSON.stringify([versionId, grouped !== undefined, body, rows]);
+    if (signature === rendered) return;
+    rendered = signature;
+    if (grouped && versionId && !isWrittenVersion && !versionsRead.has(versionId) && options.readRevision) {
+      versionsRead.set(versionId, null);
+      options.readRevision(versionId, (body) => {
+        if (!activity.isConnected || !body || body.graphVersionId !== versionId) return;
+        versionsRead.set(versionId, body);
+        if (revision.value === versionId) renderDetails();
+      });
+    }
+    questionLabel = createSurveyQuestionLabel(body ? { fullTalk: body } : undefined);
+    const responses = buildTalkResponsesFromExchanges(talkId, rows);
+    summary = summarize(talkId, talkType, responses);
+    renderSurveyStatisticsDashboard({
+      body: details,
+      summary,
+      byDay: aggregateByTime(talkId, responses, 'day'),
+      byRegion: aggregateByRegion(talkId, responses),
+      questionLabel,
+      title,
+      questions: body?.questions,
+      allResponses: responses,
+      verified: !!grouped,
+      versionKnown: !!versionId,
+      text,
+      formatText,
+      downloadCsv,
+    });
+  };
+  const display = (next: TalkResultActivity | undefined): void => {
+    if (next?.cohortPending) {
+      coverage.textContent = text('talkResultsChecking');
+      return;
+    }
+    current = next;
+    grouped = next?.cohort && (!options.allowLegacyEmptyCohort || next.knownResponders)
+      ? reconcileReplyDetails(talkId, options.readExchanges?.() ?? exchanges, next.cohort) : undefined;
+    const covered = grouped ? [...grouped.values()].reduce((total, rows) => total + rows.length, 0) : allResponses.length;
+    activity.dataset.replyDetailCount = String(covered);
+    updateTalkResultsActivity(activity, next?.knownResponders === undefined ? options.activity : next, text, formatText);
+    coverage.textContent = !grouped && options.readActivity && covered ? text('talkResultsUnverified') : '';
+    const selected = revision.selectedIndex >= 0 ? revision.value : undefined;
+    const versions = [...(grouped?.keys() ?? [])].sort((a, b) => b.localeCompare(a));
+    const knownCount = versions.filter(Boolean).length;
+    revision.replaceChildren(...versions.map((id, index) => new Option(
+      id ? formatText('talkResultsRevisionNumber', { number: knownCount - index }) : text('talkResultsUnknownRevision'), id)));
+    if (selected !== undefined && versions.includes(selected)) revision.value = selected;
+    revisionLabel.hidden = versions.length < 2 && versions[0] !== '';
+    review.hidden = !next?.cohort || !next.latestObservedAt || !options.hasUnreviewed?.(next);
+    renderDetails();
+  };
+  revision.addEventListener('change', renderDetails);
+  review.addEventListener('click', () => {
+    if (!current || review.hidden) return;
+    options.review?.(current);
+    review.hidden = true;
   });
+  if (options.readActivity) {
+    coverage.textContent = text('talkResultsChecking');
+    activity.hidden = true;
+    options.readActivity(() => activity.isConnected, display);
+  } else display(options.activity);
+  if (shareButton) {
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    body.prepend(status);
+    const button = modal.querySelector<HTMLButtonElement>('#share-talk-link-btn')!;
+    button.addEventListener('click', () => {
+      void shareIosTalk(talkId, button).catch(() => false).then((presented) => {
+        status.textContent = presented ? '' : text('shareTalkUnavailable');
+      });
+    });
+  }
+  return activity;
 }
 
 export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboardOptions): void {
@@ -131,11 +261,18 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     title,
     questions,
     allResponses = [],
+    verified,
+    versionKnown,
     text,
     formatText,
     downloadCsv,
   } = options;
   if (!body) return;
+  const previousDays = Number(body.querySelector<HTMLSelectElement>('#survey-time-filter')?.value) || undefined;
+  const previousMask = body.querySelector<HTMLInputElement>('#survey-anon-toggle')?.checked;
+  const activeControlId = body.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : '';
+  const replyKeys = verified ? new Set(allResponses.map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version))) : undefined;
+  setReplyCohort(body, replyKeys);
 
   const render = (maskSmallCounts: boolean, filterDays?: number): void => {
     const responses = filterDays
@@ -197,14 +334,19 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       </div>`;
 
     const byQuestionParts: string[] = [];
+    const excludedBranches = verified && versionKnown && questions ? unansweredBranches(questions, responses, filteredSummary.talkType) : new Map<string, number>();
+    const completionFor = (question: StatsSummary['byQuestion'][number]): number => {
+      const denominator = filteredSummary.total - (excludedBranches.get(question.questionId) ?? 0);
+      return denominator > 0 ? Math.round(question.total * 100 / denominator) : 0;
+    };
     const completionFunnel =
       (filteredSummary.talkType === 'flow' || filteredSummary.talkType === 'route') && filteredSummary.byQuestion.length > 1
         ? `<div class="survey-completion-funnel"><div class="survey-chart-title">${text('surveyQuestionCompletion')}</div>${(
             filteredSummary.byQuestion || []
           )
             .map((question, index) => {
-              const width = Math.max(2, Math.round(question.completionRate));
-              return `<div class="survey-funnel-step"><span>Q${index + 1}</span><div class="stats-bar-track"><i style="width:${width}%"></i></div><b>${Math.round(question.completionRate)}%</b></div>`;
+              const completion = completionFor(question);
+              return `<div class="survey-funnel-step"><span>Q${index + 1}</span><div class="stats-bar-track"><i style="width:${completion}%"></i></div><b>${completion}%</b></div>`;
             })
             .join('')}</div>`
         : '';
@@ -218,7 +360,11 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
       for (const question of shownQuestions) {
         const hideQuestion = maskSmallCounts && question.total > 0 && question.total < SURVEY_ANONYMITY_MIN_COUNT;
         const answered = formatText(question.total === 1 ? 'surveyAnswersRecordedOne' : 'surveyAnswersRecorded', { count: question.total });
-        const skipped = !hideQuestion && question.skipCount > 0 ? ` · ${formatText('surveySkipped', { count: question.skipCount })}` : '';
+        const excluded = excludedBranches.get(question.questionId) ?? 0;
+        const noAnswer = filteredSummary.total - question.total - excluded;
+        const skipped = !hideQuestion && noAnswer > 0
+          ? ` · ${formatText(filteredSummary.talkType === 'flow' || filteredSummary.talkType === 'route' ? 'surveyDidNotAnswer' : 'surveySkipped', { count: noAnswer })}` : '';
+        const notReached = excluded ? ` · ${formatText('surveyBranchNotReached', { count: excluded })}` : '';
         const rows = hideQuestion
           ? `${(written.get(question.questionId) ?? []).map((answer) => `<div class="survey-answer-bar"><span>${escapeHtml(String(answer.text || ''))}</span></div>`).join('')}
              <div style="margin-top:8px;padding:10px;border-radius:8px;border:1px dashed var(--border-strong);background:var(--bg-subtle);color:var(--text-tertiary);">${formatText('surveyHiddenUntil', { count: SURVEY_ANONYMITY_MIN_COUNT })}</div>`
@@ -235,7 +381,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
         byQuestionParts.push(`
           <div style="margin-top:16px;">
             <div style="font-weight:700;font-size:0.95em;color:var(--text-primary);margin-bottom:2px;">${escapeHtml(questionLabel(question.questionId))}</div>
-            <div style="font-size:0.8em;color:var(--text-tertiary);">${answered}${skipped}</div>
+            <div style="font-size:0.8em;color:var(--text-tertiary);">${answered}${skipped}${notReached}</div>
             ${rows}
           </div>`);
       }
@@ -292,7 +438,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     const regionRows = (filteredByRegion.series || [])
       .map((item) => {
         const hidden = maskSmallCounts && item.count < SURVEY_ANONYMITY_MIN_COUNT;
-        return `<tr${hidden ? '' : leadsTo(item.region || text('surveyUnknownRegion'), { place: item.region || 'unknown' })}><td>${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td>${hidden ? '—' : item.count}</td></tr>`;
+        return `<tr${hidden ? '' : leadsTo(item.region || text('surveyUnknownRegion'), item.roomId ? { roomId: item.roomId } : { place: item.region || 'unknown' })}><td>${hidden ? text('surveyHiddenRegion') : escapeHtml(item.region || text('surveyUnknownRegion'))}</td><td>${hidden ? '—' : item.count}</td></tr>`;
       })
       .join('');
     const countTable = (heading: UiTranslationKey, column: UiTranslationKey, rows: string, empty: UiTranslationKey): string => `
@@ -361,7 +507,7 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     body.querySelector('#survey-export-summary-btn')?.addEventListener('click', () => {
       downloadCsv(
         `survey-summary-${filteredSummary.talkId}.csv`,
-        toSurveySummaryCsv(filteredSummary, questionLabel),
+        toSurveySummaryCsv(filteredSummary, questionLabel, maskSmallCounts),
       );
     });
     body.querySelector('#survey-export-day-btn')?.addEventListener('click', () => {
@@ -375,5 +521,6 @@ export function renderSurveyStatisticsDashboard(options: SurveyStatisticsDashboa
     });
   };
 
-  render(summary.talkType === 'survey' && summary.total < SURVEY_ANONYMITY_MIN_COUNT);
+  render(previousMask ?? (summary.talkType === 'survey' && summary.total < SURVEY_ANONYMITY_MIN_COUNT), previousDays);
+  if (activeControlId) document.getElementById(activeControlId)?.focus({ preventScroll: true });
 }

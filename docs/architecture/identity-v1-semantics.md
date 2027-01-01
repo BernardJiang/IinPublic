@@ -62,3 +62,27 @@ IinPublic.com authentication, and controller recovery require their own reviewed
   does not erase remote data or historical evidence.
 - **What happens after a forgotten password?** No reset or linked-device unlock exists. The local
   installation can only be erased and replaced with a new identity.
+
+## Draft v2 work for linked-device display
+
+Start with one private combined view for the viewer's explicitly linked installations. Eligibility
+requires a verified direct link and locally available data imported under the relevant WP5 category
+authorization. A private view key can keep selections and scroll position stable on that
+installation. It has no meaning in a Talk author field, device address, block target or shared
+profile. A durable public person identifier is a separate product decision because publishing it
+would correlate pseudonyms across devices and scopes.
+
+| Category | Proposed display rule |
+| --- | --- |
+| Contacts | Deduplicate identical contact identities. Keep relationship labels attributable to the source installation and show unresolved conflicts. |
+| Blocks | Keep each block attached to its original target. An unblock applies to the block it supersedes. Grouping adds no new block or unblock targets. |
+| Conversations and Talks | Use original participant identities and record IDs. Show the grouping above the existing conversations and retain retractions and deletion markers. |
+| Answers | Keep private answers under their source visibility and question context. Show conflicting current choices with their source instead of letting a combined view teach either chatbot. |
+| Credit and reputation | Continue to compute in the original context. A combined view can link to that evidence without summing scores across identities. |
+
+An unlink removes the old device from the live group and stops future transfers. Existing
+received records retain their original IDs and attribution on the receiving device. A rebuild
+must produce the same groups from the same verified links and records. Desktop acceptance
+fixtures should cover replay, one-sided and revoked links, A–B–C without an A–C link, and
+conflicting edits or deletion markers. Publication, cross-device block propagation, and any
+shared durable identifier require a decision about consent and who can resolve the identifier.

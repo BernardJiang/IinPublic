@@ -35,6 +35,22 @@ describe('styles on an old Android WebView', () => {
     expect(lines.slice(map, lines.indexOf('}', map)).filter((line) => /min-height|[^-]height:/.test(line)).map((line) => line.trim())).toEqual(['min-height: 0;']);
   });
 
+  // Container queries came with 105: without these the editor kept its bars above the FRD's keyboard (merge of 2027-01-01).
+  it('repeats each rule of a container query for a WebView without them', () => {
+    const blocks = (start: RegExp) => lines.flatMap((line, index) => start.test(line)
+      ? [lines.slice(index + 1, lines.indexOf(line.match(/^ */)![0] + '}', index)).map((rule) => rule.trim())] : []);
+    const fallback = lines.indexOf('@supports not (container-type: size) {');
+    expect(fallback).toBeGreaterThan(0);
+    const end = lines.indexOf('}', fallback);
+    for (const height of ['320px', '180px']) {
+      const [container] = blocks(new RegExp(`^@container talk-editor \\(max-height: ${height}\\)`));
+      const at = lines.indexOf(`  @media (max-height: ${height}) {`, fallback);
+      expect(at > fallback && at < end).toBe(true);
+      expect(lines.slice(at + 1, lines.indexOf('  }', at)).map((rule) => rule.trim())).toEqual(container);
+    }
+    expect(lines.filter((line) => line.startsWith('@container'))).toHaveLength(2);
+  });
+
   it('uses :has() only where the fallback block covers it', () => {
     const uses = lines.filter((line) => line.includes(':has(') && !line.trim().startsWith('/*') && !line.startsWith('@supports not selector(:has'));
     // A new use needs its own rule under `@supports not selector(:has(a))`, or a class set in code.

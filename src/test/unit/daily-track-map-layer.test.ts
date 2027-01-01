@@ -1,8 +1,24 @@
 /** @jest-environment jsdom */
 
-import { DailyTrackMapLayer } from '../../web/ui/daily-track-map-layer';
+import { DailyTrackMapLayer, summarizeTrackDay } from '../../web/ui/daily-track-map-layer';
 
 describe('daily track map layer', () => {
+  it('estimates connected movement while leaving stationary jitter, blurred fixes and missing time out of distance', () => {
+    const minute = 60_000;
+    const sample = (time: number, latitude: number, accuracy = 12, precise = true) =>
+      ({ eventId: String(time), when: time * minute, latitude, longitude: 10, accuracy, precise });
+    const points = [
+      sample(0, 1), sample(1, 1.001), sample(2, 1.00105), // walking, then stationary within the error circles
+      sample(9, 1.002), // seven-minute break
+      sample(10, 1.0022, 1_000, false), sample(11, 1.0024),
+      sample(12, 1.0034), sample(13, 1.004, 80), sample(14, 1.005),
+    ];
+    const summary = summarizeTrackDay(points);
+    expect(summary.durationMs).toBe(3 * minute);
+    expect(summary.distanceMeters).toBe(222);
+    expect(summary.gaps).toBe(2);
+  });
+
   it.each(['erase', 'hide'])('never caches or draws a late precise read after %s', async (mode) => {
     const setData = jest.fn();
     const map = { getSource: () => ({ setData }) } as unknown as import('maplibre-gl').Map;

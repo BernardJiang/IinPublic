@@ -24,6 +24,8 @@ import { settingsStorage } from '../services/core-storage';
 import { readCredit, type CreditAnswer } from '../services/credit-reader';
 import { starsText } from './credit-view';
 import { graphLatestInteractions } from '../services/graph-tab-projection';
+import { recentMatchedTalksForPeers } from '../services/exchange-view';
+import { graphOpenAttrs } from './graph-open';
 
 /**
  * TODO §R1: how many contact rows render synchronously, immediately — matches
@@ -472,6 +474,9 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
     const sharedTags = sharedTagCounter();
     const similarity = similarityCounter();
     const interactions = graphLatestInteractions();
+    const recentMatches = sortOrder === 'recent-matches'
+      ? recentMatchedTalksForPeers(peers.map((peer) => peer.peerId), Date.now() - 30 * 86_400_000)
+      : null;
     const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
     const visiblePeersByCurrentSort = peers
       .filter((peer) => {
@@ -492,6 +497,11 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         return true;
       })
       .sort((a, b) => {
+        if (recentMatches) {
+          const difference = (recentMatches.get(b.peerId)?.size ?? 0) - (recentMatches.get(a.peerId)?.size ?? 0);
+          return difference || (interactions?.get(b.peerId)?.when ?? 0) - (interactions?.get(a.peerId)?.when ?? 0)
+            || tieBreak(a, b) || a.peerId.localeCompare(b.peerId);
+        }
         if (sortOrder === 'shared-tags') {
           const shared = sharedTags(b.peerId) - sharedTags(a.peerId);
           if (shared !== 0) return shared;
@@ -589,6 +599,11 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
         : deps.text('contactsInteractionTimeUnknown');
       const whenHtml = `<span class="person-row-when contact-item-last-interaction" title="${deps.escapeHtml(fullTime)}">${interaction ? deps.escapeHtml(shortWhen(interaction.when)) : ''}</span>`;
       const pinned = pinnedContactIds.has(peer.peerId);
+      const matchedIds = [...(recentMatches?.get(peer.peerId) ?? [])];
+      const recentLabel = formatText(deps, 'contactsRecentMatchCount', { count: matchedIds.length });
+      const recentLink = matchedIds.length
+        ? `<span ${graphOpenAttrs({ to: 'talks', label: recentLabel, talkIds: matchedIds })}>${deps.escapeHtml(recentLabel)}</span>`
+        : deps.escapeHtml(recentLabel);
       return personRowHtml({
         kind: 'contact',
         userId: peer.peerId,
@@ -603,7 +618,8 @@ function renderContactsListCore(deps: ContactsViewDeps, listEl: HTMLElement): vo
           sent: peer.stats.sent.talks,
           received: peer.stats.received.talks,
         },
-        metaExtraHtml: sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
+        metaExtraHtml: recentMatches ? ` · ${recentLink}`
+          : sortOrder === 'match-rate' ? matchRateChip : sortOrder === 'weighted' ? rankChip : '',
         whenHtml,
         // Narrowed to a question: what this person answered to it comes first (UI-20).
         chipHtml: theirAnswers.has(peer.peerId)

@@ -7,7 +7,7 @@ export type TalksTabState = {
   showIncoming: boolean;
   showOutgoing: boolean;
   enabledTypes: string[];
-  sort: 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title';
+  sort: 'attention' | 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title';
   query: string;
   completion: 'all' | 'unanswered' | 'answered' | 'ignored';
   outcome: 'all' | 'match' | 'mismatch';

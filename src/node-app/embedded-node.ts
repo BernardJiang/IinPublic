@@ -254,6 +254,34 @@ export async function startEmbeddedNode(
     globalThis.fetch = require('node-fetch') as typeof globalThis.fetch;
   }
 
+  // Helia and libp2p use these Web APIs even when running under NodeMobile 18.
+  if (typeof globalThis.CustomEvent === 'undefined') {
+    class NodeCustomEvent<T> extends Event {
+      readonly detail: T | null;
+
+      constructor(type: string, options?: CustomEventInit<T>) {
+        super(type, options);
+        this.detail = options?.detail ?? null;
+      }
+    }
+    Object.defineProperty(globalThis, 'CustomEvent', { value: NodeCustomEvent, writable: true, configurable: true });
+  }
+  if (!('withResolvers' in Promise)) {
+    Object.defineProperty(Promise, 'withResolvers', {
+      configurable: true,
+      writable: true,
+      value: function <T>(this: PromiseConstructor) {
+        let resolve!: (result: T | PromiseLike<T>) => void;
+        let reject!: (reason?: unknown) => void;
+        const promise = new this<T>((accept, decline) => {
+          resolve = accept;
+          reject = decline;
+        });
+        return { promise, resolve, reject };
+      },
+    });
+  }
+
   // Before anything opens the store: a backup the person chose to restore takes its place.
   applyRestore(config.dataDir, (message) => console.warn(message));
   finishKeptErase(config.dataDir, (message) => console.warn(message));

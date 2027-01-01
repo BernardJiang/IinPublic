@@ -24,7 +24,9 @@ import {
 } from '../services/web-chatroom-service';
 import { PlaceChatClient } from '../services/place-chat-client';
 import { WebTalkService } from '../services/web-talk-service';
-import { fetchActiveRooms, getRoomListSort } from '../services/active-rooms-client';
+import { connectIosAppUI } from '../services/ios-app-ui';
+import { fetchActiveRooms, getNearbyPeopleSort, getRoomListSort, setPlaceVisitTimes } from '../services/active-rooms-client';
+import { NEARBY_DISTRICT_METERS } from '../../shared/nearby-rooms';
 import { BlockStatusCache } from '../services/block-status-cache';
 import { isPageHidden, throttleWhileHidden } from '../services/throttle-while-hidden';
 import { fetchWithTimeout } from '../services/fetch-with-timeout';
@@ -54,7 +56,7 @@ import { getAnsweredTalkId } from '../ui/answered-talks';
 import { setGraphChatbotSource } from '../ui/graph-chatbot';
 import { setRememberedAnswersSource } from '../ui/remembered-answers';
 import { getMyTalk, getMyTalks, setMyTalks } from '../ui/my-talks-storage';
-import { invalidateTagPopularity } from '../ui/graph-focus';
+import { invalidateTagPopularity, openGraphPage } from '../ui/graph-focus';
 import { isUserScrolling } from '../ui/user-scrolling';
 import { applyTalkRevisionToAnsweredCopy } from '../ui/talk-completion';
 import { getUnsentBroadcastTalkIdsForReceiver } from '../ui/broadcast-delivery-selection';
@@ -112,7 +114,7 @@ import {
   type TechSupportIdentity,
 } from '../../shared/system-announcements';
 import { pickLatestTalkIdFromIncomingCluster } from '../../shared/incoming-talk-ids';
-import { graphAnswerHistoryTalkIds, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../ui/graph-answer-history';
+import { ensureGraphAnswerHistory, graphAnswerHistoryTalkIds, setGraphAnswerHistorySource } from '../ui/graph-answer-history';
 import { getFlatAnswerHistory, getTalkContentKey, onAnswersRecorded, setAnswerHistoryCore, setFlatAnswerHistory, upsertFlatAnswerHistory } from '../ui/answer-history-storage';
 import { checkIfMatch } from '../../shared/talk-engine';
 import { computeTalkIdFromTalkData } from '../../shared/cid';
@@ -395,6 +397,7 @@ export class IinPublicApp {
   private travelNearbyPoint: (GPSCoordinate & { placeId: string; placeName: string }) | undefined;
   private activeRoomsTimer: ReturnType<typeof setInterval> | undefined;
   private activeRoomsLimit = ACTIVE_ROOMS_PAGE;
+  private placeVisitRead = 0;
   private catalogueRefreshInFlightForPlaces = new Set<string>(); // Places that triggered a catalogue refresh (one try each)
   private placeCatalogueAt = 0; // last catalogue fetch; refetched every CONFIG.PLACE_CATALOGUE_REFRESH_MS
   private activeRoomsRefreshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1234,6 +1237,18 @@ export class IinPublicApp {
       nodeFollows: () => readNearbyBridge() !== null || !deviceHasGps(undefined, false),
       partialText: () => this.uiText('mapTrackPartial'),
       approximateText: () => this.uiText('mapTrackApproximate'),
+      summaryText: ({ durationMs, distanceMeters, gaps }) => {
+        const locale = this.uiText('statsDateLocale');
+        const minutes = Math.round(durationMs / 60_000);
+        const duration = minutes ? this.uiText('mapTrackMinutes').replace('{count}', new Intl.NumberFormat(locale).format(minutes))
+          : this.uiText('mapTrackUnderMinute');
+        const useKm = distanceMeters >= 1_000;
+        const distance = new Intl.NumberFormat(locale, {
+          style: 'unit', unit: useKm ? 'kilometer' : 'meter', unitDisplay: 'short', maximumFractionDigits: useKm ? 1 : 0,
+        }).format(useKm ? distanceMeters / 1_000 : distanceMeters);
+        const estimate = this.uiText('mapTrackSummary').replace('{duration}', duration).replace('{distance}', distance);
+        return gaps ? `${estimate} · ${this.uiText(gaps === 1 ? 'mapTrackGap' : 'mapTrackGaps').replace('{count}', new Intl.NumberFormat(locale).format(gaps))}` : estimate;
+      },
       dateLabel: () => this.uiText('mapTrackDate'),
       erased: (count) => this.uiManager.showNotification(this.uiText('whereaboutsEraseDone').replace('{count}', String(count)), 'success'),
       eraseFailed: () => this.uiManager.showNotification(this.uiText('whereaboutsEraseFailed'), 'error'),
@@ -1256,7 +1271,10 @@ export class IinPublicApp {
     this.deviceGraphHost = new DeviceGraphHostFacade({
       onHostReset: () => { this.durableDelivery.resetCapabilities(this.nearbyRuntime); if (this.graphLinks) { this.graphLinks.stop(); void this.startGraphLinks(); } },
       applyTabSnapshot: (snapshot) => {
-        if (setGraphTabSnapshot(snapshot)) this.scheduleContactsRefresh();
+        if (setGraphTabSnapshot(snapshot)) {
+          this.scheduleContactsRefresh();
+          if (getNearbyPeopleSort() === 'recent-encounter' && !isUserScrolling()) this.uiManager.refreshChatroomBrowseList();
+        }
         if (typeof window !== 'undefined') (window as any).__iinpublic_graph_tab_snapshot = () => snapshot;
       },
       log: (message, error) => console.warn(message, error),
@@ -1953,6 +1971,7 @@ export class IinPublicApp {
     restoreLastTab();
     this.uiManager.showFirstRunWalkthroughIfNeeded();
     this.checkForPendingIdentityLinkFragment();
+    void connectIosAppUI((id) => { void this.openNativeTalkLink(id); }).catch(() => undefined);
     // TODO §J — publish this identity's signed pub→epub binding on every boot so a
     // linked device can encrypt a handoff *to* this identity without needing to already
     // know its app-level userId (see web-device-handoff-service.ts's own doc comment).
@@ -2015,6 +2034,36 @@ export class IinPublicApp {
       this.uiManager.openLinkedDevicesWithCode(parsed.code);
     } catch {
       /* non-fatal — same-device shortcut is a convenience, never a boot blocker */
+    }
+  }
+
+  private async openNativeTalkLink(talkId: string): Promise<void> {
+    const activeEditor = document.getElementById('talk-editor-modal');
+    if (activeEditor) {
+      if (activeEditor.dataset.editingTalkId !== talkId) {
+        this.uiManager.showNotification(this.uiText('closeEditorForTalkLink'), 'info');
+      }
+      return;
+    }
+    const local = getMyTalk(talkId);
+    const stored = await this.coreRequest?.({ name: 'graph.talkBody', talkId }).catch(() => null);
+    const talk = { ...local?.fullTalk, ...stored, id: talkId } as Talk;
+    const owned = local?.role === 'created' || talk.authorId === this.currentUser?.id;
+    if (local?.role === 'ignored' || !talk.title || !Array.isArray(talk.questions) || (!owned && (
+      !talk.authorId || this.isTalkExpiredForDelivery(talk)
+      || (talk.isAdult && !this.currentUser?.reputation?.ageVerified)
+      || (await this.resolveBlockStatusEitherWay(talk.authorId).catch(() => true))
+    ))) {
+      this.uiManager.showNotification(this.uiText('talkLinkUnavailable'), 'info');
+      return;
+    }
+    if (document.getElementById('talk-editor-modal')) return;
+    document.getElementById('walkthrough-close-btn')?.click();
+    document.querySelector<HTMLElement>('.nav-btn[data-view="talks"]')?.click();
+    if (owned) {
+      openGraphPage({ kind: 'results', talkId });
+    } else {
+      this.uiManager.showTalkResponseDialog(talk, { skipAutoAnswer: true });
     }
   }
 
@@ -2443,11 +2492,14 @@ export class IinPublicApp {
       }
     }).catch(() => undefined);
     const origin = this.nearbyPublicPoint();
+    const sort = getRoomListSort();
+    if (sort === 'recent-visit') void this.refreshPlaceVisitOrder();
     try {
       const view = await fetchActiveRooms(this.getBackendApiBase(), {
         ...(origin ? { origin: { latitude: origin.latitude, longitude: origin.longitude } } : {}),
         ...(this.currentChatroomId ? { currentRoomId: this.currentChatroomId } : {}),
-        sort: getRoomListSort(),
+        sort: sort === 'recent-visit' ? 'nearest' : sort,
+        ...(sort === 'busiest' ? { maxDistanceMeters: NEARBY_DISTRICT_METERS } : {}),
         limit: this.activeRoomsLimit,
       });
       this.uiManager.setActiveRooms(view);
@@ -2463,6 +2515,7 @@ export class IinPublicApp {
         unknownPlaces.forEach((roomId) => this.catalogueRefreshInFlightForPlaces.add(roomId));
         try {
           if (await this.refreshCustomChatroomsFromServer()) {
+            if (getRoomListSort() === 'recent-visit') void this.refreshPlaceVisitOrder();
             const received = new Set(this.uiManager.getCustomChatroomIds());
             if (unknownPlaces.some((roomId) => received.has(roomId))) {
               this.subscribeToAllChatroomMemberCounts();
@@ -2475,6 +2528,23 @@ export class IinPublicApp {
     } catch (error) {
       console.warn('Room list refresh failed (non-fatal):', error);
     }
+  }
+
+  private async refreshPlaceVisitOrder(): Promise<void> {
+    const requester = this.coreRequest;
+    const viewerId = this.currentUser?.id;
+    if (!requester || !viewerId) return;
+    const generation = ++this.placeVisitRead;
+    const ids = this.uiManager.getCustomChatroomIds().filter(isPlaceRoomId);
+    const visits: Record<string, number> = {};
+    for (let offset = 0; offset < ids.length; offset += 50) {
+      const page = await requester({ name: 'graph.placeVisitTimes', placeIds: ids.slice(offset, offset + 50) }).catch(() => null);
+      if (!page || generation !== this.placeVisitRead || this.currentUser?.id !== viewerId || getRoomListSort() !== 'recent-visit') return;
+      Object.assign(visits, page);
+    }
+    if (generation !== this.placeVisitRead || this.currentUser?.id !== viewerId) return;
+    setPlaceVisitTimes(viewerId, visits);
+    this.uiManager.refreshChatroomBrowseList();
   }
 
   /**
@@ -2544,6 +2614,7 @@ export class IinPublicApp {
       await locationReady;
       try {
         await core({ name: 'graph.recordVisit', placeId, placeName });
+        if (getRoomListSort() === 'recent-visit') void this.refreshPlaceVisitOrder();
       } catch (error) {
         if (this.graphPlaceVisitRequestedAt.get(placeId) === now) this.graphPlaceVisitRequestedAt.delete(placeId);
         console.warn(`[graph] Place visit for ${placeId} was not recorded:`, error);
@@ -4697,6 +4768,7 @@ export class IinPublicApp {
       collectionSessionId?: string;
       /** A graph answer arrives readable (decrypted by the core from our pair log). */
       answers?: any[];
+      talkVersionId?: string;
       responderName?: string;
       isChatbotResponse?: boolean;
     } = {},
@@ -5927,6 +5999,11 @@ export class IinPublicApp {
     const workerBridge = this.gunService.isBridgeReady() ? this.gunService.getBridge() : null;
     const connection = this.deviceGraphRuntime.connect(workerBridge, nativeNode);
     this.coreChanges = connection.changes;
+    const answerCore = connection.core;
+    setGraphAnswerHistorySource(answerCore ? (includeActivity) => answerCore({ name: 'graph.answerHistory', includeActivity }) : null,
+      this.coreChanges, () => {
+        if (document.getElementById('me-view')?.classList.contains('active')) this.uiManager.displayAnswersList();
+      });
     this.offerBatcher = connection.offerBatcher;
     this.manyOfferBatcher = connection.manyOfferBatcher;
     this.whereaboutsTracking.useNodeHost(connection.host === 'app-node');
@@ -5976,7 +6053,6 @@ export class IinPublicApp {
           void connectExchangeState(() => core({ name: 'graph.exchangeState' }), this.coreChanges ?? undefined);
           onExchangeStateChanged(() => this.scheduleStatsViewsRefresh());
           // The Me tab's answers are the graph's; saving and removing them are core requests.
-          setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
           setAnswerHistoryCore((request) => core(request));
           // My answer is in the graph: the chatbot repeats it to every waiting copy of that content.
           this.stopAnswersRecorded ??= onAnswersRecorded((records) => records.forEach((r) => void core({ name: 'graph.talkBody', talkId: r.talkId }).then((t) => t && this.answerSendersOfStarterTag(t)).catch(() => undefined)));
@@ -5995,7 +6071,7 @@ export class IinPublicApp {
               (window as any).__iinpublic_answer_history_seed(early);
             }
           }
-          void refreshGraphAnswerHistory().then((changed) => { if (changed) this.uiManager.displayAnswersList(); }).catch(() => undefined);
+          void ensureGraphAnswerHistory().then((changed) => { if (changed) this.uiManager.displayAnswersList(); }).catch(() => undefined);
           return;
         } catch (error) {
           if (attempt >= 6) {
@@ -6026,6 +6102,7 @@ export class IinPublicApp {
     meta?: {
       responseId?: string;
       version?: number;
+      talkVersionId?: string;
       respondedAt?: string;
       answers?: any[];
       direction?: 'sent' | 'received';
@@ -6227,8 +6304,6 @@ export class IinPublicApp {
         (window as any).__iinpublic_graph_answer_history = () => this.coreRequest?.({ name: 'graph.answerHistory' }) ?? [];
         (window as any).__iinpublic_graph_me_talks = () => graphAnswerHistoryTalkIds();
       }
-      // The Me tab reads my answers from the graph (OPEN-106 step 1 of the switch-over).
-      setGraphAnswerHistorySource(() => core({ name: 'graph.answerHistory' }));
       // Talk bodies are read from the graph (OPEN-106 step 2e).
       this.talkService.setGraphTalkSource((talkId) => core({ name: 'graph.talkBody', talkId }));
       this.watchGraphStorage();
@@ -6359,6 +6434,7 @@ export class IinPublicApp {
       }
       this.statsViewsRefreshTimer = null;
       invalidateTagPopularity();
+      this.uiManager.refreshOpenTalkResults?.();
       if (document.getElementById('contacts-view')?.classList.contains('active')) this.uiManager.displayContactsList();
       if (document.getElementById('me-view')?.classList.contains('active')) this.uiManager.displayAnswersList();
     };
@@ -6424,6 +6500,7 @@ export class IinPublicApp {
       answers: event.answers,
       responderName: String(context.responderName || event.from),
       isChatbotResponse: context.isChatbotResponse === true || event.mode === 'chatbot',
+      ...(event.talkVersionId ? { talkVersionId: event.talkVersionId } : {}),
     }).catch((error) => console.warn('[graph-link] answer ingest failed:', error));
   }
 
@@ -7838,6 +7915,9 @@ export class IinPublicApp {
       loadFullTalkByIdentity: (identityKey) => this.loadFullTalkViaIncomingIdentity(identityKey),
       refreshIncoming: () => this.refreshIncomingTalkClustersFromLocalGun(),
       applyStats: (talkIds) => this.applyTalkStats(talkIds),
+      readResultActivity: (talkId, isOpen, show) => this.deviceGraphHost.talkResultActivity(talkId, isOpen, show),
+      readDashboardActivity: (talkIds, isOpen, show) => this.deviceGraphHost.dashboardActivity(talkIds, isOpen, show),
+      readResultRevision: async (talkId, versionId) => await this.coreRequest?.({ name: 'graph.talkBody', talkId, versionId }) ?? null,
       completeTalk: async (data) => {
         const authorId = String(data.talkData?.authorId || '');
         const keyReady = authorId && authorId !== this.currentUser?.id && !data.isChatbotResponse
@@ -8242,6 +8322,7 @@ export class IinPublicApp {
   /** `settle: false` is for a test teardown that throws the profile away: no worker write is waited for. */
   public async manualCleanup(options: { settle?: boolean } = {}): Promise<void> {
     console.log('🧹 Manual cleanup called');
+    setGraphAnswerHistorySource(null);
     this.deviceGraphRuntime.stop();
     this.whereaboutsTracking.stop();
     this.conversationService.stopOutboxResend();

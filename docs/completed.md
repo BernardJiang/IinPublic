@@ -2,6 +2,18 @@
 
 Last updated 2027-01-01
 
+<a id="merge-dev-codex-2027-01-01"></a>
+## 2027-01-01 — Merged with `dev.codex` (1.0.534, not released)
+
+- **New from Codex:** more orders in the lists (Talks: what needs attention first; Chatrooms: Places visited lately, people nearest, most alike or met lately; Contacts: most matches in 30 days; Me: chatbot use and changed answers), Results by version of a Talk with
+  a mark for new replies, statistics counted from the device's graph, a daily track summary, iPhone Talk sharing with its tests, and a report that ties an Android file to its source ([FEAT-6](TODO.md), [TEST-7](TODO.md)).
+- **Put right while merging,** each with a test that fails without it:
+  - Results and Statistics counted a reply stored without a number as 0 %, and the Statistics rows went away under the finger.
+  - Replies from before this version name no version of the Talk. Results left out the answers nobody had chosen; now the Talk is shown as it is written.
+  - On Android 7 the Talk editor kept its bars above the keyboard: its WebView knows no container queries. The old rules are back for it.
+  - The order of the people nearby is a setting and stays after "Erase my data, keep my ID".
+- **Tests:** all unit and integration tests, and 32 browser journeys that touch what changed. Not yet on the phones, and no complete release test.
+
 <a id="bug-54"></a>
 ## 2027-01-01 — The quiet line to the hub no longer asks every second after an hour (BUG-54; 1.0.533, not released)
 
@@ -25,7 +37,9 @@ After a change of network, Talks from one side could wait for up to 36 seconds a
   it. With a Talk every second or two it never ran out, and after the last one it lasted half a minute. In the series that showed it, everything from the P30 waited for 26 seconds. Now an entry missing *before others that are here* counts as lost, and nothing
   puts off asking for it. One that may still be on its way is treated as before, so that a slow line does not get everything twice.
 - **Tests:** `graph-sync-missing-entry.test.ts` and `peer-mesh-service.test.ts`, each failing without its fix; the journey `stage2-two-user/98-lost-talk-while-others-come` (Bob sees the lost Talk while Alice is still sending; with the old code 25 more came and
-  none was shown). Not yet repeated on the two phones: they are in their night measurement.
+  none was shown).
+- **Repeated on the P30 and the PH-1 (2027-01-01):** six series of up to seven times off the Wi-Fi and on again, with a Talk each way all the time. Of 86 new links none lost its first question (before, 17 of 116), and nothing waited longer than
+  5.4 seconds (before, up to 26). In the five series that ran to their end all 310 Talks arrived. The first one stopped at its seventh return: [BUG-55](TODO.md).
 
 <a id="left-wifi-2026-12-31"></a>
 ## 2026-12-31 — A phone that leaves its Wi-Fi knows at once that the link is gone (BUG-52, second part; 1.0.531, not released)

@@ -2,15 +2,20 @@ import type { CoreRequest } from '../../core/protocol';
 import type { GraphConversationMessage, GraphTabSnapshot } from '../../core/device-graph/sync/graph-host';
 import type { CoreRequester } from '../services/node-core-link';
 import type { CoreChangeSource } from '../../core/core-runtime';
+import type { TalkResultActivity, TalkStatsView } from '../../shared/talk-stats';
+import type { OutcomeRecord } from '../../core/device-graph/exchanged';
 
-export interface TalkStatsView {
-  responses: number;
-  matches: number;
-  ignores: number;
-  knownResponders?: number;
-  /** Local receipt times are missing on legacy responses. */
-  latestObservedAt?: number;
-  unknownReceiptCount?: number;
+function observeReceipt(stats: TalkStatsView, responderId: string, record: OutcomeRecord): boolean {
+  const when = typeof record.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN;
+  if (!Number.isFinite(when) || when <= 0) return false;
+  const key = JSON.stringify([responderId, record.responseId, record.version]);
+  if (when > (stats.latestObservedAt ?? 0)) {
+    stats.latestObservedAt = when;
+    stats.latestObservedKeys = [key];
+  } else if (when === stats.latestObservedAt) {
+    (stats.latestObservedKeys ??= []).push(key);
+  }
+  return true;
 }
 
 export interface DeviceGraphHostFacadePorts {
@@ -71,36 +76,76 @@ export class DeviceGraphHostFacade {
 
   async talkStats(talkIds: string[], onProgress?: (stats: Record<string, TalkStatsView>) => void): Promise<Record<string, TalkStatsView> | null> {
     const generation = ++this.statsGeneration;
+    return this.readTalkStats(talkIds, () => generation === this.statsGeneration, onProgress);
+  }
+
+  /** A Results page can be opened when its Talk is outside the current list filter. */
+  async talkResultActivity(
+    talkId: string,
+    isOpen: () => boolean,
+    show: (stats: TalkResultActivity | undefined) => void,
+  ): Promise<void> {
+    const requester = this.requester;
+    const isCurrent = () => isOpen() && requester === this.requester;
+    const stats = await this.readTalkStats([talkId], isCurrent, (page) => show(page[talkId]), true);
+    if (stats && isCurrent()) show(stats[talkId]);
+  }
+
+  async dashboardActivity(
+    talkIds: string[],
+    isOpen: () => boolean,
+    show: (stats: Record<string, TalkResultActivity>) => void,
+  ): Promise<void> {
+    const requester = this.requester;
+    const isCurrent = () => isOpen() && requester === this.requester;
+    const completed = (stats: Record<string, TalkResultActivity>): void => {
+      if (isCurrent() && Object.values(stats).every((row) => !row.cohortPending)) show(stats);
+    };
+    const initial = await this.readTalkStats(talkIds, isCurrent, completed, true);
+    if (initial) completed(initial);
+  }
+
+  private async readTalkStats(
+    talkIds: string[],
+    isCurrent: () => boolean,
+    onProgress?: (stats: Record<string, TalkResultActivity>) => void,
+    includeCohort = false,
+  ): Promise<Record<string, TalkResultActivity> | null> {
+    if (!isCurrent()) return null;
     if (talkIds.length === 0) return {};
     const requester = this.requester;
-    let outcomes: Record<string, Record<string, string>> = {};
+    const outcomes: Record<string, Record<string, string>> = {};
     if (requester) {
-      try { outcomes = await requester({ name: 'graph.outcomes', talkIds }); }
-      catch (error) { this.ports.log?.('[graph] Talk stats read failed', error); }
+      for (let offset = 0; offset < talkIds.length && isCurrent(); offset += 50) {
+        try { Object.assign(outcomes, await requester({ name: 'graph.outcomes', talkIds: talkIds.slice(offset, offset + 50) })); }
+        catch (error) { this.ports.log?.('[graph] Talk stats read failed', error); }
+      }
     }
-    let records: Record<string, Record<string, { receivedAt?: string }>> | null = null;
+    if (!isCurrent()) return null;
+    let records: Record<string, Record<string, OutcomeRecord>> | null = null;
     const answeredIds = talkIds.filter((talkId) => Object.keys(outcomes[talkId] ?? {}).length > 0);
     if (requester && answeredIds.length) {
-      try { records = await requester({ name: 'graph.outcomeRecords', talkIds: answeredIds }); }
+      try { records = await requester({ name: 'graph.outcomeRecords', talkIds: answeredIds.slice(0, 50) }); }
       catch { /* Older hosts do not support receipt times. */ }
     }
-    if (generation !== this.statsGeneration) return null;
-    const stats: Record<string, TalkStatsView> = Object.fromEntries(talkIds.map((talkId) => {
+    if (!isCurrent()) return null;
+    const stats: Record<string, TalkResultActivity> = Object.fromEntries(talkIds.map((talkId) => {
       const rows = Object.values(outcomes[talkId] ?? {});
-      const receiptTimes = Object.keys(outcomes[talkId] ?? {})
-        .map((responderId) => records?.[talkId]?.[responderId])
-        .map((record) => typeof record?.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN)
-        .filter((value) => Number.isFinite(value) && value > 0);
-      return [talkId, {
+      const stats: TalkResultActivity = {
         responses: rows.length,
         matches: rows.filter((outcome) => outcome === 'matched').length,
         ignores: rows.filter((outcome) => outcome === 'ignored').length,
         ...(Object.prototype.hasOwnProperty.call(outcomes, talkId) ? { knownResponders: rows.length } : {}),
-        ...(records && rows.length ? {
-          unknownReceiptCount: Math.max(0, rows.length - receiptTimes.length),
-          ...(receiptTimes.length ? { latestObservedAt: Math.max(...receiptTimes) } : {}),
-        } : {}),
-      }];
+      };
+      const entries = Object.entries(records?.[talkId] ?? {}).filter(([id]) =>
+        Object.prototype.hasOwnProperty.call(outcomes[talkId] ?? {}, id));
+      const observed = entries.filter(([id, record]) => observeReceipt(stats, id, record)).length;
+      if (records && rows.length) stats.unknownReceiptCount = rows.length - observed;
+      if (includeCohort && stats.knownResponders !== undefined && (records || !rows.length)) {
+        stats.cohort = Object.fromEntries(entries);
+        stats.cohortPending = entries.length < rows.length;
+      }
+      return [talkId, stats];
     }));
     // Continue incomplete samples in bounded pages, without delaying the first render. Each
     // update retains the incomplete label until every responder's record has been examined.
@@ -111,35 +156,38 @@ export class DeviceGraphHostFacade {
       setTimeout(() => {
         void (async () => {
           const queue = pending.map((talkId) => {
-            const seen = new Set<string>();
-            for (const [id, record] of Object.entries(records?.[talkId] ?? {})) {
-              const when = typeof record.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN;
-              if (Object.prototype.hasOwnProperty.call(outcomes[talkId] ?? {}, id) && Number.isFinite(when) && when > 0) seen.add(id);
-            }
             const ids = Object.keys(outcomes[talkId] ?? {}).filter((id) => !Object.prototype.hasOwnProperty.call(records?.[talkId] ?? {}, id)).sort();
-            return { talkId, ids, offset: 0, latest: stats[talkId]?.latestObservedAt ?? 0, seen };
+            return { talkId, ids, offset: 0 };
           });
+          let lastPublished = Date.now();
           while (queue.length) {
-              const state = queue.shift()!;
-              const { talkId, seen } = state;
-              if (generation !== this.statsGeneration) return;
-              const responderIds = state.ids.slice(state.offset, state.offset + 100);
-              let page: Record<string, { receivedAt?: string }>;
-              try { page = await requester({ name: 'graph.outcomeRecordsFor', talkId, responderIds }); }
-              catch { return; } // A previously installed host may not support paging.
-              if (generation !== this.statsGeneration || !page || Array.isArray(page) || typeof page !== 'object') return;
-              for (const [id, record] of Object.entries(page)) {
-                if (!Object.prototype.hasOwnProperty.call(outcomes[talkId] ?? {}, id)) continue;
-                const when = typeof record.receivedAt === 'string' ? Date.parse(record.receivedAt) : NaN;
-                if (Number.isFinite(when) && when > 0) { seen.add(id); state.latest = Math.max(state.latest, when); }
-              }
-              const previous = stats[talkId];
-              if (!previous) continue;
-              stats[talkId] = { ...previous, latestObservedAt: state.latest, unknownReceiptCount: Math.max(0, previous.responses - seen.size) };
+            const state = queue.shift()!;
+            const { talkId } = state;
+            if (!isCurrent()) return;
+            const responderIds = state.ids.slice(state.offset, state.offset + 100);
+            let page: Record<string, OutcomeRecord>;
+            try { page = await requester({ name: 'graph.outcomeRecordsFor', talkId, responderIds }); }
+            catch { page = {}; }
+            if (!isCurrent()) return;
+            if (!page || Array.isArray(page) || typeof page !== 'object') page = {};
+            const previous = stats[talkId];
+            if (!previous) continue;
+            state.offset += responderIds.length;
+            const next = { ...previous, ...(previous.latestObservedKeys ? { latestObservedKeys: [...previous.latestObservedKeys] } : {}) };
+            const entries = responderIds.flatMap((id) => Object.prototype.hasOwnProperty.call(page, id) ? [[id, page[id]!] as const] : []);
+            const observed = entries.filter(([id, record]) => observeReceipt(next, id, record)).length;
+            next.unknownReceiptCount = (previous.unknownReceiptCount ?? 0) - observed;
+            if (previous.cohort) {
+              next.cohort = { ...previous.cohort, ...Object.fromEntries(entries) };
+              next.cohortPending = state.offset < state.ids.length;
+            }
+            stats[talkId] = next;
+            if (state.offset < state.ids.length) queue.push(state);
+            if (!queue.length || Date.now() - lastPublished >= 16) {
+              lastPublished = Date.now();
               onProgress({ ...stats });
-              state.offset += responderIds.length;
-              if (state.offset < state.ids.length) queue.push(state);
-              if (queue.length) await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+            if (queue.length) await new Promise((resolve) => setTimeout(resolve, 0));
           }
         })().catch((error) => this.ports.log?.('[graph] receipt pagination failed', error));
       }, 0);

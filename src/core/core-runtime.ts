@@ -15,6 +15,7 @@ export type CoreChangeTarget =
   | `collection:${CoreCollection}`
   | 'exchangeState'
   | 'graphTab'
+  | 'answerHistory'
   | 'domainState';
 
 /**
@@ -87,6 +88,15 @@ const EXCHANGE_WRITES = new Set<CoreRequest['name']>([
   'graph.forgetAnswers',
 ]);
 
+const ANSWER_HISTORY_WRITES = new Set<CoreRequest['name']>([
+  'graph.identity',
+  'graph.answer',
+  'graph.recordAnswers',
+  'graph.forgetAnswers',
+  'graph.retract',
+  'deviceGraph.redact',
+]);
+
 /** Read models invalidated by a successfully completed request. */
 export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
   const targets = new Set<CoreChangeTarget>();
@@ -97,6 +107,7 @@ export function coreChangeTargets(request: CoreRequest): CoreChangeTarget[] {
   }
   if (EXCHANGE_WRITES.has(request.name)) targets.add('exchangeState');
   if (GRAPH_WRITES.has(request.name)) targets.add('graphTab');
+  if (ANSWER_HISTORY_WRITES.has(request.name)) targets.add('answerHistory');
   if (request.name === 'domain.execute' || request.name === 'domain.pending' || request.name === 'domain.ack') {
     targets.add('domainState');
   }

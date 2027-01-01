@@ -129,6 +129,7 @@ export function renderAppShell(
                 <input class="form-input" id="contacts-filter-name" type="search" placeholder="Filter by name" aria-label="Filter by name">
                 <select class="form-input" id="contacts-sort-order" aria-label="Sort">
                   <option value="recent">Recent</option>
+                  <option value="recent-matches">${text('contactsRecentMatches')}</option>
                   <option value="talks">Talk count</option>
                   <option value="matches">Matched talks</option>
                   <option value="match-rate">Match rate</option>
@@ -200,11 +201,12 @@ export function renderAppShell(
                   </label>
                 </div>
                 <select class="form-input" id="talks-out-sort-order" aria-label="Sort outgoing talks">
+                  <option value="attention">${text('talksNeedsAttention')}</option>
                   <option value="recent">Latest activity</option>
                   <option value="oldest">Oldest creation</option>
-                  <option value="latest-reply">Latest reply</option>
+                  <option value="latest-reply">${text('talksLatestReply')}</option>
                   <option value="matches">Most matches</option>
-                  <option value="responses">Most replies</option>
+                  <option value="responses">${text('talksMostReplies')}</option>
                   <option value="match-rate">Best match rate</option>
                   <option value="weighted">Weighted performance</option>
                   <option value="title">Title</option>
@@ -435,7 +437,8 @@ export function renderAppShell(
                   <option value="answered-desc">Newest answers</option>
                   <option value="answered-asc">Oldest answers</option>
                   <option value="chatbot-recent">Recent chatbot use</option>
-                  <option value="chatbot-count">Most chatbot use</option>
+                  <option value="chatbot-count">${text('meChatbotMostInMonth')}</option>
+                  <option value="answer-changed">${text('meRecentlyChanged')}</option>
                 </select>
                 <input class="form-input" id="me-answer-filter" aria-label="Filter by selected answer" type="search" placeholder="Selected answer" style="flex:1 1 130px;min-width:0;">
                 <input class="form-input" id="me-answer-date-from" aria-label="Answers from date" type="date" style="flex:0 0 142px;">
@@ -444,6 +447,7 @@ export function renderAppShell(
                 </div>
               </div>
               <div class="answers-section">
+                <p class="stats-note" id="me-activity-coverage" hidden>${text('meActivityCoverage')}</p>
                 <div id="answers-content">
                   <div style="padding: 20px; text-align: center; color:var(--text-tertiary);">
                     <p>Your answered questions will appear here.</p>
@@ -464,7 +468,7 @@ export function renderAppShell(
 
         <!-- Bottom Navigation Bar -->
         <div class="bottom-nav">
-          <button class="nav-btn active" data-view="chatrooms" data-testid="bottom-navigation-button-chat">
+          <button class="nav-btn active" aria-current="page" data-view="chatrooms" data-testid="bottom-navigation-button-chat">
             <div class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></div>
             <div class="nav-label">Places</div>
           </button>
@@ -610,6 +614,7 @@ export function applyAppShellTranslations(
     ['#contacts-filter-presence option[value="all"]', 'contactsPresenceAll'],
     ['#contacts-filter-presence option[value="online"]', 'contactsPresenceOnline'],
     ['#contacts-sort-order option[value="recent"]', 'recent'],
+    ['#contacts-sort-order option[value="recent-matches"]', 'contactsRecentMatches'],
     ['#contacts-sort-order option[value="talks"]', 'talkCount'],
     ['#contacts-sort-order option[value="matches"]', 'matchedTalks'],
     ['#contacts-sort-order option[value="match-rate"]', 'matchRate'],
@@ -620,6 +625,7 @@ export function applyAppShellTranslations(
     ['#talks-out-sort-order option[value="recent"]', 'talksLatestActivity'],
     ['#talks-out-sort-order option[value="oldest"]', 'talksOldestCreation'],
     ['#talks-out-sort-order option[value="latest-reply"]', 'talksLatestReply'],
+    ['#talks-out-sort-order option[value="attention"]', 'talksNeedsAttention'],
     ['#talks-out-sort-order option[value="matches"]', 'talksMostMatches'],
     ['#talks-out-sort-order option[value="responses"]', 'talksMostReplies'],
     ['#talks-out-sort-order option[value="match-rate"]', 'talksBestMatchRate'],

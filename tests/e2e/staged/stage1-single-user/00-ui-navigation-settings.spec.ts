@@ -99,7 +99,7 @@ test.describe('UI navigation and settings shell', () => {
     await expect(p.locator('.talks-action-bar')).toBeVisible();
     await expect(p.locator('#create-talk-btn-talks')).toHaveCount(0);
     await expect(p.locator('#talks-view')).not.toContainText('Create New Talk');
-    await expect(p.locator('#talks-out-sort-order option[value="latest-reply"]')).toHaveText('Latest reply');
+    await expect(p.locator('#talks-out-sort-order option[value="latest-reply"]')).toHaveText('Latest reply received');
     await expect(p.locator('#talks-out-sort-order option[value="weighted"]')).toHaveText('Weighted performance');
     // TODO §M1: "Replies To My Talks" panel is hidden for now.
     await expect(p.locator('#creator-replies-panel')).toBeHidden();

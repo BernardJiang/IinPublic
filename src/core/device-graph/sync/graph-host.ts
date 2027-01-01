@@ -37,7 +37,7 @@ export type GraphEvent =
   | { type: 'talk'; talkId: string; from: string; context?: Record<string, unknown>; talk?: Record<string, unknown> }
   | { type: 'talk-deleted'; talkId: string; from: string; when?: number }
   /** `appTalkId`: the app's id for my Talk when it is a copy (`own-talks.ts`), else the graph id. */
-  | { type: 'answer'; talkId: string; appTalkId?: string; from: string; eventId: string; when?: number; mode?: string; context?: Record<string, unknown>; answers?: AppAnswer[] }
+  | { type: 'answer'; talkId: string; appTalkId?: string; from: string; eventId: string; when?: number; mode?: string; context?: Record<string, unknown>; answers?: AppAnswer[]; talkVersionId?: string }
   /** Someone deleted their answer to my Talk (`appTalkId` as for `answer`). */
   | { type: 'answer-deleted'; talkId: string; appTalkId?: string; from: string }
   /** The people my log has entries for that they have not read yet: the page keeps links wanted. */
@@ -344,18 +344,24 @@ export function createGraphHost(options: { gun: any; store: NodeStore; graph: De
     };
     const mine = userId;
     try {
-      const { event, talk, set, appTalkId } = await patiently(async () => ({
-        event: await store.get(`${graph.prefix}ev/${eventId}`),
-        talk: await graph.talks.read(talkId),
-        set: await graph.answers.answerSet(eventId),
-        appTalkId: options.appTalkId ? await options.appTalkId(talkId) : talkId,
-      }));
+      const { event, talk, set, appTalkId, talkVersionId } = await patiently(async () => {
+        const talkVersionId = await graph.answers.answeredVersion(eventId);
+        const [event, talk, set, appTalkId] = await Promise.all([
+          store.get(`${graph.prefix}ev/${eventId}`),
+          talkVersionId ? graph.talks.readVersion(talkId, talkVersionId) : graph.talks.read(talkId),
+          graph.answers.answerSet(eventId),
+          options.appTalkId ? options.appTalkId(talkId) : Promise.resolve(talkId),
+        ]);
+        return {
+          event, talk, set, appTalkId, talkVersionId,
+        };
+      });
       if (userId !== mine) return; // another identity since: not theirs
       const mode = typeof event?.mode === 'string' ? event.mode : 'manual';
       const answers = talk && set ? appAnswersOf(talk, set, mode) : undefined;
       if (talk && answers) await graph.exchange.recordAnswer(from, eventId, answeredAtoms(appTalkOf(talk), answers.map((a) => a.answerId))).catch(() => undefined);
       await keepNote(appTalkId);
-      push({ type: 'answer', talkId, ...(appTalkId !== talkId ? { appTalkId } : {}), from, eventId, mode, ...(typeof event?.when === 'number' ? { when: event.when } : {}), ...(context ? { context } : {}), ...(answers ? { answers } : {}) });
+      push({ type: 'answer', talkId, ...(appTalkId !== talkId ? { appTalkId } : {}), from, eventId, mode, ...(typeof event?.when === 'number' ? { when: event.when } : {}), ...(context ? { context } : {}), ...(answers ? { answers } : {}), ...(talkVersionId ? { talkVersionId } : {}) });
     } catch (error) {
       if (userId !== mine) return;
       // Kept for the next start (`replayPendingAnswers`): nobody can decide an answer without its choices.

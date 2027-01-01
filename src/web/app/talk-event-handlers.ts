@@ -1,5 +1,6 @@
 import { TALK_DRAFT_FILES_PREFIX } from '../services/web-content-node-service';
 import type { IpfsAttachment, Talk, User } from '../../shared/types';
+import type { TalkResultActivity } from '../../shared/talk-stats';
 import { InteractionKind } from '../../shared/types';
 import { FlowCapture, TalkAutofix, buildRevisedTalkDraft } from '../../shared/talk-engine';
 import { coalesced } from '../services/coalesced-refresh';
@@ -40,6 +41,9 @@ export interface TalkEventHandlerDeps {
   loadFullTalkByIdentity(identityKey: string): Promise<Talk | null>;
   refreshIncoming(): Promise<unknown>;
   applyStats(talkIds: string[]): Promise<void>;
+  readResultActivity(talkId: string, isOpen: () => boolean, show: (stats: TalkResultActivity | undefined) => void): Promise<void>;
+  readDashboardActivity?(talkIds: string[], isOpen: () => boolean, show: (stats: Record<string, TalkResultActivity>) => void): Promise<void>;
+  readResultRevision?(talkId: string, versionId: string): Promise<Record<string, unknown> | null>;
   completeTalk(data: { talkId: string; localTalkId?: string; answers: any[]; talkData?: any; isChatbotResponse?: boolean }): Promise<void>;
   syncBackgroundAgent(): void;
 }
@@ -261,6 +265,23 @@ export function registerTalkEventHandlers(deps: TalkEventHandlerDeps): void {
     }
     talkIds.forEach((id) => statIds.add(id));
     void readStats();
+  });
+  ui.on('needTalkResultActivity', ({ talkId, isOpen, show }: {
+    talkId: string; isOpen: () => boolean; show: (stats: TalkResultActivity | undefined) => void;
+  }) => {
+    void deps.readResultActivity(talkId, isOpen, show);
+  });
+  ui.on('needDashboardActivity', ({ talkIds, isOpen, show }: {
+    talkIds: string[]; isOpen: () => boolean; show: (stats: Record<string, TalkResultActivity>) => void;
+  }) => {
+    if (deps.readDashboardActivity) void deps.readDashboardActivity(talkIds, isOpen, show);
+    else show({});
+  });
+  ui.on('needTalkResultRevision', ({ talkId, versionId, show }: {
+    talkId: string; versionId: string; show: (body: Record<string, unknown> | null) => void;
+  }) => {
+    if (deps.readResultRevision) void deps.readResultRevision(talkId, versionId).then(show, () => show(null));
+    else show(null);
   });
 
   ui.on('talkCompleted', async (data: { talkId: string; localTalkId?: string; answers: any[]; talkData?: any; isChatbotResponse?: boolean }) => {

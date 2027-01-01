@@ -64,6 +64,11 @@ export type AppAnswerRecord = {
   answers: AppAnswer[];
   /** How my answer to someone's Talk came out when I sent it, if I sent it. */
   outcome?: 'match' | 'mismatch';
+  activity?: {
+    chatbotAt: Record<string, number>;
+    changes: Record<string, { when: number; earlierChoices: string[] }>;
+    partial: boolean;
+  };
 };
 
 const reuseOf = (mode: unknown): Reuse => (mode === 'manual' ? 'once' : mode === 'whenever' ? 'whenever' : 'auto');
@@ -382,7 +387,7 @@ export function createAppAnswers(options: {
     },
 
     /** Every Talk I answered, with my latest answers, newest first (the Me tab). */
-    async history(options_: { months?: number; recentEventIds?: string[] } = {}): Promise<AppAnswerRecord[]> {
+    async history(options_: { months?: number; recentEventIds?: string[]; includeActivity?: boolean } = {}): Promise<AppAnswerRecord[]> {
       const rows = options_.recentEventIds ? [] : await graph.answers.me(options_);
       // Bounded parallel reads avoid both serial latency and an unbounded burst on large histories.
       const eventIds = options_.recentEventIds ?? [...new Set(rows.flatMap((row) => row.contexts.map(({ eventId }) => eventId)))];
@@ -413,12 +418,73 @@ export function createAppAnswers(options: {
         const withUser = personIdOf(prefix, linkSoul(node.with));
         // How my answer came out when I sent it (`response.commit`, with my Pair-tag side).
         const responded = withUser ? await graph.exchange.responded(talkId, withUser) : undefined;
+        const answers = appAnswersOf(talk as any, set, mode, mine ? 'author' : 'responder');
+        const activity = options_.includeActivity ? { chatbotAt: Object.create(null) as Record<string, number>,
+          changes: Object.create(null) as NonNullable<AppAnswerRecord['activity']>['changes'], partial: false } : undefined;
+        if (activity) {
+          const perspective = mine ? 'author' : 'responder';
+          const current = new Map(Object.entries(set).map(([context, answer]) => [
+            context, appAnswersOf(talk, { [context]: answer }, mode, perspective),
+          ]));
+          const signature = (choices: AppAnswer[]): string => JSON.stringify(choices.map((choice) => [choice.answerId, choice.typedValue]));
+          const keyFor = (answer: AppAnswer): string => JSON.stringify([answer.questionId, answer.answerId]);
+          const equalSince = new Map([...current.keys()].map((context) => [context, Number(node.when) || 0]));
+          const previousChoices = new Map<string, string>();
+          const cutoff = Date.now() - 30 * 86_400_000;
+          if (mode === 'chatbot' && Number(node.when) >= cutoff) {
+            for (const answer of answers) activity.chatbotAt[keyFor(answer)] = Number(node.when);
+          }
+          let previousSoul = linkSoul(node.replaces);
+          for (let depth = 0; previousSoul && depth < 16; depth++) {
+            if (!previousSoul.startsWith(event(''))) { activity.partial = true; break; }
+            const previousId = previousSoul.slice(event('').length);
+            const previous = await store.get(previousSoul);
+            if (!previous || linkSoul(previous.talk) !== event(talkId)) { activity.partial = true; break; }
+            previousSoul = linkSoul(previous.replaces);
+            const previousVersion = linkSoul(node.re) === linkSoul(previous.re)
+              ? answeredVersion : await graph.answers.answeredVersion(previousId);
+            if (previousVersion !== answeredVersion || (!answeredVersion && linkSoul(previous.re) !== linkSoul(node.re))) {
+              activity.partial = true;
+              break;
+            }
+            const previousSet = await graph.answers.answerSet(previousId);
+            if (!previousSet) { activity.partial = true; break; }
+            const previousMode = typeof previous.mode === 'string' ? previous.mode : 'manual';
+            const when = Number(previous.when) || 0;
+            for (const [context, latest] of current) {
+              const entry = previousSet[context];
+              const questionId = latest[0]?.questionId;
+              if (!entry || !questionId) continue;
+              const choices = appAnswersOf(talk, { [context]: entry }, previousMode, perspective);
+              if (!choices.length) continue;
+              if (previousMode === 'chatbot' && when >= cutoff) {
+                for (const answer of latest) {
+                  if (!activity.chatbotAt[keyFor(answer)] && choices.some((choice) => signature([choice]) === signature([answer]))) {
+                    activity.chatbotAt[keyFor(answer)] = when;
+                  }
+                }
+              }
+              const prior = signature(choices);
+              const last = previousChoices.get(context) ?? signature(latest);
+              const change = activity.changes[questionId];
+              const changedAt = equalSince.get(context);
+              if (prior !== last && changedAt) {
+                const label = choices.map((choice) => choice.answerText).join(', ');
+                if (!change) activity.changes[questionId] = { when: changedAt, earlierChoices: [label] };
+                else if (!change.earlierChoices.includes(label)) change.earlierChoices.push(label);
+              } else if (!change) equalSince.set(context, when);
+              previousChoices.set(context, prior);
+            }
+          }
+          if (previousSoul) activity.partial = true;
+        }
         return {
           appTalkId, graphTalkId: talkId, eventId, when: Number(node.when) || 0, mode, mine,
           ...(withUser ? { withUser } : {}),
           ...(responded ? { outcome: responded.outcome === 'matched' ? 'match' as const : 'mismatch' as const } : {}),
           talk: appTalkOf(talk as any),
-          answers: appAnswersOf(talk as any, set, mode, mine ? 'author' : 'responder'),
+          answers,
+          ...(activity ? { activity } : {}),
         };
       });
       return records.filter((record): record is AppAnswerRecord => !!record).sort((a, b) => b.when - a.when);

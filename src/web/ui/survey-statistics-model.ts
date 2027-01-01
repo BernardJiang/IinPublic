@@ -1,8 +1,28 @@
-import type { StatsByRegion, StatsByTime, StatsSummary } from '../../shared/talk-stats';
+import type { StatsByRegion, StatsByTime, StatsSummary, TalkResponse, TalkResultActivity, TalkStatsView } from '../../shared/talk-stats';
+import { unnumberedResponseId, type ExchangeRecord } from '../../core/exchanges';
 import { escapeHtml } from './ui-formatters';
 import type { UiTranslationKey } from './ui-translations';
 
 export const SURVEY_ANONYMITY_MIN_COUNT = 3;
+
+/** Join the reply currently indexed for each respondent to precisely that saved reply. */
+export function reconcileReplyDetails(
+  talkId: string,
+  exchanges: ExchangeRecord[],
+  cohort: NonNullable<TalkResultActivity['cohort']>,
+): Map<string, ExchangeRecord[]> {
+  const byRevision = new Map<string, ExchangeRecord[]>();
+  for (const row of exchanges) {
+    if (row.talkId !== talkId || row.direction === 'received' || !Object.hasOwn(cohort, row.peerId)) continue;
+    const record = cohort[row.peerId]!;
+    if ((row.responseId || unnumberedResponseId(talkId, row.peerId)) !== record.responseId || (row.version ?? 1) !== record.version) continue;
+    const revision = record.talkVersionId ?? '';
+    if (row.talkVersionId && record.talkVersionId && row.talkVersionId !== record.talkVersionId) continue;
+    if (!byRevision.has(revision)) byRevision.set(revision, []);
+    byRevision.get(revision)!.push({ ...row, responseId: record.responseId, version: record.version });
+  }
+  return byRevision;
+}
 
 export type SurveyText = (key: UiTranslationKey) => string;
 export type SurveyFormatText = (
@@ -10,15 +30,32 @@ export type SurveyFormatText = (
   values: Record<string, string | number>,
 ) => string;
 
+export function formatKnownTalkActivity(
+  stats: TalkStatsView | undefined,
+  text: SurveyText,
+  format: SurveyFormatText,
+): string {
+  if (stats?.knownResponders === undefined) return '';
+  const count = format('talksKnownResponders', { count: stats.knownResponders });
+  if (stats.latestObservedAt) {
+    const key = stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived';
+    return [count, format(key, { date: new Date(stats.latestObservedAt).toLocaleString() })].join(' · ');
+  }
+  return stats.knownResponders > 0 ? [count, text('talksLatestReceivedUnknown')].join(' · ') : count;
+}
+
 type SurveyAnswerSource = {
   id?: string;
   text?: string;
+  nextQuestionId?: string;
+  isTerminal?: boolean;
 };
 
 type SurveyQuestionSource = {
   id?: string;
   text?: string;
   answers?: SurveyAnswerSource[];
+  contextPath?: Array<{ questionId: string; answerId: string }>;
 };
 
 export type SurveyStatisticsEntry = {
@@ -30,6 +67,7 @@ export type SurveyStatisticsEntry = {
   locationRadiusMiles?: number | undefined;
   fullTalk?: {
     type?: string;
+    graphVersionId?: string;
     questions?: SurveyQuestionSource[];
   };
 };
@@ -62,6 +100,48 @@ export function createSurveyQuestionLabel(
 }
 
 type CountedQuestion = StatsSummary['byQuestion'][number];
+
+/** Count only branch exclusions supported by the retained reply and its own revision. */
+export function unansweredBranches(
+  questions: SurveyQuestionSource[],
+  responses: TalkResponse[],
+  type: StatsSummary['talkType'],
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  const byId = new Map(questions.map((question) => [question.id, question]));
+  for (const row of responses) {
+    const selections = new Map<string, Set<string>>();
+    for (const answer of row.answers) {
+      if (!selections.has(answer.questionId)) selections.set(answer.questionId, new Set());
+      selections.get(answer.questionId)!.add(answer.answerId);
+    }
+    let reachedTerminal = false;
+    const walked = new Set<string>();
+    if (type === 'flow') {
+      let id = questions[0]?.id;
+      while (id && !walked.has(id)) {
+        walked.add(id);
+        const options = selections.get(id);
+        if (options?.size !== 1) break;
+        const choice = byId.get(id)?.answers?.find((item) => item.id && options.has(item.id));
+        if (!choice) break;
+        if (choice.isTerminal && !choice.nextQuestionId) { reachedTerminal = true; break; }
+        id = choice.nextQuestionId;
+      }
+    }
+    for (const question of questions) {
+      const id = question.id;
+      if (!id || selections.has(id)) continue;
+      const excluded = (reachedTerminal && !walked.has(id))
+        || (type === 'route' && question.contextPath?.some((step) => {
+          const given = selections.get(step.questionId);
+          return !!given?.size && !given.has(step.answerId);
+        }));
+      if (excluded) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
 
 /**
  * The Talk as written, every question with every answer in its order, each with what was counted.
@@ -105,18 +185,20 @@ export function escapeSurveyCsvCell(value: string): string {
 export function toSurveySummaryCsv(
   summary: StatsSummary,
   questionLabel: (questionId: string) => string,
+  maskSmallCounts = false,
 ): string {
   const lines = ['question_id,question,answer_id,answer,count,percentage'];
   for (const question of summary.byQuestion || []) {
     for (const answer of question.answers || []) {
+      const hidden = maskSmallCounts && answer.count < SURVEY_ANONYMITY_MIN_COUNT;
       lines.push(
         [
           question.questionId,
           questionLabel(question.questionId),
           answer.answerId,
           answer.answerText || answer.answerId,
-          String(answer.count),
-          String(answer.percentage),
+          hidden ? '' : String(answer.count),
+          hidden ? '' : String(answer.percentage),
         ]
           .map(escapeSurveyCsvCell)
           .join(','),

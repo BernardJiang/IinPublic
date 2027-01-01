@@ -25,6 +25,7 @@ const shapes = {
   inbox: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   photo: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1"/><path d="m3 16 4-4 4 4 4-5 6 6"/>',
   attachment: '<path d="m9 13 6-6a2 2 0 0 1 3 3l-8 8a4 4 0 0 1-6-6l9-9a6 6 0 0 1 8 8l-9 9"/>',
+  share: '<path d="M12 15V3m-4 4 4-4 4 4M8 10H5v11h14V10h-3"/>',
   place: '<path d="M12 21S5 16 5 10a7 7 0 1 1 14 0c0 6-7 11-7 11Z"/><circle cx="12" cy="10" r="2"/>',
   block: '<circle cx="12" cy="12" r="8"/><path d="m6.3 6.3 11.4 11.4"/>',
   pending: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',

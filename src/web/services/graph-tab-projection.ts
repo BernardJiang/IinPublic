@@ -218,6 +218,17 @@ export function graphLatestInteractions(): Map<string, GraphPersonHistoryItem> |
   return result;
 }
 
+/** Known encounters among the displayed people. History older than the retained page is unknown. */
+export function graphLatestEncounters(peerIds: ReadonlySet<string>): Map<string, number> {
+  const encounters = new Map<string, number>();
+  for (const person of snapshot?.people ?? []) {
+    if (!peerIds.has(person.userId)) continue;
+    const latest = person.history.reduce((when, event) => event.kind === 'encounter' ? Math.max(when, event.when) : when, 0);
+    if (latest > 0) encounters.set(person.userId, latest);
+  }
+  return encounters;
+}
+
 /** Talk → people edge projection used by graph-focus while the full query loads on demand. */
 let peopleByTalk: { revision: number; byTalk: Map<string, Array<{ userId: string; when: number }>> } | null = null;
 

@@ -1,3 +1,5 @@
+import { readNativeHostInfo } from './native-host-info';
+
 /**
  * Prefer the Android IME signal, then the browser's visual viewport. Older WebViews
  * resize the whole window, so keep its unobstructed height for each orientation.
@@ -58,10 +60,59 @@ function keepPlaceUnderTheFinger(): void {
   }, true);
 }
 
+/** WKWebView scrolls the active field back into sight as its native view rotates. */
+function keepTalkEditorPlaceOnNativeResize(): void {
+  let saved: { form: HTMLElement; field: Element; top: number } | undefined;
+  window.addEventListener('iinpublic-width-will-change', () => {
+    saved = undefined;
+    const field = document.activeElement;
+    const form = field?.closest<HTMLElement>('.talk-editor-form');
+    if (!wasOpen || !field || !form || !writing()) return;
+    const fieldBounds = field.getBoundingClientRect();
+    const formBounds = form.getBoundingClientRect();
+    if (fieldBounds.bottom <= formBounds.top || fieldBounds.top >= formBounds.bottom) {
+      saved = { form, field, top: form.scrollTop };
+    }
+  });
+  window.addEventListener('iinpublic-width-did-change', () => {
+    const place = saved;
+    saved = undefined;
+    if (place && document.activeElement === place.field) place.form.scrollTop = place.top;
+  });
+}
+
+/** UIKit can resize the WebView before WebKit has laid out the shorter form. */
+function revealTalkFieldAfterNativeLayout(field: Element): void {
+  const form = field.closest<HTMLElement>('.talk-editor-form');
+  if (!form || typeof ResizeObserver === 'undefined') return;
+  const scrollTop = form.scrollTop;
+  const stop = (): void => {
+    observer.disconnect();
+    field.removeEventListener('focusout', stop);
+  };
+  const observer = new ResizeObserver(() => {
+    if (document.activeElement !== field || !wasOpen || form.scrollTop !== scrollTop) {
+      stop();
+      return;
+    }
+    const formBounds = form.getBoundingClientRect();
+    if (formBounds.bottom > window.innerHeight) return;
+    stop();
+    const fieldBounds = field.getBoundingClientRect();
+    const below = fieldBounds.bottom - formBounds.bottom;
+    const above = fieldBounds.top - formBounds.top;
+    if (below > 0) form.scrollTop += below;
+    else if (above < 0) form.scrollTop += above;
+  });
+  field.addEventListener('focusout', stop);
+  observer.observe(form);
+}
+
 export function watchSoftKeyboard(): void {
   if (watching) return;
   watching = true;
   const native = window as Window & { __iinpublicImeVisible?: boolean };
+  const nativeIos = readNativeHostInfo().platform === 'ios';
   let shown = '';
   // As of the last picture on the screen, so before the change now reported.
   let fieldInSight = true;
@@ -78,7 +129,11 @@ export function watchSoftKeyboard(): void {
     shown = now;
     // The browser brings the field into sight as the keyboard opens, and only then do the bars around it give way.
     // Whoever scrolled on to something else stays there. At once, not in the next frame: a scroll in between was undone.
-    if (wasOpen && writing() && (!wasOpenBefore || fieldInSight)) document.activeElement?.scrollIntoView?.({ block: 'nearest' });
+    const field = document.activeElement;
+    if (field && wasOpen && writing() && (!wasOpenBefore || fieldInSight)) {
+      field.scrollIntoView?.({ block: 'nearest' });
+      if (nativeIos && !wasOpenBefore) revealTalkFieldAfterNativeLayout(field);
+    }
   };
   update();
   window.addEventListener('resize', update);
@@ -92,4 +147,5 @@ export function watchSoftKeyboard(): void {
   });
   document.addEventListener('focusout', () => window.setTimeout(update, 0));
   keepPlaceUnderTheFinger();
+  keepTalkEditorPlaceOnNativeResize();
 }

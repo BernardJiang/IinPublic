@@ -25,7 +25,7 @@
 
 import type { KnownPerson } from '../shared/types';
 import type { PeerRelationshipStats, PeerSummary } from '../shared/peer-summary-types';
-import type { ExchangeRecord } from './exchanges';
+import { unnumberedResponseId, type ExchangeRecord } from './exchanges';
 import type { TalkResponse, TalkType } from '../shared/talk-stats';
 
 // ── Local exchange record shape: the device core's exchange log (src/core/exchanges.ts) ──
@@ -332,6 +332,7 @@ const timeOfAnswer = (e: LocalTalkExchange): number => new Date(e?.respondedAt |
  */
 export type LocalCreatorReplyRow = {
   responseId: string;
+  version?: number;
   talkId: string;
   title: string;
   type: string;
@@ -344,6 +345,7 @@ export type LocalCreatorReplyRow = {
   answers: Array<{ questionId: string; answerId: string; answerText: string }>;
   /** Where I was when the answer came, and when it was given: what the statistics count by. */
   place: string;
+  roomId?: string;
   respondedAt: number;
 };
 
@@ -358,14 +360,16 @@ export function deriveLocalCreatorReplies(currentUserId: string, exchanges: Loca
     const talkId = String(exchange?.talkId || '').trim();
     if (!peerId || !talkId || peerId === currentUserId) continue;
     // Use responseId if available (step 4 forward-compat), otherwise synthesize one
-    const responseId = exchange?.responseId || `${talkId}::${peerId}`;
-    if (seen.has(responseId)) continue;
-    seen.add(responseId);
+    const responseId = exchange?.responseId || unnumberedResponseId(talkId, peerId);
+    const identity = JSON.stringify([peerId, talkId, responseId, exchange.version]);
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     const outcomeRaw = String(exchange?.outcome || '').toLowerCase();
     const outcome: LocalCreatorReplyRow['outcome'] =
       outcomeRaw === 'match' ? 'match' : outcomeRaw === 'ignore' ? 'ignore' : 'mismatch';
     rows.push({
       responseId,
+      ...(exchange.version !== undefined ? { version: exchange.version } : {}),
       talkId,
       title: String(exchange?.title || 'Untitled Talk'),
       type: String(exchange?.type || 'flow'),
@@ -377,6 +381,7 @@ export function deriveLocalCreatorReplies(currentUserId: string, exchanges: Loca
       date: String(exchange?.date || new Date(0).toISOString()),
       answers: Array.isArray(exchange?.answers) ? exchange.answers : [],
       place: placeOfAnswer(exchange),
+      ...(exchange.roomId ? { roomId: exchange.roomId } : {}),
       respondedAt: timeOfAnswer(exchange),
     });
   }
@@ -398,10 +403,12 @@ export function deriveLocalCreatorReplies(currentUserId: string, exchanges: Loca
 function exchangeToTalkResponse(e: LocalTalkExchange): TalkResponse {
   return {
     responseId: e.responseId || `${e.peerId}::${e.talkId}::${e.date}`,
+    ...(e.version !== undefined ? { version: e.version } : {}),
     talkId: e.talkId,
     talkType: (e.type || 'flow') as TalkType,
     responderId: e.peerId,
     region: placeOfAnswer(e),
+    ...(e.roomId ? { chatroomId: e.roomId, placeName: placeOfAnswer(e) } : {}),
     answers: Array.isArray(e.answers) ? e.answers : [],
     createdAt: timeOfAnswer(e),
     outcome: e.outcome === 'match' ? 'match' : e.outcome === 'ignore' ? 'ignore' : 'other',

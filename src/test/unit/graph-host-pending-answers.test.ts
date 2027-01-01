@@ -62,7 +62,7 @@ function setup(outcomes: Record<string, { responseId: string }> = {}) {
   const graph = {
     prefix: PREFIX,
     talks: { read: async () => undefined },
-    answers: { answerSet: async () => undefined },
+    answers: { answerSet: async () => undefined, answeredVersion: async () => undefined },
     exchange: {
       outcome: async (talkId: string, responder: string) => outcomes[`${talkId}|${responder}`] as any,
       recordAnswer: async () => undefined,

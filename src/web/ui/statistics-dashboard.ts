@@ -2,7 +2,7 @@ import type { StatsDashboard } from '../../shared/talk-stats';
 import { escapeHtml } from './ui-formatters';
 import { renderStatisticsMetricCard, statisticsDayLabel } from './survey-statistics-model';
 import { talkTypeWordHtml } from './talk-type-look';
-import { graphOpenAttrs } from './graph-open';
+import { graphOpenAttrs, setReplyCohort } from './graph-open';
 import type { UiTranslationKey } from './ui-translations';
 
 export type StatisticsDashboardText = (key: UiTranslationKey) => string;
@@ -26,8 +26,8 @@ export interface StatisticsDashboardOptions {
   myAnsweredTalkIds?: string[];
   answeredTalkIds?: string[];
   tags: StatisticsTagRow[];
-  /** A place's room by the name it is counted under; none for exchanges that name no place. */
-  placeRoomId?: (place: string) => string | undefined;
+  replyKeys?: ReadonlySet<string>;
+  coverage?: string;
 }
 
 const TYPE_WORDS = { tag: 'talkTypeTag', flow: 'talkTypeFlow', survey: 'talkTypeSurvey', route: 'talkTypeRoute' } as const;
@@ -82,6 +82,7 @@ function bars(rows: StatisticsTagRow[], formatText: StatisticsDashboardFormat): 
  */
 export function renderStatisticsDashboard(options: StatisticsDashboardOptions): void {
   const { container, dashboard, text, formatText, talkTitle, personName, myAnswerCount, tags } = options;
+  setReplyCohort(container, options.replyKeys);
   const totals = dashboard.totals || { talks: 0, responses: 0, matches: 0, ignores: 0, matchRate: 0 };
   const empty = text('statsNoData');
 
@@ -95,8 +96,7 @@ export function renderStatisticsDashboard(options: StatisticsDashboardOptions): 
   const peerRows = (dashboard.peers?.peers || []).slice(0, 10).map((row) => `
       <tr data-testid="stats-person-row" ${graphOpenAttrs({ to: 'person', id: row.peerId, name: personName(row.peerId) })}><td title="${escapeHtml(personName(row.peerId))}">${escapeHtml(personName(row.peerId))}</td><td>${row.responses}</td>${matchesCell(row.matches, row.matchRate)}</tr>`).join('');
   const minCohort = dashboard.privacy?.minCohortSize ?? 3;
-  const placeAttrs = (place: string): string => {
-    const roomId = options.placeRoomId?.(place);
+  const placeAttrs = (place: string, roomId: string | undefined): string => {
     return roomId ? ` ${graphOpenAttrs({ to: 'place', roomId, name: place })}` : '';
   };
   const dayAttrs = (day: string): string => graphOpenAttrs({ to: 'replies', label: statisticsDayLabel(day, text), scope: { day } });
@@ -110,7 +110,7 @@ export function renderStatisticsDashboard(options: StatisticsDashboardOptions): 
     ? `
       <tr><td>${escapeHtml(formatText('statsHiddenPlace', { count: minCohort }))}</td><td>—</td><td>—</td></tr>`
     : `
-      <tr${placeAttrs(row.region)}><td title="${escapeHtml(row.region)}">${escapeHtml(row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
+      <tr${placeAttrs(row.placeName || row.region, row.roomId)}><td title="${escapeHtml(row.placeName || row.region)}">${escapeHtml(row.placeName || row.region)}</td><td>${row.count}</td>${matchesCell(row.matchCount, row.matchRate)}</tr>`)).join('');
   const days = (dashboard.timeSeries?.day || []).slice(-14);
   const dayRows = days.slice().reverse().map((item) => `
       <tr ${dayAttrs(item.bucket)}><td>${escapeHtml(statisticsDayLabel(item.bucket, text))}</td><td>${item.count}</td></tr>`).join('');
@@ -119,6 +119,7 @@ export function renderStatisticsDashboard(options: StatisticsDashboardOptions): 
   container.innerHTML = `
     <div class="stats-dashboard" data-testid="stats-dashboard">
       <p class="stats-note">${escapeHtml(text('statsLocalNote'))}</p>
+      ${options.coverage ? `<p class="stats-note" role="status">${escapeHtml(options.coverage)}</p>` : ''}
       <div class="stats-cards">
         ${renderStatisticsMetricCard(text('statsCardTalks'), String(totals.talks), totalsAttrs.talks)}
         ${renderStatisticsMetricCard(text('statsCardAnswers'), String(totals.responses), totalsAttrs.answers)}

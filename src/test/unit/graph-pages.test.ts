@@ -233,6 +233,33 @@ it('brings the field into sight at each change of the room, unless the person sc
   }
 });
 
+it('restores the iOS Talk editor scroll position after rotation when the focused field is offscreen', () => {
+  document.body.insertAdjacentHTML('beforeend', '<form class="talk-editor-form"><input></form>');
+  const form = document.querySelector<HTMLFormElement>('.talk-editor-form')!;
+  const field = form.querySelector('input')!;
+  let fieldTop = 20;
+  form.getBoundingClientRect = () => new DOMRect(0, 100, 400, 300);
+  field.getBoundingClientRect = () => new DOMRect(0, fieldTop, 300, 44);
+  const rotate = () => {
+    window.dispatchEvent(new Event('iinpublic-width-will-change'));
+    form.scrollTop = 180; // WebKit scrolls the field back into view during rotation.
+    window.dispatchEvent(new Event('iinpublic-width-did-change'));
+  };
+  field.focus();
+  syncSoftKeyboard(402, 478, 478, true);
+  try {
+    form.scrollTop = 850;
+    rotate();
+    expect(form.scrollTop).toBe(850);
+
+    fieldTop = 160;
+    rotate();
+    expect(form.scrollTop).toBe(180);
+  } finally {
+    syncSoftKeyboard(402, 874, 874, false);
+  }
+});
+
 it('the global online count opens Nearby and Back returns to the source tab', () => {
   document.body.insertAdjacentHTML('beforeend', '<div id="status-facts"></div><div id="chatroom-list-container"><section data-testid="nearby-people-section" tabindex="-1"></section></div>');
   const facts = document.getElementById('status-facts')!;

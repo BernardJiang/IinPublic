@@ -35,6 +35,11 @@ import { incomingSortTime } from './starter-talk-seeds';
 import type { TalkRowIntent } from './talks-row-gestures';
 import { talkGroupKeys } from './talk-groups';
 import { arrangeTalkGroups, bindTalkGroups, openChooseTalkGroup, toggleTalkGroup } from './talk-groups-view';
+import { canShareIosTalk } from '../services/ios-app-ui';
+import type { TalkStatsView } from '../../shared/talk-stats';
+import { hasUnreviewedReplies } from './talk-reply-review';
+import { createOutTalkMetrics } from './talks-out-metrics';
+import { formatKnownTalkActivity } from './survey-statistics-model';
 
 /** A starter interest tag row, the local one or a person's copy in its place. */
 const isStarterTagRow = (cluster: any): boolean => cluster?.starterContactId === STARTER_TAGS_CONTACT_ID || cluster?.starterSlot === true;
@@ -49,7 +54,6 @@ const TALKS_FIRST_CHUNK_SIZE = 25;
 // Consecutive tag chips side by side, as `flowTagChips` lays them out.
 const TALK_CHIP_FLOW: FlowRuns = { itemClass: 'talk-tag-chip', wrapperClass: 'talk-tag-chip-flow', groupedAfterClass: 'starter-tag-group-heading', groupedClass: 'is-grouped', mineItemClass: 'talk-tag-out', mineClass: 'is-mine' };
 
-type TalkStatsMap = Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }>;
 type PersonTarget = { type: 'person'; id: string; name: string };
 
 type TalksListDocumentState = {
@@ -81,11 +85,11 @@ export type DisplayTalksListDeps = {
   currentLocation: GPSCoordinate | undefined;
   creatorReplyRows: CreatorReplyRow[];
   incomingTalkClusters: any[];
-  talkStatsMap: TalkStatsMap;
+  talkStatsMap: Record<string, TalkStatsView>;
   talksShowIncoming: boolean;
   talksShowOutgoing: boolean;
   talksEnabledTypes: Set<string>;
-  talksOutSortMode: 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title';
+  talksOutSortMode: 'attention' | 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title';
   talksQuery: string;
   talksCompletionFilter: 'all' | 'unanswered' | 'answered' | 'ignored';
   talksOutcomeFilter: 'all' | 'match' | 'mismatch';
@@ -162,6 +166,7 @@ export function actOnTalkRow(row: HTMLElement, intent: TalkRowIntent, deps: Disp
         deps.setTalkDisabled(talkId, false);
         deps.showNotification(deps.t('talksBroadcastEnabled'), 'success');
       }
+      else if (isTag && role === 'created' && canShareIosTalk()) deps.showSurveyStatsDialog(talkId);
       // Already mine: a tap points at the ✕ (undo) instead of doing nothing (phone-path 10).
       else if (isTag) hintRowPass(row);
       return;
@@ -244,7 +249,7 @@ function actOnSelectedRow(action: TalkToolbarAction, deps: DisplayTalksListDeps)
   actOnTalkRow(row, action, deps);
 }
 
-export function displayTalksList(deps: DisplayTalksListDeps): void {
+export function displayTalksList(deps: DisplayTalksListDeps, requestStats = true): void {
   bindGraphLinks();
   const documentState = getDocumentState();
   documentState.latestDeps = deps;
@@ -350,40 +355,29 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
       ([, a]: [string, any], [, b]: [string, any]) =>
         new Date(b.lastInteraction || 0).getTime() - new Date(a.lastInteraction || 0).getTime(),
     );
-  // OUT: talks this user created or copied (can broadcast)
   const conversations = deps.getMyConversations();
-  const outMetrics = (talkId: string): {
-    responses: number;
-    matches: number;
-    ignores: number;
-    mismatches: number;
-    matchRate: number;
-    latestResponseAt: number;
-    weighted: number;
-  } => {
-    const stats = deps.talkStatsMap[talkId];
-    const replies = deps.creatorReplyRows.filter((reply) => reply.talkId === talkId);
-    const derivedMatches = Object.values(conversations).filter((c: any) => c.talkId === talkId).length;
-    const matches = Math.max(stats?.matches ?? 0, derivedMatches, replies.filter((reply) => reply.outcome === 'match').length);
-    const responses = Math.max(stats?.responses ?? 0, derivedMatches, replies.length);
-    const ignores = Math.max(stats?.ignores ?? 0, replies.filter((reply) => reply.outcome === 'ignore').length);
-    const mismatches = Math.max(0, replies.filter((reply) => reply.outcome === 'mismatch').length || responses - matches - ignores);
-    const matchRate = responses > 0 ? matches / responses : 0;
-    const latestResponseAt = replies.reduce((latest, reply) => Math.max(latest, new Date(reply.date).getTime()), 0);
-    // Visible factors only: matches dominate, then match rate and reply volume; ignores/mismatches lower rank.
-    const weighted = matches * 100 + Math.round(matchRate * 25) + Math.min(responses, 20) - ignores * 4 - mismatches * 2;
-    return { responses, matches, ignores, mismatches, matchRate, latestResponseAt, weighted };
-  };
+  const outMetrics = createOutTalkMetrics({
+    stats: deps.talkStatsMap, replies: deps.creatorReplyRows, conversations,
+    unreviewed: (talkId, stats) => deps.talksOutSortMode === 'attention' && hasUnreviewedReplies(deps.currentUser?.id ?? '', talkId, stats),
+  });
   // OUT: talks this user created or copied (can broadcast), with creator-selectable ranking.
   const outEntries = allEntries
     .filter(([, t]: [string, any]) => t.role === 'created' || t.role === 'copied')
     .sort(([idA, a]: [string, any], [idB, b]: [string, any]) => {
       const aa = outMetrics(idA);
       const bb = outMetrics(idB);
+      if (deps.talksOutSortMode === 'attention') {
+        if (aa.unreviewed !== bb.unreviewed) return Number(bb.unreviewed) - Number(aa.unreviewed);
+        if (aa.unreviewed && aa.latestResponseAt !== bb.latestResponseAt) return bb.latestResponseAt - aa.latestResponseAt;
+      }
       if (deps.talksOutSortMode === 'oldest') return new Date(a.lastInteraction || 0).getTime() - new Date(b.lastInteraction || 0).getTime();
       if (deps.talksOutSortMode === 'latest-reply' && bb.latestResponseAt !== aa.latestResponseAt) return bb.latestResponseAt - aa.latestResponseAt;
       if (deps.talksOutSortMode === 'matches' && bb.matches !== aa.matches) return bb.matches - aa.matches;
-      if (deps.talksOutSortMode === 'responses' && bb.responses !== aa.responses) return bb.responses - aa.responses;
+      if (deps.talksOutSortMode === 'responses') {
+        const knownA = deps.talkStatsMap[idA]?.knownResponders ?? -1;
+        const knownB = deps.talkStatsMap[idB]?.knownResponders ?? -1;
+        if (knownA !== knownB) return knownB - knownA;
+      }
       if (deps.talksOutSortMode === 'match-rate' && bb.matchRate !== aa.matchRate) return bb.matchRate - aa.matchRate;
       if (deps.talksOutSortMode === 'weighted' && bb.weighted !== aa.weighted) return bb.weighted - aa.weighted;
       if (deps.talksOutSortMode === 'title') return String(a.title || '').localeCompare(String(b.title || ''));
@@ -574,7 +568,8 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                 const matchedNames = matchedPeople.map((p) => p.name);
                 const byChatbot = matchedPeople.length > 1 ? answeredByChatbot(ownIds) : null; // only the chooser shows avatars
                 const metrics = outMetrics(talkId);
-                const observedActivity = stats?.knownResponders === undefined ? '' : deps.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt ? ` · ${deps.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}` : stats.knownResponders > 0 ? ` · ${deps.t('talksLatestReceivedUnknown')}` : '');
+                const observedActivity = formatKnownTalkActivity(stats, deps.t, deps.tf);
+                const resultCount = stats?.knownResponders ?? metrics.responses;
                 const statsLine = stats || metrics.responses > 0
                   ? deps.tf('talksStats', {
                       responses: metrics.responses,
@@ -590,8 +585,10 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
                   : '';
                 const rankLine = deps.talksOutSortMode === 'weighted'
                   ? `<div class="talk-weighted-score" style="font-size:0.82em;color:var(--text-tertiary);margin-top:4px;">${deps.tf('talksWeightedScore', { score: metrics.weighted })}</div>`
-                  : deps.talksOutSortMode === 'latest-reply' && metrics.latestResponseAt > 0
-                    ? `<div class="talk-weighted-score" style="font-size:0.82em;color:var(--text-tertiary);margin-top:4px;">${deps.tf('talksLatestReplyLabel', { date: escapeHtml(new Date(metrics.latestResponseAt).toLocaleString()) })}</div>`
+                  : metrics.unreviewed && deps.talksOutSortMode === 'attention'
+                    ? `<div class="talk-weighted-score" data-unreviewed-replies>${escapeHtml(deps.t('talksUnreviewedReplies'))}</div>`
+                  : deps.talksOutSortMode === 'latest-reply' && observedActivity
+                    ? `<div class="talk-weighted-score" style="font-size:0.82em;color:var(--text-tertiary);margin-top:4px;">${escapeHtml(observedActivity)}</div>`
                     : '';
                 const matchedLine =
                   matchedPeople.length > 0
@@ -665,7 +662,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
         <div class="talk-item-status-line">
           <span style="display:flex;align-items:center;gap:6px;min-width:0;">
             ${talkTypeRowWordHtml(talkTypeLower || 'flow', deps.formatTalkType(talkTypeLower || 'flow'))}
-            <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${metrics.responses}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${metrics.responses}</span>
+            <span class="talk-results-link" data-talk-id="${escapeHtml(talkId)}" data-testid="talk-results-link" role="button" tabindex="0" title="${escapeHtml(observedActivity || deps.t('talksResultsHint'))}" aria-label="${escapeHtml(`${deps.t('talksResults')}: ${resultCount}`)}" style="flex:none;font-size:0.85em;color:var(--accent-text);cursor:pointer;white-space:nowrap;">📊 ${resultCount}</span>
             <span class="talk-item-status-summary" style="font-size:0.85em;color:var(--text-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${[rowMatches ? `<span class="graph-link talk-matches-link" data-testid="talk-matches-link" ${graphOpenAttrs({ to: 'replies', label: `${talk.title} · ${deps.t('statsCardMatches')}`, scope: { talkId, outcome: 'match' } })}>${escapeHtml(rowMatches)}</span>` : '', escapeHtml(deps.formatTalkRelativeTime(new Date(talk.lastInteraction || 0)))].filter(Boolean).join(' · ')}</span>
           </span>
           ${talkGraphLinks(talkId, talk.title, undefined, talkTypeLower !== 'survey')}
@@ -917,11 +914,8 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
 
     const isStale = () => renderSeq !== documentState.renderSeq;
 
-    // One merged, chronologically-sorted list — like an email inbox, not two
-    // color (type accent) and icon (direction), so a section header would be
-    // redundant wording on top of that. When only one direction is checked, the
-    // richer OUT-specific sort modes (matches/responses/weighted/...) still apply;
-    // mixing both directions together only makes sense sorted by recency.
+    // Incoming and outgoing have separate sections so the reply orders can apply to
+    // outgoing Talks without changing the priority of incoming Talks to answer.
     type MergedTalkRow = { direction: 'in' | 'out' | 'divider' | 'group'; member?: boolean; sortTime: number; needsAnswer: boolean; pinKey: string; payload: any };
     const outRows: MergedTalkRow[] = filteredOutEntries.map(([id, talk]: [string, any]) => ({
       direction: 'out' as const,
@@ -942,7 +936,8 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     const byActionThenRecency = (a: MergedTalkRow, b: MergedTalkRow): number =>
       (a.needsAnswer !== b.needsAnswer ? (a.needsAnswer ? -1 : 1) : b.sortTime - a.sortTime);
     const inSection = pinnedFirst(deps.talksShowIncoming && deps.talksShowOutgoing ? [...inRows].sort(byActionThenRecency) : inRows, 'talks', (row) => row.pinKey);
-    const outSection = pinnedFirst(deps.talksShowIncoming && deps.talksShowOutgoing ? [...outRows].sort(byActionThenRecency) : outRows, 'talks', (row) => row.pinKey);
+    const usesReplyOrder = ['attention', 'latest-reply', 'responses'].includes(deps.talksOutSortMode);
+    const outSection = pinnedFirst(deps.talksShowIncoming && deps.talksShowOutgoing && !usesReplyOrder ? [...outRows].sort(byActionThenRecency) : outRows, 'talks', (row) => row.pinKey);
     const divider: MergedTalkRow = { direction: 'divider', sortTime: 0, needsAnswer: false, pinKey: '', payload: null };
     // My groups come first (talk-groups.ts); a search or a narrowed list shows every match as it is.
     const narrowed = !!focus || !!deps.talksQuery.trim() || deps.talksCompletionFilter === 'ignored';
@@ -988,7 +983,7 @@ export function displayTalksList(deps: DisplayTalksListDeps): void {
     });
 
     // Request stats for out talks (created/copied) only
-    if (filteredOutEntries.length > 0) {
+    if (requestStats && filteredOutEntries.length > 0) {
       const talkIds = filteredOutEntries.map(([id]) => id);
       deps.emit('needTalkStats', { talkIds });
     }

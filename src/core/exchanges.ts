@@ -18,6 +18,7 @@ export type ExchangeRecord = {
   date: string;
   responseId?: string;
   version?: number;
+  talkVersionId?: string;
   respondedAt?: string;
   type?: string;
   language?: string;
@@ -31,6 +32,9 @@ export type ExchangeRecord = {
   roomId?: string;
   roomName?: string;
 };
+
+/** A reply stored without a number of its own: one per person and Talk. The outcome, its details and the lists all name it so. */
+export const unnumberedResponseId = (talkId: string, peerId: string): string => `resp_${talkId}_${peerId}`;
 
 /** One record per person, Talk and direction (OPEN-88 part 1). */
 export function exchangeKey(record: Pick<ExchangeRecord, 'peerId' | 'talkId' | 'direction'>): string {

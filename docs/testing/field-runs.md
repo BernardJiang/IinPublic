@@ -20,7 +20,7 @@ night in two: hours in which it worked, and stretches in which it was asked for 
 - **The whole night:** P30 79 to 59 %, PH-1 100 to 25 %. Worse than the night before on the P30 (1.24 % an hour) because of the fault.
 - **P30:** with the line working it woke half as often and sent a third of the requests. In the battery that is hardly more than a hint: 0.95 instead of 1.03 % an hour, from parts of a night in whole percents.
 - **PH-1:** it slept for the first time (a quarter of the night), but the battery did not last longer: 95 mAh an hour by its own counter, 98 the night before. Android's list of users explains 510 of about 2,250 mAh, our app 205 of them. Its
-  battery is old, and a night without the app is needed to know what the phone uses by itself.
+  battery is old. Its Wi-Fi part refused to let the phone sleep 2.0 million times (176,000 times in the shorter night before). Whether our traffic causes that only a night without the app can tell.
 - **Bluetooth ([BUG-51](../completed.md#bug-51)):** 249 results in 16 hours on the P30 (2,113 in 9 hours before), 50 a minute on the PH-1 (942 before), not one from another device.
 - **How it was read:** `scripts/read-resting-phones.mjs`. A stretch of the fault is a run of more than ten waits less than a minute apart.
 

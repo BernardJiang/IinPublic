@@ -5,7 +5,7 @@
  * writes them.
  */
 import type { OutcomeRecord } from './device-graph/exchanged';
-import type { ExchangeRecord } from './exchanges';
+import { unnumberedResponseId, type ExchangeRecord } from './exchanges';
 
 export type ExchangeInput = {
   peerId: string;
@@ -16,6 +16,7 @@ export type ExchangeInput = {
   meta?: {
     responseId?: string;
     version?: number;
+    talkVersionId?: string;
     respondedAt?: string;
     answers?: any[];
     direction?: 'sent' | 'received';
@@ -46,6 +47,7 @@ export function exchangeRecordFor(input: ExchangeInput): ExchangeRecord {
     ...(meta?.answers ? { answers: meta.answers } : {}),
     ...(meta?.responseId ? { responseId: meta.responseId } : {}),
     ...(meta?.version !== undefined ? { version: meta.version } : {}),
+    ...(meta?.talkVersionId ? { talkVersionId: meta.talkVersionId } : {}),
     ...(meta?.respondedAt ? { respondedAt: meta.respondedAt } : {}),
     ...(input.collectionTag || {}),
   } as ExchangeRecord;
@@ -63,9 +65,10 @@ export function authorOutcomeFor(input: ExchangeInput): { talkId: string; respon
     record: {
       outcome: input.outcome === 'match' ? 'matched' : 'ignored',
       version: input.meta?.version ?? 1,
-      responseId: input.meta?.responseId ?? `resp_${input.talkId}_${input.peerId}`,
+      responseId: input.meta?.responseId ?? unnumberedResponseId(input.talkId, input.peerId),
       respondedAt: input.meta?.respondedAt ?? input.nowIso,
       ...(input.meta?.responseId ? { receivedAt: input.nowIso } : {}),
+      ...(input.meta?.talkVersionId ? { talkVersionId: input.meta.talkVersionId } : {}),
     },
   };
 }

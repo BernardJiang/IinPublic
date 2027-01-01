@@ -25,7 +25,8 @@ import { portableSha256Hex } from '../../shared/portable-sha256';
 import { buildTagIdentityKeys } from '../../shared/tag-identity';
 import { pairTagRoles } from '../../shared/pair-tags';
 import { allSituations } from './answers';
-import { getKeyedMany, putKeyed, readKeyed } from './keyed-buckets';
+import { getKeyed, getKeyedMany, keyedBucketSoul, putKeyed, readKeyed } from './keyed-buckets';
+import { compareResponse } from '../response-ingest';
 import { link, linkSoul, type GraphNode, type NodeStore } from './node-store';
 import { graphSouls, talkStructureOf } from './talk-structure';
 
@@ -46,6 +47,7 @@ export type OutcomeRecord = {
   outcome: Outcome;
   version: number;
   responseId: string;
+  talkVersionId?: string;
   /** Local observation time, separate from the peer-provided response time. */
   receivedAt?: string;
   respondedAt: string;
@@ -128,6 +130,19 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
   const outcomeSoul = (talkId: string, responder: string) => souls.index(`outcome/${talkId}/by/${key(responder)}`);
   const respondedSoul = (talkId: string, author: string) => souls.index(`responded/${talkId}/by/${key(author)}`);
   const eventIdOf = (soul: string | undefined) => (soul ? soul.slice(souls.event('').length) : '');
+  const outcomeWrites = new Map<string, Promise<unknown>>();
+
+  async function withOutcome<T>(talkId: string, responder: string, run: (soul: string) => Promise<T>): Promise<T> {
+    const soul = outcomeSoul(talkId, responder);
+    const prior = outcomeWrites.get(soul) ?? Promise.resolve();
+    const result = prior.catch(() => undefined).then(() => run(soul));
+    outcomeWrites.set(soul, result);
+    try {
+      return await result;
+    } finally {
+      if (outcomeWrites.get(soul) === result) outcomeWrites.delete(soul);
+    }
+  }
 
   /** The Talk an event belongs to: a Talk version, an arrival of one, or an answer to one. */
   async function talkOfEvent(eventId: string, cache: Map<string, string>): Promise<string> {
@@ -244,10 +259,10 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
 
     /** They deleted their answer to my Talk: how I decided it goes too. */
     async clearOutcome(talkId: string, responder: string): Promise<void> {
-      await Promise.all([
-        store.put(outcomeSoul(talkId, responder), { outcome: null, version: null, responseId: null, respondedAt: null, receivedAt: null }),
-        putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: null }),
-      ]);
+      await withOutcome(talkId, responder, async (soul) => {
+        await store.put(soul, { outcome: null, version: null, responseId: null, respondedAt: null, receivedAt: null, talkVersionId: null });
+        await putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: null });
+      });
     },
 
     /**
@@ -283,20 +298,31 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
 
     /** How I decided someone's answer to my Talk. */
     async outcome(talkId: string, responder: string): Promise<OutcomeRecord | undefined> {
-      return readRecord(outcomeSoul(talkId, responder));
+      return withOutcome(talkId, responder, async (soul) => {
+        const map = souls.index(`outcome/${talkId}`);
+        const peer = key(responder);
+        const [record, indexed, directory] = await Promise.all([readRecord(soul), getKeyed(store, map, peer), store.get(map)]);
+        const bucket = keyedBucketSoul(map, peer);
+        if (indexed !== record?.outcome || (record && linkSoul(directory?.[bucket.slice(map.length + 1)]) !== bucket)) {
+          await putKeyed(store, map, { [peer]: record?.outcome ?? null });
+        }
+        return record;
+      });
     },
 
     async setOutcome(talkId: string, responder: string, record: OutcomeRecord): Promise<void> {
-      const previous = await readRecord(outcomeSoul(talkId, responder));
-      // A legacy scan lacks a response identity and observation time; it cannot safely replace
-      // a response already accepted through the identified live path.
-      if (previous?.receivedAt && !record.receivedAt) return;
-      const sameResponse = previous && previous.responseId === record.responseId && previous.version === record.version;
-      const saved = { ...record, receivedAt: sameResponse ? previous.receivedAt ?? null : record.receivedAt ?? null };
-      await Promise.all([
-        store.put(outcomeSoul(talkId, responder), { ...saved }),
-        putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: record.outcome }),
-      ]);
+      await withOutcome(talkId, responder, async (soul) => {
+        const previous = await readRecord(soul);
+        // A legacy scan cannot replace a reply already accepted through the identified live path.
+        if (previous?.receivedAt && (!record.receivedAt || compareResponse(previous, record) < 0)) return;
+        const sameResponse = previous && previous.responseId === record.responseId && previous.version === record.version;
+        await store.put(soul, {
+          ...record,
+          receivedAt: sameResponse ? previous.receivedAt ?? null : record.receivedAt ?? null,
+          talkVersionId: record.talkVersionId ?? (sameResponse ? previous.talkVersionId : undefined) ?? null,
+        });
+        await putKeyed(store, souls.index(`outcome/${talkId}`), { [key(responder)]: record.outcome });
+      });
     },
 
     /** Each answer to my Talk: responder → outcome. */
@@ -349,7 +375,7 @@ export function createExchangeIndex(store: NodeStore, options: { prefix?: string
   async function readRecord(soul: string): Promise<OutcomeRecord | undefined> {
     const node = await store.get(soul);
     if (!node || (node.outcome !== 'matched' && node.outcome !== 'ignored')) return undefined;
-    return { outcome: node.outcome, version: Number(node.version ?? 0), responseId: String(node.responseId ?? ''), respondedAt: String(node.respondedAt ?? ''), ...(typeof node.receivedAt === 'string' ? { receivedAt: node.receivedAt } : {}) };
+    return { outcome: node.outcome, version: Number(node.version ?? 0), responseId: String(node.responseId ?? ''), respondedAt: String(node.respondedAt ?? ''), ...(typeof node.receivedAt === 'string' ? { receivedAt: node.receivedAt } : {}), ...(typeof node.talkVersionId === 'string' ? { talkVersionId: node.talkVersionId } : {}) };
   }
 }
 

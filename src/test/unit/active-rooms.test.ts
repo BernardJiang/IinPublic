@@ -70,4 +70,11 @@ describe('room list (active Places)', () => {
     expect(unplaced.rooms.map((room) => room.roomId)).toEqual([LA, 'place_9.99_9.99_abcdefabcdef']);
     expect(unplaced.rooms[1]!.latitude).toBeUndefined();
   });
+
+  it('filters a busy district before taking its first page', () => {
+    const view = summarize({ sort: 'busiest', maxDistanceMeters: 3_000, limit: 1 });
+    expect(view.rooms.map((room) => room.roomId)).toEqual([CAFE]);
+    expect(view.hasMore).toBe(false);
+    expect(view.totalOnline).toBe(7);
+  });
 });

@@ -4,9 +4,10 @@ import { shownName } from './person-names';
 import { syncListBroadcastEffects } from './list-broadcast-effects';
 import type { MapBroadcastEvent } from './map-broadcast-effects';
 import { getEncounterLocation } from '../services/encounter-location';
-import type { ActiveRoomSort, ActiveRoomsView } from '../../shared/active-rooms';
+import type { ActiveRoomsView } from '../../shared/active-rooms';
 import { emptyPlaceRows, renderRoomListHeader, renderRoomListRow, roomListRows, type RoomListRow } from './room-list-view';
-import { getRoomListSort, setRoomListSort } from '../services/active-rooms-client';
+import { getNearbyPeopleSort, getRoomListSort, placeVisitTimes, setNearbyPeopleSort, setRoomListSort, type NearbyPeopleSort, type RoomListSort } from '../services/active-rooms-client';
+import { graphLatestEncounters } from '../services/graph-tab-projection';
 import { getActiveChatroomHierarchy, getFlatChatroomList, type FlatChatroomNode } from '../../shared/chatroom-hierarchy';
 import type { PeerRelationshipStats } from '../../shared/peer-summary-types';
 import { TECHSUPPORT_ROOT_USER_ID } from '../../shared/techsupport';
@@ -310,6 +311,8 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
       }).filter((row) => row.roomId !== deps.currentChatroom && row.memberCount > 0)
     : [];
   const placedPoint = getEncounterLocation();
+  const sort = getRoomListSort();
+  const visits = sort === 'recent-visit' ? placeVisitTimes(deps.currentUserId) ?? {} : undefined;
   const emptyPlaces = emptyPlaceRows(deps.customChatrooms, {
     t: deps.text,
     ...(selfPoint
@@ -320,12 +323,20 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     // phone's own count for a Place it left can be stale and hid the emptied Place (phone-path 01).
     memberCount: (roomId) => (deps.activeRooms ? 0 : deps.chatroomMemberCounts.get(roomId) || 0),
     placeIcon: () => PLACE_ICON,
+    ...(visits ? { visits } : {}),
   });
-  const sort = getRoomListSort();
   const nearbyPeople = (deps.nearbyMembers ?? [])
     .filter((member) => member.userId !== deps.currentUserId && member.userId !== TECHSUPPORT_ROOT_USER_ID);
-  const visibleRoomRows = [...roomRows, ...emptyPlaces];
-  const showRoomsSection = Boolean(currentNode || visibleRoomRows.length || deps.activeRooms?.hasMore);
+  const visibleRoomRows = visits
+    ? [...roomRows, ...emptyPlaces.map((row) => ({ ...row, presenceUnknown: !deps.activeRooms || deps.activeRooms.hasMore }))]
+      .filter((row) => visits[row.roomId])
+      .sort((a, b) => visits[b.roomId]! - visits[a.roomId]! || a.roomId.localeCompare(b.roomId))
+    : sort === 'busiest' ? roomRows : [...roomRows, ...emptyPlaces];
+  const showRoomsSection = Boolean(visits || currentNode || visibleRoomRows.length || deps.activeRooms?.hasMore);
+  const nearbySort = getNearbyPeopleSort();
+  const nearbyOptions = [
+    ['nearest', 'roomListSortNearest'], ['shared-tags', 'contactsSortSharedTags'], ['recent-encounter', 'nearbySortRecentlyMet'],
+  ] as const;
 
   const chatroomList = document.getElementById('chatroom-list');
   if (!chatroomList) return;
@@ -361,6 +372,9 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
     <div class="nearby-browser-list" data-testid="nearby-browser-list">
     <section class="chatroom-flat-section nearby-browser-people" data-testid="nearby-people-section" tabindex="-1" aria-label="${deps.escapeHtml(deps.text('chatroomNearbyName'))}">
       ${renderSelfRow(deps)}
+      ${nearbyPeople.length ? `<label class="room-list-sort">${deps.text('nearbyPeopleSort')}
+        <select id="nearby-people-sort">${nearbyOptions.map(([value, label]) => `<option value="${value}" ${value === nearbySort ? 'selected' : ''}>${deps.text(label)}</option>`).join('')}</select>
+      </label>` : ''}
       <div id="nearby-browser-members">
         ${nearbyPeople.length
           ? renderNearbyPersonRows(nearbyPeople, deps)
@@ -372,6 +386,7 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
         ${renderRoomListHeader(sort, deps.text, showRoomsSection)}
         ${currentNode ? renderRoomRow(currentNode, true) : ''}
         ${visibleRoomRows.map((row) => renderRoomListRow(row, deps.text, deps.escapeHtml)).join('')}
+        ${visits && !visibleRoomRows.length ? `<p class="chatroom-flat-empty">${deps.text('roomListNoKnownVisits')}</p>` : ''}
         ${deps.activeRooms?.hasMore ? `<button type="button" class="btn" id="room-list-more" data-testid="room-list-more">${deps.text('roomListShowMore')}</button>` : ''}
       </section>` : ''}
     </div>`;
@@ -381,8 +396,14 @@ export function renderChatroomList(deps: ChatroomsViewDeps): void {
   syncNearbyPagingActions(deps, nearbyPeople.length);
 
   document.getElementById('room-list-sort')?.addEventListener('change', (event) => {
-    setRoomListSort((event.currentTarget as HTMLSelectElement).value as ActiveRoomSort);
+    setRoomListSort((event.currentTarget as HTMLSelectElement).value as RoomListSort);
+    deps.renderChatroomList();
     deps.emit('activeRoomsQueryChanged', {});
+  });
+  document.getElementById('nearby-people-sort')?.addEventListener('change', (event) => {
+    setNearbyPeopleSort((event.currentTarget as HTMLSelectElement).value as NearbyPeopleSort);
+    deps.renderChatroomList();
+    document.getElementById('nearby-people-sort')?.focus();
   });
   document.getElementById('room-list-more')?.addEventListener('click', () => {
     deps.emit('activeRoomsQueryChanged', { showMore: true });
@@ -700,9 +721,13 @@ function renderNearbyPersonRows(members: readonly ChatroomMember[], deps: Chatro
   const similarity = similarityCounter();
   const similarityText = { alike: deps.text('contactsAlike'), mostAlike: deps.text('contactsMostAlike') };
   const text = personRowText(deps.text);
-  // The three most alike first; everyone else stays in the list's own order (nearest first).
-  const place = new Map(members.map((member, index) => [member, similarity(member.userId).rank || 1_000 + index]));
-  return [...members].sort((a, b) => place.get(a)! - place.get(b)!).map((member) => {
+  // The service's nearest-first order and eligibility stay intact for discovery and paging.
+  const sort = getNearbyPeopleSort();
+  const encounters = sort === 'recent-encounter' ? graphLatestEncounters(new Set(members.map((member) => member.userId))) : null;
+  const ordered = sort === 'nearest' ? members : [...members].sort((a, b) => encounters
+    ? (encounters.get(b.userId) ?? 0) - (encounters.get(a.userId) ?? 0)
+    : sharedTags(b.userId) - sharedTags(a.userId));
+  return ordered.map((member) => {
     const summary = summaries.get(member.userId);
     const isMatched = deps.matchedUserIds.has(member.userId);
     return personRowHtml({

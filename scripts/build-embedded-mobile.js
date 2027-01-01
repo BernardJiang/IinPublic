@@ -86,6 +86,18 @@ async function main() {
     sourcemap: true,
     logLevel: 'info',
     metafile: true,
+    plugins: [{
+      name: 'mobile-libp2p-noise',
+      setup(build) {
+        // iOS NodeMobile has no WebAssembly. Use Noise's own JavaScript implementation
+        // for the mobile bundle, while keeping libp2p's Node TCP and WebSocket transports.
+        build.onResolve({ filter: /^\.\/crypto\/index\.js$/ }, ({ importer, resolveDir }) => {
+          if (path.normalize(importer).endsWith(path.join('@chainsafe', 'libp2p-noise', 'dist', 'src', 'noise.js'))) {
+            return { path: path.join(resolveDir, 'crypto', 'index.browser.js') };
+          }
+        });
+      },
+    }],
     // Real bug found live 2026-09-23 (Huawei phone, every TechSupport delegate-grant/recovery-
     // anchor/FAQ-bundle verification silently failing): esbuild's CJS bundling of `gun/sea`
     // breaks its default-export interop — the bundled call site sees

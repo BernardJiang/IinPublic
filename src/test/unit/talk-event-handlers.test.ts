@@ -21,13 +21,14 @@ describe('registerTalkEventHandlers', () => {
       loadFullTalkByIdentity: jest.fn(),
       refreshIncoming: jest.fn(),
       applyStats: jest.fn(),
+      readResultActivity: jest.fn(),
       completeTalk: jest.fn(),
       syncBackgroundAgent: jest.fn(),
     });
     expect(names).toEqual([
       'sendTalkToUser', 'createTalk', 'seedStarterTalks', 'finalizeCaptureSession', 'updateTalk', 'withdrawTalk',
       'publishTalk', 'retractTalk', 'demandFullTalk', 'demandFullTalkByIdentity', 'loadTalkForEdit',
-      'needIncomingTalkClusters', 'needTalkStats', 'talkCompleted', 'answerQuestion',
+      'needIncomingTalkClusters', 'needTalkStats', 'needTalkResultActivity', 'needDashboardActivity', 'needTalkResultRevision', 'talkCompleted', 'answerQuestion',
     ]);
   });
 });
@@ -62,6 +63,7 @@ describe('Talk creation commands', () => {
       loadFullTalkByIdentity: jest.fn(),
       refreshIncoming: jest.fn(),
       applyStats: jest.fn(),
+      readResultActivity: jest.fn(),
       completeTalk: jest.fn(),
       syncBackgroundAgent: jest.fn(),
     });
@@ -116,6 +118,7 @@ describe('seedStarterTalks (spec §12.4)', () => {
       authorLocation: () => ({ latitude: 32.7157, longitude: -117.1611 }), publishMediaFile: jest.fn(), pinAttachments: jest.fn(), broadcastCreated,
       emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(), loadFullTalkByIdentity: jest.fn(), refreshIncoming: jest.fn(), applyStats: jest.fn(),
+      readResultActivity: jest.fn(),
       completeTalk: jest.fn(), syncBackgroundAgent: jest.fn(),
     });
     const drafts = starterTalkDrafts('en');
@@ -151,6 +154,7 @@ describe('seedStarterTalks (spec §12.4)', () => {
       authorLocation: () => undefined, publishMediaFile: jest.fn(), pinAttachments: jest.fn(), broadcastCreated: jest.fn(),
       emitLedger: jest.fn(), exchangeCurrentList: jest.fn(), schedulePublishedExchange: jest.fn(), retractTalk: jest.fn(), offerAttachments: jest.fn(),
       resolveFullTalk: jest.fn(), loadFullTalkByIdentity: jest.fn(), refreshIncoming: jest.fn(), applyStats: jest.fn(),
+      readResultActivity: jest.fn(),
       completeTalk: jest.fn(), syncBackgroundAgent: jest.fn(),
     });
     await handlers.seedStarterTalks!({ userId: 'u1', drafts: [{ title: 'x' }] });

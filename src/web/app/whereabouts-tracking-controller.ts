@@ -61,6 +61,7 @@ export class WhereaboutsTrackingController {
     nodeFollows?: () => boolean;
     partialText: () => string;
     approximateText: () => string;
+    summaryText?: NonNullable<MapDailyTrackSource['summaryText']>;
     dateLabel: () => string;
     erased: (count: number) => void;
     eraseFailed: () => void;
@@ -160,6 +161,7 @@ export class WhereaboutsTrackingController {
     return {
       partialText: this.deps.partialText(),
       approximateText: this.deps.approximateText(),
+      ...(this.deps.summaryText ? { summaryText: this.deps.summaryText } : {}),
       dateLabel: this.deps.dateLabel(),
       load: async (from, to) => {
         const empty = { points: [], complete: true };

@@ -37,6 +37,46 @@ test('captures, completes and verifies a local evidence record and detects stale
   assert.match(run('verify', '--repo', repo, '--manifest', forgedPath, '--snapshot', snapshot, ...artifacts).stderr, /does not match declared commit/);
 });
 
+test('binds a standalone package to an executed test and rejects a substituted package before launching it', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qualification-package-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repo = path.join(root, 'repo');
+  const snapshot = path.join(root, 'source');
+  const capture = path.join(root, 'capture.json');
+  const manifest = path.join(root, 'manifest.json');
+  const apk = path.join(root, 'fixture.apk');
+  const reports = path.join(root, 'reports');
+  const record = path.join(root, 'test.json');
+  const result = path.join(reports, 'result.txt');
+  fs.mkdirSync(repo);
+  fs.mkdirSync(reports);
+  git(repo, 'init');
+  fs.writeFileSync(path.join(repo, 'source'), 'build input');
+  git(repo, 'add', 'source');
+  git(repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'test');
+  assert.equal(run('capture', '--repo', repo, '--snapshot', snapshot, '--capture', capture).status, 0);
+  const outputArgs = ['--snapshot', snapshot, '--manifest', manifest, '--artifact', `apk=${apk}`];
+  const build = `require('fs').writeFileSync(${JSON.stringify(apk)}, Buffer.alloc(2 * 1024 * 1024 + 1, 3))`;
+  assert.equal(run('build', '--capture', capture, ...outputArgs, '--', process.execPath, '-e', build).status, 0);
+  const evidence = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  assert.equal(evidence.outputs.apk.entries[0].type, 'file');
+  const verification = ['--repo', repo, ...outputArgs, '--report', `reports=${reports}`];
+  const runTest = (target, name) => run('test', ...verification, '--record', target, '--use-artifact', name,
+    '--', process.execPath, '-e', `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(result)}, String(fs.readFileSync(process.env.IINPUBLIC_QUALIFICATION_ARTIFACT).at(-1)))`);
+  assert.equal(runTest(path.join(root, 'unknown.json'), 'missing').status, 1);
+  assert.equal(fs.existsSync(result), false);
+  assert.equal(runTest(record, 'apk').status, 0);
+  const saved = JSON.parse(fs.readFileSync(record, 'utf8'));
+  assert.deepEqual(saved.artifact, { name: 'apk', sha256: evidence.outputs.apk.sha256 });
+  assert.equal(fs.readFileSync(result, 'utf8'), '3');
+  assert.equal(run('verify-test', ...verification, '--record', record).status, 0);
+  fs.writeFileSync(apk, Buffer.alloc(2 * 1024 * 1024 + 1, 7));
+  const rejected = runTest(path.join(root, 'substituted.json'), 'apk');
+  assert.match(rejected.stderr, /Artifact differs/);
+  assert.equal(fs.readFileSync(result, 'utf8'), '3');
+  assert.match(run('verify-test', ...verification, '--record', record).stderr, /Artifact differs/);
+});
+
 test('runs a build in the snapshot and refuses a failed or source-mutating build', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qualification-build-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

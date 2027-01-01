@@ -92,17 +92,19 @@ test.describe('Nearby and Places list/map views', () => {
     await page!.evaluate(() => {
       (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource({
         dateLabel: 'Track date', partialText: 'Partial track', approximateText: 'Approximate area',
+        summaryText: ({ durationMs, distanceMeters }: { durationMs: number; distanceMeters: number }) =>
+          `${durationMs / 60_000} min · ${Math.round(distanceMeters)} m`,
         load: async (from: number) => ({
           complete: false,
           points: [true, true, false].map((precise, i) => ({
-            eventId: String(i), when: from + i * 60_000, latitude: 32.71 + i / 100, longitude: -117.16, precise,
+            eventId: String(i), when: from + i * 60_000, latitude: 32.71 + i / 1_000, longitude: -117.16, precise, accuracy: 10,
           })),
         }),
       });
     });
     await expect(map).toHaveAttribute('data-track-point-count', '3');
     await expect(map.getByLabel('Track date')).toBeVisible();
-    await expect(map.locator('.chatroom-map-track-coverage')).toHaveText('Partial track · Approximate area');
+    await expect(map.locator('.chatroom-map-track-coverage')).toHaveText('1 min · 111 m · Partial track · Approximate area');
     await page!.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setMapDailyTrackSource(null));
     await expect(map).toHaveAttribute('data-track-point-count', '0');
     await expect(map.getByLabel('Track date')).toHaveCount(0);

@@ -67,6 +67,14 @@ export function followGraphOpen(target: GraphOpen): void {
 }
 
 let bound = false;
+const replyCohorts = new WeakMap<HTMLElement, ReadonlySet<string>>();
+
+/** Keep exact respondent and reply IDs private to this interactive result. */
+export function setReplyCohort(root: HTMLElement, keys: ReadonlySet<string> | undefined): void {
+  root.toggleAttribute('data-reply-cohort', !!keys);
+  if (keys) replyCohorts.set(root, keys);
+  else replyCohorts.delete(root);
+}
 
 /** Capture phase: a number inside a row opens what it counts, not the row. */
 export function bindGraphOpen(): void {
@@ -79,7 +87,13 @@ export function bindGraphOpen(): void {
     event.preventDefault();
     // Followed from a row's long-press details: put them back into their row first.
     if (link.closest('#item-details-popup')) document.getElementById('close-item-details-popup')?.click();
-    followGraphOpen(JSON.parse(link.dataset.graphOpen!) as GraphOpen);
+    const target = JSON.parse(link.dataset.graphOpen!) as GraphOpen;
+    const root = link.closest<HTMLElement>('[data-reply-cohort]');
+    if (target.to === 'replies' && root) {
+      const keys = replyCohorts.get(root);
+      if (keys) target.scope.replyKeys = keys;
+    }
+    followGraphOpen(target);
   };
   document.addEventListener('click', follow, true);
   document.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') follow(event); }, true);

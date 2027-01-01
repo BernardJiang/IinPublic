@@ -48,6 +48,7 @@ export type FlatAnswerHistoryRecord = {
   locationRadiusMiles?: number;
   /** Set when the receiver's chatbot answered this talk with no user action (shown with 🤖). */
   answeredBy?: 'chatbot';
+  activity?: import('../../core/device-graph/sync/app-answers').AppAnswerRecord['activity'];
   items: FlatAnswerHistoryItem[];
 };
 

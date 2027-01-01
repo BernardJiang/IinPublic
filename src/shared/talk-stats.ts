@@ -25,6 +25,7 @@ export interface TalkResponseAnswer {
 
 export interface TalkResponse {
   responseId: string;
+  version?: number;
   talkId: string;
   talkType: TalkType;
   responderId: string;
@@ -34,10 +35,38 @@ export interface TalkResponse {
   outcome?: 'match' | 'ignore' | 'other';
   answerMode?: 'manual' | 'auto';
   chatroomId?: string;
+  placeName?: string;
   isTraveller?: boolean;
 }
 
 export type TimeBucket = 'day' | 'week' | 'month';
+
+/** Author-side counts and receipt coverage from the private graph outcome index. */
+export interface TalkStatsView {
+  responses: number;
+  matches: number;
+  ignores: number;
+  knownResponders?: number;
+  /** Local receipt times can be absent on legacy responses or outside the current sample. */
+  latestObservedAt?: number;
+  latestObservedKeys?: string[];
+  unknownReceiptCount?: number;
+}
+
+/** Only the open Results page requests the current reply identities for one Talk. */
+export interface TalkResultActivity extends TalkStatsView {
+  cohort?: Record<string, {
+    responseId: string;
+    version: number;
+    talkVersionId?: string;
+  }>;
+  cohortPending?: boolean;
+}
+
+/** A reply without a version is the first, as its recorded outcome says (`authorOutcomeFor`). */
+export function replyDetailKey(talkId: string, responderId: string, responseId: string, version = 1): string {
+  return JSON.stringify([talkId, responderId, responseId, version]);
+}
 
 export interface StatsSummary {
   talkId: string;
@@ -65,7 +94,7 @@ export interface StatsByTime {
 
 export interface StatsByRegion {
   talkId: string;
-  series: Array<{ region: string; count: number }>;
+  series: Array<{ region: string; count: number; roomId?: string }>;
 }
 
 export interface StatsByAnswer {
@@ -121,6 +150,8 @@ export interface StatsChatroomLocation {
   totalResponses: number;
   regions: Array<{
     region: string;
+    roomId?: string;
+    placeName?: string;
     count: number;
     matchCount: number;
     responseRate: number;
@@ -323,13 +354,14 @@ export function aggregateByTime(
 }
 
 export function aggregateByRegion(talkId: string, responses: TalkResponse[]): StatsByRegion {
-  const counts = new Map<string, number>();
+  const counts = new Map<string, StatsByRegion['series'][number]>();
   for (const r of responses) {
-    counts.set(r.region, (counts.get(r.region) ?? 0) + 1);
+    const key = JSON.stringify([r.chatroomId ?? '', r.chatroomId ? '' : r.region]);
+    const row = counts.get(key) ?? { count: 0, region: r.region, ...(r.chatroomId ? { roomId: r.chatroomId } : {}) };
+    row.count += 1;
+    counts.set(key, row);
   }
-  const series = Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .map(([region, count]) => ({ region, count }));
+  const series = [...counts.values()].sort((a, b) => b.count - a.count || a.region.localeCompare(b.region));
   return { talkId, series };
 }
 
@@ -419,6 +451,9 @@ export function aggregateChatroomLocationStats(
   const scoped = opts.talkId ? responses.filter((response) => response.talkId === opts.talkId) : responses;
   const minCohortSize = opts.minCohortSize ?? DEFAULT_STATS_PRIVACY_POLICY.minCohortSize;
   const byRegion = new Map<string, {
+    region: string;
+    roomId?: string;
+    placeName?: string;
     count: number;
     matchCount: number;
     localCount: number;
@@ -427,17 +462,20 @@ export function aggregateChatroomLocationStats(
 
   for (const response of scoped) {
     const region = response.chatroomId || response.region || 'unknown';
-    const current = byRegion.get(region) ?? { count: 0, matchCount: 0, localCount: 0, travellerCount: 0 };
+    const key = JSON.stringify([response.chatroomId ?? '', response.chatroomId ? '' : region]);
+    const current = byRegion.get(key) ?? { region, ...(response.chatroomId ? { roomId: response.chatroomId } : {}), ...(response.placeName ? { placeName: response.placeName } : {}), count: 0, matchCount: 0, localCount: 0, travellerCount: 0 };
     current.count += 1;
     if (response.outcome === 'match') current.matchCount += 1;
     if (response.isTraveller) current.travellerCount += 1;
     else current.localCount += 1;
-    byRegion.set(region, current);
+    byRegion.set(key, current);
   }
 
-  const regions = Array.from(byRegion.entries())
-    .map(([region, row]) => ({
-      region,
+  const regions = Array.from(byRegion.values())
+    .map((row) => ({
+      region: row.region,
+      ...(row.roomId ? { roomId: row.roomId } : {}),
+      ...(row.placeName ? { placeName: row.placeName } : {}),
       count: row.count,
       matchCount: row.matchCount,
       responseRate: scoped.length > 0 ? +((row.count * 100) / scoped.length).toFixed(2) : 0,

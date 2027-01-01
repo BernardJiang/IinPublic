@@ -30,7 +30,7 @@ export type KeptAfterErase = {
  */
 export const KEPT_SETTINGS = [
   // How the app looks and behaves.
-  'iinpublic_ui_language', 'iinpublic_color_scheme', 'iinpublic_text_color', 'iinpublic_distance_unit', 'iinpublic_room_list_sort',
+  'iinpublic_ui_language', 'iinpublic_color_scheme', 'iinpublic_text_color', 'iinpublic_distance_unit', 'iinpublic_room_list_sort', 'iinpublic_nearby_people_sort',
   'chatbotEnabled', 'iinpublic_auto_answer_scope', 'keepOldTalkOnEdit', 'iinpublic_match_collection_enabled_v1',
   'iinpublic_connectivity_settings_v1', 'iinpublic_nearby_wifi_direct', 'iinpublic_nearby_lan', 'iinpublic_nearby_cellular',
   'iinpublic_nearby_bluetooth', 'iinpublic_wifi_direct_link',

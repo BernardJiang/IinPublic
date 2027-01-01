@@ -61,9 +61,9 @@ describe.each(['web-worker', 'app-node'] as const)('%s device core', (host) => {
       const rows = await runtime.request({ name: 'graph.conversationMessages', conversationId: 'c', limit: 8 });
       expect(rows).toEqual([expect.objectContaining({ eventId: saved.eventIds.source, text: 'hello' })]);
       expect(changes).toEqual([
-        { revision: 1, targets: ['graphTab'] }, { revision: 2, targets: ['graphTab'] },
+        { revision: 1, targets: ['graphTab', 'answerHistory'] }, { revision: 2, targets: ['graphTab'] },
         { revision: 3, targets: ['*'], reset: true },
-        { revision: 4, targets: ['graphTab'] }, { revision: 5, targets: ['graphTab'] },
+        { revision: 4, targets: ['graphTab', 'answerHistory'] }, { revision: 5, targets: ['graphTab'] },
       ]);
       const first = await runtime.request({ name: 'graph.pull' }) as { seq: number };
       const polls = [1, 2].map(() => runtime.request({ name: 'graph.pull', ack: first.seq, waitMs: 20_000 }));

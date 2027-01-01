@@ -1,4 +1,5 @@
 import { applyMeAnswerFilter } from './answers-view';
+import { ensureGraphAnswerHistory, setGraphAnswerActivityIncluded } from './graph-answer-history';
 import {
   persistCreatorReplyFilterState,
   restoreCreatorReplyFilterState,
@@ -59,12 +60,19 @@ function applyAnswerFilter(deps: AppShellControlsDeps): void {
 }
 
 function bindAnswerFilters(deps: AppShellControlsDeps): void {
+  const refreshActivity = (): void => {
+    const sort = (document.getElementById('me-answer-sort') as HTMLSelectElement | null)?.value;
+    const usesActivity = sort === 'answer-changed' || sort === 'chatbot-count';
+    setGraphAnswerActivityIncluded(usesActivity);
+    if (usesActivity) void ensureGraphAnswerHistory().then((changed) => { if (changed) deps.displayAnswersList(); }).catch(() => undefined);
+  };
   document.querySelectorAll('.me-tag-state-checkbox').forEach((checkbox) => {
     checkbox.addEventListener('change', () => applyAnswerFilter(deps));
   });
   ['me-outcome-filter', 'me-answer-sort', 'me-answer-date-from', 'me-answer-date-to'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => applyAnswerFilter(deps));
   });
+  document.getElementById('me-answer-sort')?.addEventListener('change', refreshActivity);
   ['answers-search-input', 'me-answer-filter'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', () => applyAnswerFilter(deps));
   });
@@ -84,6 +92,7 @@ function bindAnswerFilters(deps: AppShellControlsDeps): void {
       if (input) input.value = value;
     }
     applyAnswerFilter(deps);
+    refreshActivity();
   });
 }
 
@@ -264,8 +273,11 @@ function bindBottomNavigation(deps: AppShellControlsDeps): void {
       if (!targetView) return;
       document.getElementById('broadcast-preamble-modal')?.remove();
       try { settingsStorage.setItem(LAST_TAB_KEY, targetView); } catch { /* optional */ }
-      navButtons.forEach((candidate) => candidate.classList.remove('active'));
-      button.classList.add('active');
+      navButtons.forEach((candidate) => {
+        candidate.classList.toggle('active', candidate === button);
+        if (candidate === button) candidate.setAttribute('aria-current', 'page');
+        else candidate.removeAttribute('aria-current');
+      });
       const settingsContent = document.getElementById('settings-content');
       // Still starting (no identity yet): open Settings anyway with an honest placeholder — leaving
       // the previous tab (e.g. the map) on screen made the tap look ignored. The real Settings
