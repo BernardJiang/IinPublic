@@ -138,6 +138,8 @@ type Neighbor = {
   connectedAt?: number;
   /** Taken along from the last room at this time; the other side has not greeted me in this one yet. */
   takenAlongAt?: number;
+  /** Device graph messages that came before their greeting (`markManifestReady` hands them on). */
+  early?: P2PMeshFrame[];
 };
 
 /** A live link of a room that one of us has left, kept in case we meet in the next one. */
@@ -193,6 +195,8 @@ const PERSONAL_GAVE_UP_COOLDOWN_MS = 5 * 60_000;
  */
 const PARKED_LINK_MS = 2 * 60_000;
 const PARKED_LINKS_MAX = 8;
+/** Messages kept from a neighbor that has not greeted me yet; the first ones matter most. */
+const EARLY_FRAMES_MAX = 50;
 /** A link taken along is built anew when the other side has not greeted me in this room by then. */
 const TAKEN_ALONG_CONFIRM_MS = 6_000;
 /** A greeting over a link set aside holds it as long as a knock does. */
@@ -820,9 +824,12 @@ export class PeerMeshService {
     this.manifestReadyPeerIds.add(userId);
     const neighbor = this.neighbors.get(userId);
     if (neighbor) delete neighbor.takenAlongAt;
+    const early = neighbor?.early;
+    if (early) delete neighbor.early;
     if (!neighbor || !isNeighborLive(neighbor)) return;
     console.info(`[mesh] neighbor ${userId.slice(0, 8)} ready ${Date.now() - (neighbor.connectedAt ?? Date.now())} ms after it connected`);
     this.notifyNeighborConnected(userId);
+    for (const frame of early ?? []) void this.handleLocalFrame(userId, frame);
   }
 
   private notifyNeighborReconnected(userId: string): void {
@@ -1545,14 +1552,18 @@ export class PeerMeshService {
       } else if (this.protocolManifestController) {
         if (!this.protocolManifestController.isRoomExchangeAllowed()) return;
         const localManifest = this.protocolManifestController.summary();
-        if (
-          !frame.protocolManifest
-          || frame.protocolManifest.networkId !== localManifest.networkId
-          || frame.protocolManifest.sequence !== localManifest.sequence
-          || frame.protocolManifest.manifestHash !== localManifest.manifestHash
-          || !this.manifestReadyPeerIds.has(fromUserId)
-        ) {
+        const sameManifest = frame.protocolManifest?.networkId === localManifest.networkId
+          && frame.protocolManifest.sequence === localManifest.sequence
+          && frame.protocolManifest.manifestHash === localManifest.manifestHash;
+        if (!sameManifest || !this.manifestReadyPeerIds.has(fromUserId)) {
           const neighbor = this.neighbors.get(fromUserId);
+          // Their side of a new connection was ready first: what they say at once (where they stand in
+          // my log, what they miss) came before their greeting and was lost, with no one to notice. It
+          // says itself that they follow the same manifest: it waits for the greeting (BUG-53).
+          if (sameManifest && neighbor && frame.kind === 'graph-gun' && frame.originUserId === fromUserId) {
+            const early = neighbor.early ??= [];
+            if (early.length < EARLY_FRAMES_MAX) { early.push(frame); this.rememberSeen(frame.msgId); }
+          }
           if (neighbor) void this.sendProtocolManifestSummary(neighbor);
           return;
         }

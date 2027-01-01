@@ -750,6 +750,47 @@ describe('PeerMeshService', () => {
     bob.leaveRoom();
   });
 
+  it('what a neighbor sends before it has greeted me waits for its greeting (BUG-53)', async () => {
+    const [alicePair, bobPair, k2, recovery] = await Promise.all(Array.from({ length: 4 }, () => SEA.pair())) as SeaSigningPair[];
+    const anchor = meshManifestAnchor(k2, recovery);
+    const users = { alice: { pub: alicePair.pub }, bob: { pub: bobPair.pub } };
+    const network = createFakeNetwork();
+    const heard: string[] = [];
+    const open = async (own: SeaSigningPair, localUserId: string, theirAnchor = anchor) => new PeerMeshService(mockGunService(own, users), {
+      apiBase: 'http://127.0.0.1:8080', localUserId, localStageName: localUserId, createSession: network.createSession,
+      protocolManifestController: await ProtocolManifestController.create({ anchor: theirAnchor, runtimePolicy: meshManifestRuntimePolicy }),
+      onGraphGun: (from, _pub, raw) => { heard.push(`${localUserId} heard ${raw} from ${from}`); },
+    });
+    const [alice, bob, stranger] = [await open(alicePair, 'alice'), await open(bobPair, 'bob'), await open(bobPair, 'bob', { ...anchor, manifestHash: portableSha256Hex('other rules') })];
+    const members = [{ userId: 'alice', stageName: 'Alice' }, { userId: 'bob', stageName: 'Bob' }];
+    await alice.joinRoom('global', members);
+    await bob.joinRoom('global', members);
+    await waitUntil(() => alice.getDiagnostics().manifestReadyNeighborCount === 1 && bob.getDiagnostics().manifestReadyNeighborCount === 1);
+
+    // Bob's side of a new connection: Alice's is ready first, and her question comes before her greeting.
+    const inner = bob as any;
+    inner.manifestReadyPeerIds.delete('alice');
+    const greet = inner.handleProtocolManifestSummary.bind(inner);
+    let letGreetingIn = (): void => undefined;
+    const greeting = new Promise<void>((resolve) => { letGreetingIn = resolve; });
+    inner.handleProtocolManifestSummary = async (...args: unknown[]) => { await greeting; return greet(...args); };
+    expect(await alice.sendGraphGun('bob', 'first')).toBe(true);
+    expect(await alice.sendGraphGun('bob', 'second')).toBe(true);
+    // One under other rules is not kept.
+    await stranger.joinRoom('global', []);
+    const foreign = await (stranger as any).buildFrame('graph-gun', { raw: 'other rules' }, { recipientUserId: 'alice', ttlHops: 1 });
+    const innerAlice = alice as any;
+    innerAlice.manifestReadyPeerIds.delete('bob');
+    await innerAlice.handleRemoteFrame('bob', foreign);
+    expect(heard).toEqual([]);
+    letGreetingIn();
+    await waitUntil(() => heard.length >= 2, 5_000, () => `heard: ${heard.join(' | ')}`);
+    innerAlice.markManifestReady('bob');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(heard).toEqual(['bob heard first from alice', 'bob heard second from alice']);
+    for (const mesh of [alice, bob, stranger]) mesh.leaveRoom();
+  });
+
   it('rejects a same-sequence checkpoint fork and does not exchange room traffic', async () => {
     const [alicePair, bobPair, k2, recovery] = await Promise.all([
       SEA.pair(),

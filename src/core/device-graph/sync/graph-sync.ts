@@ -240,6 +240,8 @@ export function createGraphSync(options: {
     processing?: Promise<void> | undefined; again?: boolean;
     /** A stalled log (an entry missing) is asked for again after this many ms. */
     retryMs?: number | undefined; retryTimer?: ReturnType<typeof setTimeout> | undefined;
+    /** The entry missing although later ones are here (lost, not on its way), and the one the retry is for. */
+    gap?: number | undefined; retryGap?: number | undefined;
     lastError?: string | undefined;
     /** Their entries that arrived and are not applied yet, by number (ciphertext). */
     pending: Map<number, string>;
@@ -1074,8 +1076,15 @@ export function createGraphSync(options: {
           return true;
         });
       } while (link.again && links.get(peerUserId) === link);
-      if (link.retryTimer) { clearTimeout(link.retryTimer); link.retryTimer = undefined; }
-      if (stalled && links.get(peerUserId) === link) {
+      // While the next entry may still be on its way, each frame that comes puts off asking again. Not so
+      // for a lost one: with a Talk every second or two it was never asked for again, and all that came
+      // after it waited until half a minute after the last one (BUG-53).
+      const gap = stalled ? link.gap : undefined;
+      const sameGap = gap !== undefined && gap === link.retryGap;
+      if (link.retryTimer && !sameGap) { clearTimeout(link.retryTimer); link.retryTimer = undefined; }
+      if (gap !== undefined && !sameGap) link.retryMs = undefined;
+      link.retryGap = gap;
+      if (stalled && !link.retryTimer && links.get(peerUserId) === link) {
         // An entry is missing (a frame lost) or could not be applied: ask again, backing off.
         link.retryMs = Math.min(30_000, (link.retryMs ?? 500) * 2);
         link.retryTimer = setTimeout(() => {
@@ -1085,7 +1094,7 @@ export function createGraphSync(options: {
           void catchUp(peerUserId);
         }, link.retryMs);
         (link.retryTimer as { unref?: () => void }).unref?.();
-      } else {
+      } else if (!stalled) {
         link.retryMs = undefined;
       }
     })().finally(() => { link.processing = undefined; });
@@ -1094,6 +1103,7 @@ export function createGraphSync(options: {
 
   /** Returns true when the log is stalled: they have more than I could apply. */
   async function readLog(peerUserId: string, link: Link): Promise<boolean> {
+    link.gap = undefined;
     const stateSoul = `${prefix}sync/in/${encodeURIComponent(peerUserId)}`;
     let state = await myInState(peerUserId);
     if (state.broken) return false;
@@ -1206,7 +1216,9 @@ export function createGraphSync(options: {
       await sendAck(peerUserId, link, next - 1, prev).catch(() => undefined);
     }
     if ((link.theirHead ?? -1) < next) return false;
-    // Something of theirs is missing: ask for it (once per entry, until the retry).
+    // Something of theirs is missing: ask for it (once per entry, until the retry). Frames keep their
+    // order, so an entry missing before others that are here is lost.
+    link.gap = link.pending.size ? next : undefined;
     if (!link.asked || link.asked.next !== next) await sendHello(peerUserId, link);
     return true;
   }

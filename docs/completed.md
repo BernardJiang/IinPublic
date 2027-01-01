@@ -2,6 +2,19 @@
 
 Last updated 2026-12-31
 
+<a id="bug-53"></a>
+## 2026-12-31 — A Talk lost on the way no longer holds up those after it (BUG-53; 1.0.532, not released)
+
+After a change of network, Talks from one side could wait for up to 36 seconds although the two phones were linked and everything sent arrived. A log of every message between the P30 and the PH-1 (eight series, seven leaves each) showed two faults that came together.
+
+- **The first question on a new link was thrown away.** When two people link up, each side first greets the other with the rules it follows, and what came before that greeting was dropped. So the side that was ready first lost its first message, the one that says
+  what it is missing: on 17 of 116 new links. Such a message now waits for the greeting, if it names the same rules (at most 50 of them).
+- **The question was not asked again while more Talks came.** Entries are taken in their order, so one that is missing holds up all after it. The receiver asks for it again after 1, 2, 4 … 30 seconds, but each Talk that came in began that wait anew and doubled
+  it. With a Talk every second or two it never ran out, and after the last one it lasted half a minute. In the series that showed it, everything from the P30 waited for 26 seconds. Now an entry missing *before others that are here* counts as lost, and nothing
+  puts off asking for it. One that may still be on its way is treated as before, so that a slow line does not get everything twice.
+- **Tests:** `graph-sync-missing-entry.test.ts` and `peer-mesh-service.test.ts`, each failing without its fix; the journey `stage2-two-user/98-lost-talk-while-others-come` (Bob sees the lost Talk while Alice is still sending; with the old code 25 more came and
+  none was shown). Not yet repeated on the two phones: they are in their night measurement.
+
 <a id="left-wifi-2026-12-31"></a>
 ## 2026-12-31 — A phone that leaves its Wi-Fi knows at once that the link is gone (BUG-52, second part; 1.0.531, not released)
 
@@ -16,7 +29,7 @@ Found while looking for the 15 seconds below: in a series of seven leaves the PH
 | 1.0.530 | 26 | up to 6.8 s | 2.0 to 10.0 s |
 | 1.0.531 | 31 | 0.5 to 0.9 s | 1.0 to 4.8 s |
 
-Often the link did not break at all, in both versions. In five of the seven series that ran to the end every Talk was there within about a second. In the other two nine Talks were missing at that moment; one of them was followed further, and they came 36 seconds later (BUG-53 in the TODO list).
+Often the link did not break at all, in both versions. In five of the seven series that ran to the end every Talk was there within about a second. In the other two nine Talks were missing at that moment; one of them was followed further, and they came 36 seconds later ([BUG-53](#bug-53)).
 
 - **Tests:** `mobile-data-just-up.test.ts` (nothing sent fails, and the link is given up within 0.3 s), `p2p-path-move.test.ts`; `native-app/64` and `65` and the phone-path journeys again.
 
