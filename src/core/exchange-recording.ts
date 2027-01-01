@@ -16,6 +16,7 @@ export type ExchangeInput = {
   meta?: {
     responseId?: string;
     version?: number;
+    talkVersionId?: string;
     respondedAt?: string;
     answers?: any[];
     direction?: 'sent' | 'received';
@@ -46,6 +47,7 @@ export function exchangeRecordFor(input: ExchangeInput): ExchangeRecord {
     ...(meta?.answers ? { answers: meta.answers } : {}),
     ...(meta?.responseId ? { responseId: meta.responseId } : {}),
     ...(meta?.version !== undefined ? { version: meta.version } : {}),
+    ...(meta?.talkVersionId ? { talkVersionId: meta.talkVersionId } : {}),
     ...(meta?.respondedAt ? { respondedAt: meta.respondedAt } : {}),
     ...(input.collectionTag || {}),
   } as ExchangeRecord;
@@ -66,6 +68,7 @@ export function authorOutcomeFor(input: ExchangeInput): { talkId: string; respon
       responseId: input.meta?.responseId ?? `resp_${input.talkId}_${input.peerId}`,
       respondedAt: input.meta?.respondedAt ?? input.nowIso,
       ...(input.meta?.responseId ? { receivedAt: input.nowIso } : {}),
+      ...(input.meta?.talkVersionId ? { talkVersionId: input.meta.talkVersionId } : {}),
     },
   };
 }

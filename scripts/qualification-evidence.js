@@ -27,7 +27,7 @@ function parseArgs(args) {
       if (at < 1 || at === value.length - 1 || Object.hasOwn(group, name)) throw new Error('Invalid or duplicate named path');
       Object.defineProperty(group, name, { value: value.slice(at + 1), enumerable: true });
     } else {
-      if (!['--repo', '--revision', '--snapshot', '--capture', '--manifest', '--record', '--playwright-json'].includes(key) || Object.hasOwn(options, key)) throw new Error(`Unknown or duplicate option ${key}`);
+      if (!['--repo', '--revision', '--snapshot', '--capture', '--manifest', '--record', '--playwright-json', '--use-artifact'].includes(key) || Object.hasOwn(options, key)) throw new Error(`Unknown or duplicate option ${key}`);
       options[key] = value;
     }
   }
@@ -76,6 +76,7 @@ function playwrightSummary(filename, reports) {
 function main(args) {
   const action = args.shift();
   const { options, command } = parseArgs(args);
+  if (options['--use-artifact'] && action !== 'test') throw new Error('--use-artifact requires the test action');
   if (action === 'capture') {
     requireOptions(options, ['--repo', '--snapshot', '--capture']);
     if (command.length || Object.keys(options.artifacts).length || Object.keys(options.dependencies).length || Object.keys(options.reports).length || options['--manifest'] || options['--record'] || options['--playwright-json']) throw new Error('Unexpected capture arguments');
@@ -121,7 +122,7 @@ function main(args) {
     if (command.length || options['--capture'] || options['--revision'] || options['--record'] || options['--playwright-json'] || Object.keys(options.reports).length) throw new Error('Unexpected verify arguments');
     const manifest = JSON.parse(fs.readFileSync(options['--manifest'], 'utf8'));
     verifyEvidence(options, manifest);
-    console.log('Measured source and artifact trees match the manifest and committed archive');
+    console.log('Measured source and artifacts match the manifest and committed archive');
   } else if (action === 'test') {
     requireOptions(options, ['--repo', '--snapshot', '--manifest', '--record']);
     if (!command.length || options['--capture'] || options['--revision'] || !Object.keys(options.reports).length) throw new Error('A test command and report directories are required');
@@ -142,9 +143,15 @@ function main(args) {
     const manifest = JSON.parse(manifestBytes);
     verifyEvidence(options, manifest);
     const manifestSha256 = crypto.createHash('sha256').update(manifestBytes).digest('hex');
+    const artifactName = options['--use-artifact'];
+    if (artifactName && !Object.hasOwn(manifest.outputs, artifactName)) throw new Error('Selected test artifact is absent from the manifest');
+    const artifact = artifactName ? { name: artifactName, sha256: manifest.outputs[artifactName].sha256 } : undefined;
+    const env = { ...process.env };
+    delete env.IINPUBLIC_QUALIFICATION_ARTIFACT;
+    if (artifact) env.IINPUBLIC_QUALIFICATION_ARTIFACT = path.resolve(options.artifacts[artifact.name]);
     const launcher = measureExecutable(command[0], options['--snapshot']);
     const startedAt = new Date().toISOString();
-    const result = spawnSync(launcher.path, command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit' });
+    const result = spawnSync(launcher.path, command.slice(1), { cwd: options['--snapshot'], stdio: 'inherit', env });
     const finishedAt = new Date().toISOString();
     let integrity = 'verified';
     let reports = {};
@@ -162,6 +169,7 @@ function main(args) {
     const record = { version: 1, manifestSha256, command, launcher: launcher.measurement,
       platform: process.platform, arch: process.arch, osRelease: os.release(), evidenceNode: process.version,
       startedAt, finishedAt, exitCode: result.status, signal: result.signal, integrity, result: passed ? 'passed' : 'failed', reports,
+      ...(artifact ? { artifact } : {}),
       ...(summary ? { summary } : {}) };
     console.log(`Test evidence SHA-256 ${writeManifest(options['--record'], record)} (${record.result})`);
     if (!passed) process.exitCode = 1;
@@ -179,6 +187,9 @@ function main(args) {
       || !record.reports || !names.length || JSON.stringify(names) !== JSON.stringify(Object.keys(record.reports).sort())) throw new Error('Invalid or failed test record');
     if (JSON.stringify(measureExecutable(record.command[0], options['--snapshot']).measurement) !== JSON.stringify(record.launcher)) throw new Error('Test launcher differs');
     verifyEvidence(options, manifest);
+    if (record.artifact !== undefined && (!record.artifact || typeof record.artifact.name !== 'string'
+      || !Object.hasOwn(manifest.outputs, record.artifact.name)
+      || record.artifact.sha256 !== manifest.outputs[record.artifact.name].sha256)) throw new Error('Test artifact binding differs');
     for (const name of names) {
       if (!validMeasurement(record.reports[name]) || measureQualificationTree(options.reports[name]).sha256 !== record.reports[name].sha256) throw new Error(`Test report differs: ${name}`);
     }

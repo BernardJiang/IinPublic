@@ -1,4 +1,5 @@
 import { applyMeAnswerFilter } from './answers-view';
+import { ensureGraphAnswerHistory, setGraphAnswerActivityIncluded } from './graph-answer-history';
 import {
   persistCreatorReplyFilterState,
   restoreCreatorReplyFilterState,
@@ -59,12 +60,19 @@ function applyAnswerFilter(deps: AppShellControlsDeps): void {
 }
 
 function bindAnswerFilters(deps: AppShellControlsDeps): void {
+  const refreshActivity = (): void => {
+    const sort = (document.getElementById('me-answer-sort') as HTMLSelectElement | null)?.value;
+    const usesActivity = sort === 'answer-changed' || sort === 'chatbot-count';
+    setGraphAnswerActivityIncluded(usesActivity);
+    if (usesActivity) void ensureGraphAnswerHistory().then((changed) => { if (changed) deps.displayAnswersList(); }).catch(() => undefined);
+  };
   document.querySelectorAll('.me-tag-state-checkbox').forEach((checkbox) => {
     checkbox.addEventListener('change', () => applyAnswerFilter(deps));
   });
   ['me-outcome-filter', 'me-answer-sort', 'me-answer-date-from', 'me-answer-date-to'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', () => applyAnswerFilter(deps));
   });
+  document.getElementById('me-answer-sort')?.addEventListener('change', refreshActivity);
   ['answers-search-input', 'me-answer-filter'].forEach((id) => {
     document.getElementById(id)?.addEventListener('input', () => applyAnswerFilter(deps));
   });
@@ -84,6 +92,7 @@ function bindAnswerFilters(deps: AppShellControlsDeps): void {
       if (input) input.value = value;
     }
     applyAnswerFilter(deps);
+    refreshActivity();
   });
 }
 

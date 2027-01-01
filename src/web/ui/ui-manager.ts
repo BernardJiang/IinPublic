@@ -88,6 +88,7 @@ import {
 } from './conversation-detail-view';
 import { connectivityDiagnosticsText, type ConnectivityDiagnostics } from './connectivity-settings';
 import {
+  getMyTalk,
   getMyTalks,
   readMyTalks, type MyTalkEntry, type MyTalkMap,
 } from './my-talks-storage';
@@ -163,6 +164,9 @@ import {
 import { displayIncomingTalk as displayIncomingTalkImpl } from './incoming-talk-notification';
 import { fetchDownloadManifest, renderDownloadAppSectionBody, type AppDownloadTextDeps } from './app-download';
 import { showSurveyStatisticsDialog } from './survey-statistics-dialog';
+import type { TalkStatsView } from '../../shared/talk-stats';
+import { hasUnreviewedReplies, markRepliesReviewed } from './talk-reply-review';
+import { readExchangesForTalk } from '../services/exchange-view';
 import { showEditProfileDialog as openEditProfileDialog } from './edit-profile-dialog';
 import { refreshStorageInspector as renderStorageInspector } from './storage-inspector';
 import { refreshOwnCredit } from './credit-view';
@@ -184,7 +188,6 @@ import type { MapUserDotSource } from './chatroom-map-view';
 import { deviceUiLanguage, languageOptionLabel, uiLanguageFromProfile, uiText, type UiTranslationKey } from './ui-translations';
 import {
   deriveLocalCreatorReplies,
-  readLocalTalkExchanges,
 } from '../services/local-peer-derivation';
 import { getTalkIntakeFilters } from './talk-intake-filters';
 import { renderChatroomMessage } from './chatroom-message-view';
@@ -265,7 +268,7 @@ export class UIManager extends EventEmitter {
   private talksShowIncoming = true;
   private talksShowOutgoing = true;
   private talksEnabledTypes = new Set<string>(['tag', 'flow', 'survey', 'route']);
-  private talksOutSortMode: 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title' = 'recent';
+  private talksOutSortMode: 'attention' | 'recent' | 'oldest' | 'latest-reply' | 'matches' | 'responses' | 'match-rate' | 'weighted' | 'title' = 'attention';
   private talksQuery = '';
   private talksCompletionFilter: 'all' | 'unanswered' | 'answered' | 'ignored' = 'unanswered';
   private talksOutcomeFilter: 'all' | 'match' | 'mismatch' = 'all';
@@ -321,7 +324,7 @@ export class UIManager extends EventEmitter {
   private expandedChatrooms = new Set<string>();
   private matchedUserIds: Set<string> = new Set(); // Users who matched with me (for green indicator)
   // private newMatchesCount: number = 0; // TODO: implement match count tracking
-  private talkStatsMap: Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }> = {};
+  private talkStatsMap: Record<string, TalkStatsView> = {};
   private creatorReplyRows: CreatorReplyRow[] = [];
   private creatorReplyVisibleCount = CREATOR_REPLY_PAGE_SIZE;
   /** §M1: when set (via showCreatorRepliesForTalk), scopes #creator-replies-panel to one talk. */
@@ -377,7 +380,7 @@ export class UIManager extends EventEmitter {
     if (!talkId) return 0;
     const stats = this.talkStatsMap[talkId];
     if (stats?.responses) return stats.responses;
-    return readLocalTalkExchanges().filter((exchange) => exchange.talkId === talkId && exchange.direction !== 'received').length;
+    return readExchangesForTalk(talkId).filter((exchange) => exchange.direction !== 'received').length;
   }
 
   private formatUiDate(date: Date): string {
@@ -1113,6 +1116,11 @@ export class UIManager extends EventEmitter {
     this.chatroomShell().renderChatroomList();
     this.refreshStatusLinks();
   }
+  refreshChatroomBrowseList(): void {
+    if (this.chatroomBrowseMode === 'list' && !this.chatroomsDetailRoomId && document.getElementById('chatrooms-view')?.classList.contains('active')) {
+      this.renderChatroomList();
+    }
+  }
   showChatroomDetail(chatroomId: string): void {
     this.chatroomShell().showChatroomDetail(chatroomId);
   }
@@ -1163,12 +1171,22 @@ export class UIManager extends EventEmitter {
   setMapTalkConnections(talks: ReadonlyMap<string, readonly string[]>): void { this.chatroomShell().setMapTalkConnections(talks); }
   setNearbyGroup(group: { group: number; exhausted: boolean; pageable?: boolean; hasMore?: boolean } | null): void { this.chatroomShell().setNearbyGroup(group); }
 
-  /** Redraws the Talks list; a burst of calls shares one redraw (`adaptiveRedraw`). */
-  readonly displayTalksList: () => void = adaptiveRedraw(() => withLocalReadScope(() => this.displayTalksListNow()), 250, Date.now,
+  private requestStatsOnTalksRedraw = false;
+  private readonly redrawTalksList = adaptiveRedraw(() => {
+    const requestStats = this.requestStatsOnTalksRedraw;
+    this.requestStatsOnTalksRedraw = false;
+    withLocalReadScope(() => this.displayTalksListNow(requestStats));
+  }, 250, Date.now,
     () => typeof document !== 'undefined' && !!document.querySelector('#talks-list [data-decided]'),
     () => typeof document === 'undefined' || document.getElementById('talks-view')?.classList.contains('active') !== false);
 
-  private displayTalksListNow(): void {
+  /** A normal redraw refreshes the graph stats. Applying stats alone only repaints the rows. */
+  readonly displayTalksList = (): void => {
+    this.requestStatsOnTalksRedraw = true;
+    this.redrawTalksList();
+  };
+
+  private displayTalksListNow(requestStats: boolean): void {
     displayTalksListView({
       currentUser: this.currentUser,
       currentLocation: this.currentLocation,
@@ -1219,41 +1237,15 @@ export class UIManager extends EventEmitter {
       emit: (event, payload) => this.emit(event, payload),
       persistTalksTabState: () => this.persistTalksTabState(),
       getTalksGestureSuppressClickUntil: () => this.talksGestureSuppressClickUntil,
-    });
+    }, requestStats);
     this.refreshStatusLinks();
   }
 
-  setTalkStats(statsMap: Record<string, { responses: number; matches: number; ignores: number; knownResponders?: number; latestObservedAt?: number; unknownReceiptCount?: number }>): void {
-    const orderDependsOnStats = !['recent', 'oldest', 'title'].includes(this.talksOutSortMode);
-    const changed = JSON.stringify(statsMap) !== JSON.stringify(this.talkStatsMap);
-    this.talkStatsMap = { ...statsMap };
-    const talksList = document.getElementById('talks-list');
-    if (talksList) {
-      Object.entries(statsMap).forEach(([talkId, stats]) => {
-        const row = talksList.querySelector(`.talk-list-item[data-talk-id="${talkId}"][data-role="created"],
-          .talk-list-item[data-talk-id="${talkId}"][data-role="copied"]`) as HTMLElement | null;
-        const statsEl = row?.querySelector('.talk-item-stats') as HTMLElement | null;
-        const activityEl = row?.querySelector('.talk-item-observed-activity') as HTMLElement | null;
-        if (activityEl) {
-          activityEl.textContent = stats.knownResponders === undefined ? ''
-            : this.tf('talksKnownResponders', { count: stats.knownResponders }) + (stats.latestObservedAt
-              ? ` · ${this.tf(stats.unknownReceiptCount ? 'talksLatestKnownReceivedPartial' : 'talksLatestKnownReceived', { date: new Date(stats.latestObservedAt).toLocaleString() })}`
-              : stats.knownResponders > 0 ? ` · ${this.t('talksLatestReceivedUnknown')}` : '');
-        }
-        if (statsEl) {
-          const matchRate = stats.responses > 0 ? Math.round((stats.matches / stats.responses) * 100) : 0;
-          const mismatches = Math.max(0, stats.responses - stats.matches - stats.ignores);
-          statsEl.textContent = this.tf('talksStats', {
-            responses: stats.responses,
-            matches: stats.matches,
-            mismatches,
-            ignores: stats.ignores,
-            rate: matchRate,
-          });
-        }
-      });
+  setTalkStats(statsMap: Record<string, TalkStatsView>): void {
+    if (JSON.stringify(statsMap) !== JSON.stringify(this.talkStatsMap)) {
+      this.talkStatsMap = { ...statsMap };
+      this.redrawTalksList();
     }
-    if (changed && orderDependsOnStats) this.displayTalksList();
     this.syncStatusBarMatchCount();
   }
 
@@ -1745,6 +1737,7 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       myTalks: () => this.getMyTalks(),
+      readActivity: (talkIds, isOpen, show) => this.emit('needDashboardActivity', { talkIds, isOpen, show }),
     };
   }
 
@@ -2198,15 +2191,46 @@ export class UIManager extends EventEmitter {
     });
   }
 
-  /**
-   * Survey creators: show aggregated response counts from local exchange history (STAT-01).
-   * Since P0 Step 7 removed server-side stats, all aggregation is client-local.
-   */
+  /** Show the graph-backed activity and the reply details available on this device. */
+  refreshOpenTalkResults?: () => void;
+
   private showSurveyStatsDialog(talkId: string): void {
+    const entry = getMyTalk(talkId);
+    const initialActivity = this.talkStatsMap[talkId];
+    const owner = entry?.role === 'created' || entry?.role === 'copied';
+    const exchanges = readExchangesForTalk(talkId);
+    const archived = !entry && exchanges.some((row) => row.direction !== 'received');
+    const viewer = this.currentUserId;
     showSurveyStatisticsDialog({
       talkId,
-      entry: this.getMyTalks()[talkId],
-      exchanges: readLocalTalkExchanges(),
+      entry,
+      exchanges,
+      readExchanges: () => readExchangesForTalk(talkId),
+      activity: initialActivity,
+      allowLegacyEmptyCohort: archived,
+      readRevision: (versionId, show) => this.emit('needTalkResultRevision', { talkId, versionId, show }),
+      hasUnreviewed: (stats) => hasUnreviewedReplies(viewer, talkId, stats),
+      review: (stats) => {
+        markRepliesReviewed(viewer, talkId, stats);
+        this.redrawTalksList();
+      },
+      ...(owner || archived ? { readActivity: (isOpen, show) => {
+        let generation = 0;
+        const refresh = (): void => {
+          if (!isOpen() || viewer !== this.currentUserId) {
+            if (this.refreshOpenTalkResults === refresh) delete this.refreshOpenTalkResults;
+            return;
+          }
+          const reading = ++generation;
+          this.emit('needTalkResultActivity', {
+            talkId,
+            isOpen: () => isOpen() && reading === generation && viewer === this.currentUserId,
+            show,
+          });
+        };
+        this.refreshOpenTalkResults = refresh;
+        refresh();
+      } } : {}),
       text: (key) => this.t(key),
       formatText: (key, values) => this.tf(key, values),
       downloadCsv: (filename, csvBody) => this.downloadSurveyCsv(filename, csvBody),

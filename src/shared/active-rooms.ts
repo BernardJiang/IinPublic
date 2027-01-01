@@ -65,6 +65,7 @@ export function summarizeActiveRooms(input: {
   /** A Place's public pin and name. */
   placeOf: (roomId: string) => { name: string; latitude?: number; longitude?: number } | undefined;
   origin?: { latitude: number; longitude: number };
+  maxDistanceMeters?: number;
   offset?: number;
   limit?: number;
   /** Always included (first) even when empty: the viewer's own room. */
@@ -91,6 +92,8 @@ export function summarizeActiveRooms(input: {
       summary.distanceMeters = Math.round(metersBetween(input.origin, at));
       summary.bearingDegrees = Math.round(bearingDegrees(input.origin, at));
     }
+    if (input.maxDistanceMeters !== undefined && room.roomId !== input.currentRoomId
+      && (summary.distanceMeters === undefined || summary.distanceMeters > input.maxDistanceMeters)) continue;
     summaries.push(summary);
   }
   const sort = input.sort ?? 'nearest';

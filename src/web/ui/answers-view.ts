@@ -10,8 +10,9 @@ import { isNearbyRoomId } from '../../shared/nearby-rooms';
 import { shortWhen } from './short-when';
 import { syncFilterSummary } from './filter-summary';
 import { bindGraphLinks, clearMeFocus, getMeFocus, openContactsTopic, peopleForTopic, peopleLinkHtml, placeLinkHtml, placesOf, syncFocusChip, tagFaceHtml, tagText, talksLinkHtml } from './graph-focus';
+import { graphOpenAttrs } from './graph-open';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
-import { refreshGraphAnswerHistory } from './graph-answer-history';
+import { ensureGraphAnswerHistory } from './graph-answer-history';
 import { answerModeOf, refreshRememberedAnswers, refreshRememberedAnswersAfterChange, type AnswerMode } from './remembered-answers';
 
 /** TODO §R3: first-chunk size for the Me tab's Answers list, same precedent as R1/R2. */
@@ -89,6 +90,8 @@ type AnswerVariant = {
   answerCounter?: number;
   /** The receiver's chatbot answered this talk with no user action (FlatAnswerHistoryRecord.answeredBy). */
   answeredByChatbot?: boolean;
+  chatbotAt?: number;
+  changed?: { when: number; earlierChoices: string[] };
 };
 
 /** One row: a question and one answer of mine to it, with every Talk in which I gave it (owner,
@@ -218,6 +221,10 @@ function buildQuestionGroups(deps: AnswersViewDeps): AnswerQuestionGroup[] {
         language,
         ...(record.locationRadiusMiles != null ? { locationRadiusMiles: record.locationRadiusMiles } : {}),
         ...(record.answeredBy === 'chatbot' ? { answeredByChatbot: true } : {}),
+        ...(record.activity ? {
+          chatbotAt: record.activity.chatbotAt[JSON.stringify([item.questionId, item.answerId])] ?? 0,
+          ...(record.activity.changes[item.questionId] ? { changed: record.activity.changes[item.questionId] } : {}),
+        } : {}),
       });
     });
   }
@@ -370,7 +377,7 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
   if (!container) return;
   const renderSeq = ++answersRenderSeq;
   // The graph's answers are read after drawing; a change draws the list again.
-  void refreshGraphAnswerHistory().then((changed) => {
+  void ensureGraphAnswerHistory().then((changed) => {
     if (changed) answersChanged = true;
     if (changed && renderSeq === answersRenderSeq && document.getElementById('answers-content')) displayAnswersList(deps);
   }, () => undefined);
@@ -505,10 +512,20 @@ export function displayAnswersList(deps: AnswersViewDeps): void {
           <div class="qa-line answer-line is-answer"><span class="answer-main answer-text">→ ${deps.escapeHtml(answerText)}${marks}${contextHtml}</span>${endHtml}</div>`;
       // For the two chatbot sort orders: the Talks in which the chatbot gave this answer for me.
       const byChatbot = group.variants.filter((variant) => variant.answeredByChatbot);
+      const cutoff = Date.now() - 30 * 86_400_000;
+      const chatbotTalkIds = [...new Set(group.variants.filter((variant) =>
+        (variant.chatbotAt ?? (variant.answeredByChatbot ? variant.answeredAt : 0)) >= cutoff)
+        .map((variant) => variant.talkId))];
+      const chatbotTalkCount = chatbotTalkIds.length;
+      const countLabel = deps.text('meChatbotUseCount').replace('{count}', String(chatbotTalkCount));
+      const changed = group.variants.reduce<AnswerVariant['changed']>((latest, variant) =>
+        variant.changed && (!latest || variant.changed.when > latest.when) ? variant.changed : latest, undefined);
       return `
         <div class="answer-question-item answer-talk-item${primary.answeredByChatbot ? ' answer-answered-by-chatbot' : ''}" data-row-key="${deps.escapeHtml(group.key)}" data-question-id="${deps.escapeHtml(group.questionId)}" data-pin-id="${deps.escapeHtml(pinKey)}" data-talk-ids="${deps.escapeHtml(talkIds.join(' '))}" data-tag-state="${tagState}" data-outcome="${deps.escapeHtml(primary.outcome)}" data-answered-at="${primary.answeredAt}" data-chatbot-use-count="${byChatbot.length}" data-chatbot-last-used-at="${Math.max(0, ...byChatbot.map((variant) => variant.answeredAt))}" data-answer="${deps.escapeHtml(primary.choice)}" data-answer-text="${deps.escapeHtml(primary.choice.toLowerCase())}" data-search-text="${deps.escapeHtml(searchText)}" data-context-count="${contexts.length}" data-talk-id="${deps.escapeHtml(primary.talkId)}" data-talk-title="${deps.escapeHtml(primary.talkTitle)}" data-answer-question-id="${deps.escapeHtml(primary.questionId)}" data-has-senders="${primary.senderIds.length > 0 ? '1' : '0'}" data-people-count="${people.length}" data-topic="${deps.escapeHtml(group.prompt)}"${people.length > 0 ? ' style="cursor:pointer;"' : ''}>
           ${pinned ? `<span class="list-pin-badge" data-testid="answer-pin-badge" role="img" title="${deps.escapeHtml(pinLabel)}" aria-label="${deps.escapeHtml(pinLabel)}">📌</span>` : ''}
           ${bodyHtml}
+          <span hidden data-me-activity-count="${chatbotTalkCount}" ${chatbotTalkCount ? graphOpenAttrs({ to: 'myAnswers', label: countLabel, talkIds: chatbotTalkIds }) : ''}>${deps.escapeHtml(countLabel)}</span>
+          ${changed ? `<span hidden data-me-changed-at="${changed.when}">${deps.escapeHtml(deps.text('mePreviousChoice').replace('{choice}', changed.earlierChoices.join(' · ')))}</span>` : ''}
         </div>
       `;
     };
@@ -546,6 +563,11 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
   const query = ((document.getElementById('answers-search-input') as HTMLInputElement | null)?.value || '').trim().toLowerCase();
   const outcome = (document.getElementById('me-outcome-filter') as HTMLSelectElement | null)?.value || 'all';
   const sort = (document.getElementById('me-answer-sort') as HTMLSelectElement | null)?.value || 'answered-desc';
+  const coverage = document.getElementById('me-activity-coverage');
+  if (coverage) {
+    coverage.textContent = t('meActivityCoverage');
+    coverage.hidden = sort !== 'answer-changed' && sort !== 'chatbot-count';
+  }
   const answerQuery = ((document.getElementById('me-answer-filter') as HTMLInputElement | null)?.value || '').trim().toLowerCase();
   const fromDate = (document.getElementById('me-answer-date-from') as HTMLInputElement | null)?.value || '';
   const toDate = (document.getElementById('me-answer-date-to') as HTMLInputElement | null)?.value || '';
@@ -566,6 +588,10 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
       : matchesTagState && matchesQuery && matchesAnswer && matchesDate
         && (outcome === 'all' || item.dataset.outcome === outcome);
     item.style.display = visible ? 'flex' : 'none';
+    const activity = item.querySelector<HTMLElement>('[data-me-activity-count]');
+    if (activity) activity.hidden = sort !== 'chatbot-count';
+    const previous = item.querySelector<HTMLElement>('[data-me-changed-at]');
+    if (previous) previous.hidden = sort !== 'answer-changed';
     if (visible) visibleCount += 1;
   });
 
@@ -583,7 +609,8 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
     const rank = (item: HTMLElement): number => {
       if (sort === 'answered-asc') return Number(item.dataset.answeredAt || 0);
       if (sort === 'chatbot-recent') return -Number(item.dataset.chatbotLastUsedAt || 0);
-      if (sort === 'chatbot-count') return -Number(item.dataset.chatbotUseCount || 0);
+      if (sort === 'chatbot-count') return -Number(item.querySelector<HTMLElement>('[data-me-activity-count]')?.dataset.meActivityCount ?? 0);
+      if (sort === 'answer-changed') return -Number(item.querySelector<HTMLElement>('[data-me-changed-at]')?.dataset.meChangedAt ?? 0);
       return -Number(item.dataset.answeredAt || 0);
     };
     // docs/TODO.md §LL.2 follow-up: rows live directly under the single flat `#answers-list`
@@ -593,7 +620,7 @@ export function applyMeAnswerFilter(t: (key: UiTranslationKey) => string): void 
       const aPinned = pinnedAnswerIds.has(String(a.dataset.pinId || ''));
       const bPinned = pinnedAnswerIds.has(String(b.dataset.pinId || ''));
       if (aPinned !== bPinned) return aPinned ? -1 : 1;
-      return rank(a) - rank(b);
+      return rank(a) - rank(b) || Number(b.dataset.answeredAt ?? 0) - Number(a.dataset.answeredAt ?? 0);
     });
     if (sorted.some((row, index) => row !== rows[index])) sorted.forEach((row) => list.appendChild(row));
   }

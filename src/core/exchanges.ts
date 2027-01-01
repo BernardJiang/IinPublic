@@ -18,6 +18,7 @@ export type ExchangeRecord = {
   date: string;
   responseId?: string;
   version?: number;
+  talkVersionId?: string;
   respondedAt?: string;
   type?: string;
   language?: string;

@@ -229,10 +229,12 @@ describe('app answers in the device graph', () => {
 
     // A changed answer (the chatbot's this time) replaces it.
     await d.app.recordHistory(record(talkId, [{ questionId: 'q_0', answerId: 'a_0_1' }], { answeredBy: 'chatbot', senderIds: ['adam'] }));
-    const [changed] = await d.app.history();
+    const [changed] = await d.app.history({ includeActivity: true });
     expect(changed!.eventId).not.toBe(first);
     expect(changed).toMatchObject({ mode: 'chatbot' });
     expect(changed!.answers.map((a) => a.answerId)).toEqual(['a_0_1']);
+    expect(changed!.activity?.chatbotAt['["q_0","a_0_1"]']).toBe(changed!.when);
+    expect(changed!.activity?.changes.q_0).toEqual({ when: changed!.when, earlierChoices: ['Yes'] });
 
     // Removed: a deletion event; the author was sent an answer, so they are told.
     await d.app.answerAndSend(talkId, 'adam', [{ questionId: 'q_0', answerId: 'a_0_1' }], 'chatbot');

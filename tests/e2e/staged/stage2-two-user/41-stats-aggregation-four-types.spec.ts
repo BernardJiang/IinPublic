@@ -27,6 +27,8 @@ import { test, expect } from '../../helpers/fixtures';
 import { clearGunForStage2Spec } from '../../helpers/e2e-stage-pipeline';
 import { headless } from '../../helpers/timing';
 import { bootstrapUser, waitForTabActive } from '../../helpers/talks-matching-flow';
+import { openCollapsedFilters } from '../../helpers/filter-bar';
+import { clickAppBarAction } from '../../helpers/list-row-actions';
 import { WEBRTC_CHROMIUM_ARGS } from '../../helpers/webrtc-chromium';
 
 const FLOW_TIMEOUT_MS = 30_000;
@@ -340,5 +342,28 @@ test.describe('Stats aggregation across all four talk types (flow, tag, survey, 
       .textContent();
     expect(surveyLine ?? '', 'survey per-talk stats line').toMatch(/Responses:\s*1/);
     expect(surveyLine ?? '', 'survey per-talk stats line 0 matches').toMatch(/Matches:\s*0/);
+
+    const flowResults = pageA.locator(`.talk-list-item[data-talk-id="${flowId}"]`)
+      .getByTestId('talk-results-link');
+    await openCollapsedFilters(pageA, 'talks-filter-toggle');
+    await pageA.locator('#talks-out-sort-order').selectOption('attention');
+    const newReply = pageA.locator(`.talk-list-item[data-talk-id="${flowId}"] [data-unreviewed-replies]`);
+    await expect(newReply).toHaveText('New replies');
+    await expect(flowResults).toHaveText('📊 1');
+    await flowResults.click();
+    await expect(pageA.getByTestId('talk-results-activity')).toContainText('Known responders: 1');
+    await expect(pageA.getByTestId('talk-results-dialog').locator('.stats-card').first()).toHaveText('Answers1');
+    await pageA.getByRole('button', { name: 'Mark all replies reviewed' }).click();
+    await pageA.locator('#survey-stats-close-btn').click();
+    await expect(newReply).toHaveCount(0);
+
+    await openCollapsedFilters(pageA, 'talks-filter-toggle');
+    await pageA.locator('#talks-filter-query').fill('Stats Survey');
+    await expect(flowResults).toHaveCount(0);
+    // Exercise opening Results before the list's transient stats cache has populated.
+    await pageA.evaluate(() => (window as any).__iinpublic_app.getApp().uiManager.setTalkStats({}));
+    await clickAppBarAction(pageA, 'talks-statistics-btn');
+    await pageA.locator(`[data-testid="stats-talk-row"][data-talk-id="${flowId}"]`).click();
+    await expect(pageA.getByTestId('talk-results-activity')).toContainText('Known responders: 1');
   });
 });

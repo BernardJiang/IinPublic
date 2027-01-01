@@ -454,6 +454,7 @@ export function registerSystemRoutes(
       totalOnline: nearbyV3Hub.online(),
       placeOf: (roomId) => places.get(roomId),
       ...(origin ? { origin } : {}),
+      ...(Number(query.maxMeters) > 0 ? { maxDistanceMeters: Math.min(50_000, Number(query.maxMeters)) } : {}),
       ...(currentRoomId ? { currentRoomId } : {}),
       offset: Number(query.offset) || 0,
       ...(Number(query.limit) > 0 ? { limit: Number(query.limit) } : {}),

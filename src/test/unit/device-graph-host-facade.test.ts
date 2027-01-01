@@ -46,6 +46,23 @@ describe('DeviceGraphHostFacade', () => {
     await expect(older).resolves.toBeNull();
   });
 
+  it('loads a Results page independently of the filtered Talks list', async () => {
+    let release!: (outcomes: unknown) => void;
+    const waitForResults = new Promise((resolve) => { release = resolve; });
+    const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
+    facade.connect(jest.fn(async (request: any) => {
+      if (request.name === 'graph.outcomeRecords') return null;
+      if (request.talkIds[0] === 'detail') return waitForResults;
+      return { visible: { peer: 'matched' } };
+    }));
+    const show = jest.fn();
+    const detail = facade.talkResultActivity('detail', () => true, show);
+    await expect(facade.talkStats(['visible'])).resolves.toMatchObject({ visible: { knownResponders: 1 } });
+    release({ detail: { first: 'matched', second: 'ignored' } });
+    await detail;
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({ knownResponders: 2 }));
+  });
+
   it('reports known local receipt times separately from unknown older records', async () => {
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
     facade.connect(jest.fn(async (request: any) => request.name === 'graph.outcomes'
@@ -55,7 +72,7 @@ describe('DeviceGraphHostFacade', () => {
         bob: { receivedAt: '2026-12-06T12:00:00.000Z' },
         carol: { respondedAt: '2026-12-07T12:00:00.000Z' },
       } }));
-    await expect(facade.talkStats(['talk'])).resolves.toEqual({ talk: {
+    await expect(facade.talkStats(['talk'])).resolves.toMatchObject({ talk: {
       responses: 3, matches: 2, ignores: 1, knownResponders: 3,
       latestObservedAt: Date.parse('2026-12-06T12:00:00.000Z'), unknownReceiptCount: 1,
     } });

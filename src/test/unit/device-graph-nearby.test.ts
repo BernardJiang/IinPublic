@@ -118,13 +118,19 @@ describe('Nearby encounters and Place visits as events (REQ-GRAPH-49)', () => {
 
   it('a second visit never overwrites the place node', async () => {
     let clock = 1_000_000_000;
-    const { store, graph } = await setup({ locate: async () => POINT, now: () => clock });
+    const { store, graph, souls } = await setup({ locate: async () => POINT, now: () => clock });
     await graph.nearby.recordVisit({ placeId: 'cafe-blue', name: 'Blue Café' });
     clock += NEARBY_REPEAT_WINDOW_MS + 1_000;
-    await graph.nearby.recordVisit({ placeId: 'cafe-blue', name: 'Renamed Café' });
+    const recent = await graph.nearby.recordVisit({ placeId: 'cafe-blue', name: 'Renamed Café' });
     const place = (await store.get(`${graph.prefix}place/cafe-blue`))!;
     expect(place.name).toBe('Blue Café');
     expect(place.firstSeen).toBe(1_000_000_000);
+    await expect(graph.nearby.visitTimes(['missing', 'cafe-blue'])).resolves.toEqual({ 'cafe-blue': clock });
+    await store.put(souls.mine('visit/cafe-blue'), { ev: null, when: null });
+    await rebuildIndexes(store, { prefix: graph.prefix });
+    await expect(graph.nearby.visitTimes(['cafe-blue'])).resolves.toEqual({ 'cafe-blue': clock });
+    await store.put(souls.event(recent), { place: null });
+    await expect(graph.nearby.visitTimes(['cafe-blue'])).resolves.toEqual({});
   });
 
   it('two encounters with the same person inside the window write one event; after the window, a second', async () => {

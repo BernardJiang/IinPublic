@@ -74,8 +74,9 @@ These are proposals for the next iteration, in suggested order. Keep them out of
    preview who can see it and save it privately. Test whether new users can create a Talk
    unaided and correctly predict its audience. Keep Broadcast Off and manual answers by default.
 3. **Private day summary** (OPEN-127). Show time covered, gaps and approximate distance only
-   for sufficiently accurate segments. Offer a timed pause with a visible resume time. Test
-   with synthetic walks, long stops and missing fixes. Never count a gap as distance traveled.
+   for sufficiently accurate segments. The private map now summarizes connected samples using
+   fixes with at most 50 m reported error. Distance excludes gaps, blurred fixes and movement
+   within overlapping accuracy circles. A timed pause with a visible resume time remains open.
 
 Use bounded reads from private, rebuildable Gun projections for each view. Check recovery,
 partial results and large histories before expanding scope. Measure usability in voluntary
@@ -237,6 +238,11 @@ apply. Plans also contain requirements and acceptance checks for existing behavi
   disconnected graph cannot restart or interfere with the replacement graph's audit. Focused tests
   cover both cases alongside recent-index and answer-storage regressions; type checking and lint
   passed. This recovery fix does not remove the remaining full-history read or qualify performance.
+  Me now reuses its fully loaded question history across ordinary redraws. Answer writes, host
+  reset and a request for activity details refresh the view. A 30-second freshness window allows
+  the next draw to recover changes from hosts that do not send answer-history signals. Full
+  reconstruction still runs on refresh, and filtering and chatbot matching retain their existing
+  history scope.
 
 ### Paused feature and qualification
 
@@ -341,9 +347,12 @@ only when it receives an owner and product scope.
 - **DEFERRED-01 — Multiple identities/profile switching on one device.**
 <a id="feature-deferred-02"></a>
 - **DEFERRED-02 — Durable person identifier for linked-device clusters.**
+  A [private grouping draft](architecture/identity-v1-semantics.md#draft-v2-work-for-linked-device-display)
+  describes the first desktop-testable slice. A shared durable ID still needs an audience and consent decision.
 <a id="feature-deferred-03"></a>
 - **DEFERRED-03 — Cross-device aggregation policy** for contacts, blocks, conversations, Q&A,
-   credit, and reputation; v1 remains mutual-link/display merge only.
+   credit, and reputation; v1 remains mutual-link/display merge only. The same draft records the proposed
+   merge rules and desktop acceptance cases.
 <a id="feature-deferred-04"></a>
 - **DEFERRED-04 — Precise-location sharing** as an explicit opt-in feature.
   **Started 2026-12-07:** The owner chose a one-time share with a selected contact. A private
@@ -369,6 +378,12 @@ only when it receives an owner and product scope.
 <a id="feature-deferred-09"></a>
 - **DEFERRED-09 — Broader public-image graph** beyond Me-tab Q&A and contextual
    credit/reputation.
+  First proposed slice for desktop review: preview an existing authored Talk link in the
+  author's profile, using its existing audience and preserving its authorship. The preview
+  should distinguish self-declared profile answers, authored Talks and evidence the viewer
+  already has. Only a separate publication action can add a reference to a shared profile. A
+  browser fixture should verify that private Q&A, survey respondent identities, and private
+  interaction counts stay out of that reference.
 <a id="feature-deferred-10"></a>
 - **DEFERRED-10 — React Native/Expo product effort.** The measured React DOM pilot was rejected;
     native presentation work requires a separate owner, budget, and migration plan.
@@ -2937,8 +2952,8 @@ device can calculate them without scanning the full exchange history when a scre
 
 - **Talk results.** Per-Talk response and match counts cover Tag, Flow, Survey and Route. The local
   statistics code also has answer distributions, time buckets and survey filters. It currently
-  derives summaries from the UI's exchange view. The existing dashboard can supplement that view
-  with hub-provided broadcast-tag counters, which measure a different population. [Aggregation
+  derives summaries from the UI's exchange view. The current Statistics page counts local replies
+  and tags from the device's graph. [Aggregation
   code](../src/shared/talk-stats.ts) · [Dashboard data sources](../src/web/ui/local-statistics.ts)
 - **People and recent answers.** OPEN-123 ships the last locally known interaction in Contacts,
   distinct known responders and latest observed reply on outgoing Talks, and recent current answers
@@ -2997,20 +3012,42 @@ and omit the reply rate. Across Talks or days, calculate distinct people from th
 selected scope. Adding per-Talk or daily person counts measures participations, which should have
 its own label. Keep new replies, edited replies and new recipients distinguishable in time views.
 
+#### List orders to validate
+
+The first order in each row is the proposed default. Keep user pins and the current Place visible.
+Keep the existing discovery eligibility and paging rules when ordering Nearby people for display.
+
+| List | First | Second | Third |
+|---|---|---|---|
+| Chatrooms · Places | Nearest active | Busiest within the selected area, by current headcount | Recently visited by me |
+| Chatrooms · Nearby people | Nearest by approximate distance | Most tags in common | Recently met by me |
+| Contacts | Recent interaction with me | Most tags in common | Most distinct matched Talks in the last 30 days |
+| Talks | Needs attention, with unanswered incoming Talks and new replies to mine | Latest reply received on my outgoing Talks | Most known respondents on my outgoing Talks |
+| Me | Newest current answers | Most distinct Talks answered by my chatbot using the answer in the last 30 days | Most recently changed answers, with earlier choices in history |
+
+- [x] Use the existing private author outcome records for the first My Talks orders, the row and the Results overview. The two orders apply within the outgoing section, even when incoming Talks are visible. Show incomplete or unknown receipt times and label the breakdown when the retained reply details cover a different number of replies.
+  Opening Results outside the list filter reads that Talk's outcome index. The [four-type journey](../tests/e2e/staged/stage2-two-user/41-stats-aggregation-four-types.md) checks both entry points.
+- [x] Add Needs attention. Unanswered incoming Talks come first in their section. Outgoing Talks with new replies come first in theirs. The explicit **Mark all replies reviewed** action stores a private device marker by identity and Talk. A late reply uses its local receipt time, and reply identities distinguish arrivals in the same millisecond.
+- [x] Add Place visit and Nearby encounter orders. Place visit order uses the retained visit by Place ID and shows live presence separately. Busiest uses current headcount within 3 km of the public Nearby point. Nearby sorts the current eligible group using retained encounters or shared tags.
+- [x] Finish the Contacts and Me orders. Contacts count distinct matched Talks per person from the last 30 days of local exchanges. Me counts distinct Talks that used the current answer by chatbot in the past 30 days. Recent changes follow up to 16 retained predecessor answers to the same Talk revision and question context. The counts link to the relevant Talks.
+- [x] Align Results, its drill-downs and the dashboard using the current author-side reply for each respondent. Details require a matching peer, response ID and response version. Results divides the matching details by Talk revision and reports missing coverage. The dashboard combines verified detail across Talks. Surveys keep anonymous navigation, and masked exports suppress small counts. A completed Flow path or a contradictory Route parent selection can establish that a branch was never reached. Other missing branch answers are listed as unanswered.
+
 #### Proposed architecture and review checks
 
-- [ ] Agree on a metric contract for each view. Specify the graph sources, counted unit, identity
-  and revision keys, denominator, time basis, filters, and coverage. Prefer author-observed receipt
-  time for incoming replies and local event time for the user's own actions. Keep peer-claimed times
-  and unknown times explicit. Use UTC instants and close calendar buckets in the chosen timezone.
-  Define how late events enter a window and how results change when an
-  offer, answer, or Talk becomes ineligible. Treat repeated sends and shared content according to
-  their graph identities and links.
-- [ ] Prototype one useful first slice on **My Talks**. Compare a results list and one drill-down
-  against today's list and survey view. Start with current exact counts and one useful time filter.
-  Record the multi-select and branching denominator regressions, and align the same definitions in
-  detail views and any existing export. Defer cross-Talk correlations and additional charts until
-  the first slice is useful.
+- [x] Record the metric contract for the shipped orders. The rows above identify the counted unit
+  and source. Results counts the latest accepted reply per responder and Talk. Reply revisions form
+  separate breakdowns, time filters use the recorded response date in the viewer's calendar, and
+  review uses local receipt instants. An excluded branch reduces the completion denominator only
+  with evidence from the retained reply. Missing identities, revision labels and receipt times
+  remain visible as coverage gaps.
+- [ ] Add delivery-denominator figures once the device can establish the eligible recipient cohort
+  from acknowledgements and offer history. Define how recipient and answer counts change after
+  retraction, contact pruning and rebuilding older histories.
+- [x] Wire the My Talks row to chart, filter, drill-down and export. Answer percentages use the
+  number of respondents who answered that question. A multi-select reply can contribute one count
+  to each option it chose. Branch completion excludes replies with evidence they could never
+  reach that question. Time charts use recorded response dates, while reply ranking and review
+  use author-observed receipts. Current results can include an explicitly labeled unknown revision.
 - [ ] Specify private, rebuildable Gun projections and bounded queries under
   [REQ-GRAPH-54](specs/iinpublic-technical-specifications.md#318-indexes). Use eligible offers,
   arrivals or acknowledgements where available, versioned answers and existing outcomes as source
@@ -3021,13 +3058,9 @@ its own label. Keep new replies, edited replies and new recipients distinguishab
   in Gun, without a second datastore or analytics collector. The UI should say when history is
   partial, backfill is running, or a denominator is unavailable. Review small-cohort disclosure
   before broadening sharing or export.
-- [ ] Qualify a synthetic fixture with **300 Talks and 500 peers**, including sparse exchanges, a
-  heavily answered Talk, repeated identities across Talks, and edits or late replies across window
-  boundaries. Compare exact results with a reference reconstruction on replay, restart, rebuild,
-  deletion, retraction, block and retention changes. Include partial or older local histories and
-  interrupted writes. Measure first result, filter latency, graph reads, writes, and disk use on
-  a browser and a slower Android phone. Set budgets from those measurements and verify that first
-  paint and refresh have explicit read bounds.
+- [x] Qualify a **300-Talk, 500-peer** fixture on desktop. The reference test covers sparse and busy Talks, repeated peers, replay, stale edits, late replies, cleared replies, unknown receipt times, and reopening the outcome index. Separate tests cover a missing index write and rebuilding the most recent Place visit from retained events. The browser fixture checks the dashboard and the Results time filter through the local browser worker. Interactive reads request at most 50 Talk indexes at once, sample up to 200 receipt records, and continue in pages of up to 100.
+  One desktop Chromium run displayed the dashboard in 80 ms, verified the details in 944 ms and applied the Results time filter in 6 ms. Browser storage estimates rose by about 0.6 MB during seeding. The in-memory reference run used 533 node reads for the busy Talk, 1,380 for all 300 Talks, and no writes while reading.
+- [ ] Extend qualification to the full block, retention and Talk-retraction flows, and agree on performance budgets. The desktop fixture is a baseline. Device performance and delivery-denominator qualification are still open.
 
 The review is complete when the metric contract, first screen and source paths are agreed, the
 scale baseline and current correctness gaps are recorded, and implementation work is split into

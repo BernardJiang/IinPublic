@@ -7,6 +7,7 @@ import { checkIfMatch } from '../../shared/talk-engine';
 import type { TypedAnswerValue } from '../../shared/typed-preference-store';
 import { buildFlatAnswerHistoryRecord, type FlatAnswerHistoryRecord } from './answer-history-records';
 import { coalesced } from '../services/coalesced-refresh';
+import type { CoreChangeSource } from '../../core/core-runtime';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -20,22 +21,59 @@ type GraphAnswerRecord = {
   answers: Array<{ questionId: string; answerId: string; answerText: string; isMatch?: boolean; isIgnore?: boolean; mode?: string; typedValue?: TypedAnswerValue }>;
   /** How my answer came out when I sent it (the graph's `ix/responded`). */
   outcome?: 'match' | 'mismatch';
+  activity?: FlatAnswerHistoryRecord['activity'];
 };
 
-let requester: (() => Promise<unknown>) | null = null;
+let requester: ((includeActivity: boolean) => Promise<unknown>) | null = null;
+let includeActivity = false;
 let byTalk = new Map<string, FlatAnswerHistoryRecord>();
 /** Each answered Talk's body, by app id: "already answered" by content (`answered-talks.ts`). */
 let bodies = new Map<string, Record<string, any>>();
 let signature = '';
 let revision = 0;
 let sourceGeneration = 0;
+let stopChanges: (() => void) | undefined;
+let refreshedAt: number | undefined;
+let refresh = newHistoryRefresh();
+
+// Also revisit the full history eventually when the app hosts an older core or a maintenance
+// write comes from a different process. Ordinary redraws within the window share the snapshot.
+const HISTORY_CACHE_MS = 30_000;
 
 /** Set by the app once the core can answer `graph.answerHistory`; null turns the graph source off. */
-export function setGraphAnswerHistorySource(request: (() => Promise<unknown>) | null): void {
+export function setGraphAnswerHistorySource(
+  request: ((includeActivity: boolean) => Promise<unknown>) | null,
+  changes?: CoreChangeSource | null,
+  onChanged?: () => void,
+): void {
   if (request === requester) return;
-  sourceGeneration += 1;
+  stopChanges?.();
   requester = request;
+  resetGraphAnswerHistory();
+  stopChanges = request ? changes?.onCoreChange((change) => {
+    if (!change.reset && !change.targets.includes('*') && !change.targets.includes('answerHistory')) return;
+    if (change.reset) resetGraphAnswerHistory();
+    else invalidateGraphAnswerHistory();
+    if (change.reset) onChanged?.();
+    void ensureGraphAnswerHistory().then((changed) => { if (changed) onChanged?.(); }, () => undefined);
+  }) : undefined;
+}
+
+function resetGraphAnswerHistory(): void {
+  invalidateGraphAnswerHistory();
+  refresh = newHistoryRefresh();
   byTalk = new Map(); bodies = new Map(); signature = ''; revision += 1;
+}
+
+function invalidateGraphAnswerHistory(): void {
+  sourceGeneration += 1;
+  refreshedAt = undefined;
+}
+
+export function setGraphAnswerActivityIncluded(included: boolean): void {
+  if (includeActivity === included) return;
+  includeActivity = included;
+  if (included) invalidateGraphAnswerHistory();
 }
 
 /** One graph answer record as the app's history record. */
@@ -45,7 +83,7 @@ export function graphRecordToFlat(record: GraphAnswerRecord): FlatAnswerHistoryR
     ?? (record.mine
       ? (record.answers.some((a) => a.isMatch && !a.typedValue) ? 'match' : 'mismatch')
       : (checkIfMatch(talk, record.answers) ? 'match' : 'mismatch'));
-  return buildFlatAnswerHistoryRecord(
+  const flat = buildFlatAnswerHistoryRecord(
     record.appTalkId, talk,
     record.answers.map((a) => ({
       questionId: a.questionId, answerId: a.answerId, answerText: a.answerText,
@@ -54,18 +92,40 @@ export function graphRecordToFlat(record: GraphAnswerRecord): FlatAnswerHistoryR
     outcome, record.withUser ? [record.withUser] : [],
     { ...(record.mode === 'chatbot' ? { answeredBy: 'chatbot' as const } : {}), answeredAt: record.when },
   );
+  return record.activity ? { ...flat, activity: record.activity } : flat;
 }
 
 /** Ask the core again; true when the records changed (the caller then redraws). A burst of calls
  * shares one read in flight and one more after a short gap (`coalesced`). */
-export const refreshGraphAnswerHistory: () => Promise<boolean> = coalesced(() => readGraphAnswerHistory(), 1_500, (a, b) => a || b);
+export function refreshGraphAnswerHistory(): Promise<boolean> { return refresh(); }
+
+function newHistoryRefresh(): () => Promise<boolean> {
+  const read: () => Promise<boolean> = coalesced(() => read === refresh ? readGraphAnswerHistory() : Promise.resolve(false),
+    1_500, (earlier, later) => earlier || later);
+  return read;
+}
+
+let ensuring: Promise<boolean> | undefined;
+let ensuringGeneration = -1;
+export function ensureGraphAnswerHistory(): Promise<boolean> {
+  if (ensuring && ensuringGeneration === sourceGeneration) return ensuring;
+  if (!requester || (refreshedAt !== undefined && Date.now() - refreshedAt < HISTORY_CACHE_MS)) {
+    return Promise.resolve(false);
+  }
+  ensuringGeneration = sourceGeneration;
+  const requested = refreshGraphAnswerHistory();
+  const wrapped = requested.finally(() => { if (ensuring === wrapped) ensuring = undefined; });
+  ensuring = wrapped;
+  return wrapped;
+}
 
 async function readGraphAnswerHistory(): Promise<boolean> {
   if (!requester) return false;
   const generation = sourceGeneration;
-  const records = await requester();
+  const records = await requester(includeActivity);
   if (generation !== sourceGeneration) return false;
   if (!Array.isArray(records)) return false;
+  refreshedAt = Date.now();
   const next = new Map<string, FlatAnswerHistoryRecord>();
   const nextBodies = new Map<string, Record<string, any>>();
   for (const record of records as GraphAnswerRecord[]) {

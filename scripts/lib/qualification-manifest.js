@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { measureQualificationTree } = require('./qualification-tree');
+const { measureQualificationArtifact, measureQualificationTree } = require('./qualification-tree');
 
 function validMeasurement(value) {
   if (!value || value.version !== 1 || !Array.isArray(value.entries) || !value.entries.length
@@ -41,7 +41,7 @@ function completeManifest(before, sourceRoot, artifacts, metadata, inputs = {}) 
   if (source.sha256 !== before.source.sha256) throw new Error('Source changed during build');
   const names = Object.keys(artifacts).sort();
   if (!names.length || names.some((name) => !name || typeof artifacts[name] !== 'string')) throw new Error('Artifacts are required');
-  const outputs = Object.fromEntries(names.map((name) => [name, measureQualificationTree(artifacts[name])]));
+  const outputs = Object.fromEntries(names.map((name) => [name, measureQualificationArtifact(artifacts[name])]));
   if (measureQualificationTree(sourceRoot).sha256 !== source.sha256) throw new Error('Source changed during measurement');
   return { version: 1, source, inputs, outputs, build: {
     commit: metadata.commit, command: [...metadata.command], execution: metadata.execution || 'declared',
@@ -65,7 +65,7 @@ function verifyManifest(manifest, sourceRoot, artifacts, dependencies = {}) {
     }
   }
   for (const name of expectedNames) {
-    if (!validMeasurement(manifest.outputs[name]) || measureQualificationTree(artifacts[name]).sha256 !== manifest.outputs[name].sha256) {
+    if (!validMeasurement(manifest.outputs[name]) || measureQualificationArtifact(artifacts[name]).sha256 !== manifest.outputs[name].sha256) {
       throw new Error(`Artifact differs: ${name}`);
     }
   }

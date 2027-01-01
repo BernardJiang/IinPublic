@@ -1,5 +1,7 @@
 import { buildAllLocalTalkResponses, readLocalTalkExchanges } from '../services/local-peer-derivation';
-import { aggregatePeerReputationStats, buildStatsDashboard, DEFAULT_STATS_PRIVACY_POLICY } from '../../shared/talk-stats';
+import { aggregatePeerReputationStats, buildStatsDashboard, DEFAULT_STATS_PRIVACY_POLICY, replyDetailKey, type TalkResultActivity } from '../../shared/talk-stats';
+import { readExchangesForTalk } from '../services/exchange-view';
+import { reconcileReplyDetails } from './survey-statistics-model';
 import { tagPopularity } from '../../core/tag-stats';
 import { currentTagGraph } from './graph-focus';
 import { shownName } from './person-names';
@@ -15,6 +17,7 @@ export type LocalStatisticsDeps = {
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
   /** My Talks (`myTalks`): their titles name the rows. */
   myTalks?: () => Record<string, any>;
+  readActivity?: (talkIds: string[], isOpen: () => boolean, show: (stats: Record<string, TalkResultActivity>) => void) => void;
 };
 
 export function displayContextualStatistics(elementId: string, prefix: string, deps: LocalStatisticsDeps): void {
@@ -30,7 +33,7 @@ export function displayContextualStatistics(elementId: string, prefix: string, d
     const totals = dashboard.totals || { talks: 0, responses: 0, matches: 0, ignores: 0, matchRate: 0 };
     const room = dashboard.chatrooms?.regions?.[0];
     const roomText = room
-      ? deps.tf('contextualStatsRoom', { room: room.masked ? deps.t('contextualStatsHidden') : room.region })
+      ? deps.tf('contextualStatsRoom', { room: room.masked ? deps.t('contextualStatsHidden') : room.placeName || room.region })
       : '';
     element.textContent = prefix + deps.tf('contextualStatsSummary', {
       responses: totals.responses,
@@ -64,11 +67,19 @@ function localTagRows(): StatisticsTagRow[] {
  * Draws the cross-Talk statistics into `container` (default `#statistics-content`), all from this
  * device: the answers to my Talks, the Talks I answered and the tags I know of. No hub call.
  */
-export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?: HTMLElement | null): void {
+export function displayStatisticsDashboard(
+  deps: LocalStatisticsDeps,
+  container?: HTMLElement | null,
+  activity?: Record<string, TalkResultActivity>,
+): void {
   const target = container ?? document.getElementById('statistics-content');
   if (!target) return;
   const exchanges = readLocalTalkExchanges();
-  const responsesByTalk = buildAllLocalTalkResponses(exchanges);
+  const verified = activity && Object.values(activity).some((row) => row.cohort && row.knownResponders);
+  const counted = verified ? Object.entries(activity!).flatMap(([talkId, stats]) => stats.cohort
+    ? [...reconcileReplyDetails(talkId, readExchangesForTalk(talkId), stats.cohort).values()].flat()
+    : []) : exchanges;
+  const responsesByTalk = buildAllLocalTalkResponses(counted);
   // Only I see this, and a place leads to whom I met there: nothing to hide (UI-19).
   const dashboard = buildStatsDashboard({
     responsesByTalk,
@@ -82,15 +93,12 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
   const titles = new Map<string, string>();
   const names = new Map<string, string>();
   const answered = new Set<string>();
-  const rooms = new Map<string, string>();
   for (const exchange of exchanges) {
     const title = String(exchange.title || '').trim();
     if (title && !titles.has(exchange.talkId)) titles.set(exchange.talkId, title);
     const name = String(exchange.peerName || '').trim();
     if (name) names.set(exchange.peerId, name);
     if (exchange.direction === 'received') answered.add(exchange.talkId);
-    const place = String(exchange.roomName || '').trim();
-    if (place && exchange.roomId) rooms.set(place, exchange.roomId);
   }
   renderStatisticsDashboard({
     container: target,
@@ -102,7 +110,15 @@ export function displayStatisticsDashboard(deps: LocalStatisticsDeps, container?
     myAnswerCount: answered.size,
     myAnsweredTalkIds: [...answered],
     answeredTalkIds: [...responsesByTalk.keys()],
-    placeRoomId: (place) => rooms.get(place),
+    ...(verified ? {
+      replyKeys: new Set([...responsesByTalk.values()].flatMap((rows) =>
+        rows.map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version)))),
+      coverage: deps.tf('talkResultsMissingDetails', {
+        count: dashboard.totals.responses,
+        total: Object.values(activity!).reduce((sum, row) => sum + (row.knownResponders ?? 0), 0),
+      }),
+    } : deps.readActivity && (!activity || dashboard.totals.responses)
+      ? { coverage: deps.t(activity ? 'talkResultsUnverified' : 'talkResultsChecking') } : {}),
     tags: localTagRows(),
   });
 }
@@ -122,5 +138,11 @@ export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
   });
   document.body.appendChild(modal);
   bindGraphPageBack(modal, 'statistics-close-btn');
-  displayStatisticsDashboard(deps, modal.querySelector<HTMLElement>('#statistics-content'));
+  const content = modal.querySelector<HTMLElement>('#statistics-content');
+  displayStatisticsDashboard(deps, content);
+  if (deps.readActivity) {
+    const ids = new Set(Object.entries(deps.myTalks?.() ?? {}).filter(([, row]) => row.role === 'created' || row.role === 'copied').map(([id]) => id));
+    for (const row of readLocalTalkExchanges()) if (row.direction !== 'received') ids.add(row.talkId);
+    deps.readActivity([...ids], () => modal.isConnected, (activity) => displayStatisticsDashboard(deps, content, activity));
+  }
 }

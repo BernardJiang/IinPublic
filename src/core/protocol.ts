@@ -102,12 +102,13 @@ export type CoreRequest =
   /** Current response records, including locally observed receipt times where known. */
   | { name: 'graph.outcomeRecords'; talkIds: string[] }
   | { name: 'graph.outcomeRecordsFor'; talkId: string; responderIds: string[] }
+  | { name: 'graph.placeVisitTimes'; placeIds: string[] }
   /** My latest answer to this Talk, per author who sent it. */
   | { name: 'graph.respondedTo'; talkId: string }
   /** When a Talk was deleted (mine, or one I received), if it was. */
   | { name: 'graph.deletedAt'; talkId: string }
   | { name: 'graph.retract'; talkId: string }
-  | { name: 'graph.answerHistory'; months?: number }
+  | { name: 'graph.answerHistory'; months?: number; includeActivity?: boolean }
   | { name: 'graph.recentAnswerHistory'; limit?: number; cursor?: { day: string; eventId: string } }
   | { name: 'graph.backfillRecentAnswerHistory'; restart?: boolean }
   /** The app accepted a Talk that arrived over a graph link: it goes on the incoming list. */
@@ -119,7 +120,7 @@ export type CoreRequest =
   /** Arrivals neither accepted onto the incoming list nor declined, newest first. */
   | { name: 'graph.undecided'; limit?: number; exclude?: string[] }
   /** A Talk's body from the graph: mine (by the app's id) or one I received. */
-  | { name: 'graph.talkBody'; talkId: string }
+  | { name: 'graph.talkBody'; talkId: string; versionId?: string }
   /** A new Talk id from the graph (an event id of this device), for a Talk about to be saved. */
   | { name: 'graph.newTalkId' }
   /** The chatbot's lookups for a Talk (the answer dialog resolves its questions from them). */
@@ -178,6 +179,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.outcomes' } ? Record<string, Record<string, Outcome>>
                           : R extends { name: 'graph.outcomeRecords' } ? Record<string, Record<string, OutcomeRecord>>
                           : R extends { name: 'graph.outcomeRecordsFor' } ? Record<string, OutcomeRecord>
+                          : R extends { name: 'graph.placeVisitTimes' } ? Record<string, number>
                           : R extends { name: 'graph.respondedTo' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.deletedAt' } ? number | null
                           : R extends { name: 'graph.answer' } ? { sent: boolean; eventId?: string; reason?: string }

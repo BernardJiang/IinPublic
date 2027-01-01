@@ -34,3 +34,4 @@ flow/tag with an `isMatch` last answer):**
 - `uiManager.getTotalMatches()` (status-bar aggregate) = 2.
 - The rendered per-talk `.talk-item-stats` lines for flow ("Responses: 1 … Matches: 1") and
   survey ("Responses: 1 … Matches: 0") reflect the counts.
+- The Flow's Results button and the resulting page report the same known respondent count. The count is also available when the Flow is hidden by the Talks filter and opened from Statistics.

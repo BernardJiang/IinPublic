@@ -23,10 +23,21 @@ export type ExchangeCoreLink = {
 const LEGACY_KEY = 'localTalkExchanges';
 const UNSAVED_KEY = 'iinpublic_exchanges_unsaved_v1';
 const records = new Map<string, ExchangeRecord>();
+const byTalk = new Map<string, Map<string, ExchangeRecord>>();
+const byPeer = new Map<string, Map<string, ExchangeRecord>>();
 const listeners = new Set<() => void>();
 let core: ExchangeCoreLink | null = null;
 
 const time = (record: ExchangeRecord | undefined): number => Date.parse(String(record?.date || '')) || 0;
+
+function remember(key: string, record: ExchangeRecord): void {
+  records.set(key, record);
+  for (const [index, id] of [[byTalk, record.talkId], [byPeer, record.peerId]] as const) {
+    const group = index.get(id) ?? new Map<string, ExchangeRecord>();
+    group.set(key, record);
+    index.set(id, group);
+  }
+}
 
 let revision = 0;
 
@@ -116,7 +127,7 @@ function importLegacy(): void {
     const record = { ...value, direction: value.direction || 'sent' } as ExchangeRecord;
     const key = exchangeKey(record);
     const merged = { ...(records.get(key) ?? {}), ...record };
-    records.set(key, merged);
+    remember(key, merged);
     imported.push(merged);
   }
   if (imported.length === 0) return;
@@ -130,12 +141,34 @@ export function readExchanges(): ExchangeRecord[] {
   return [...records.values()];
 }
 
+/** The startup snapshot and each subsequent write maintain these private read paths. */
+export function readExchangesForTalk(talkId: string): ExchangeRecord[] {
+  importLegacy();
+  return [...(byTalk.get(talkId)?.values() ?? [])];
+}
+
+/** Each matched Talk contributes once per peer, even if both directions are present. */
+export function recentMatchedTalksForPeers(peerIds: readonly string[], since: number, until = Date.now()): Map<string, Set<string>> {
+  importLegacy();
+  return new Map(peerIds.map((peerId) => {
+    const matches = new Set<string>();
+    for (const row of byPeer.get(peerId)?.values() ?? []) {
+      const at = time(row);
+      if (row.outcome === 'match' && at >= since && at <= until) matches.add(row.talkId);
+    }
+    return [peerId, matches];
+  }));
+}
+
 /** Records one exchange, merged over what this person, Talk and direction already had. */
 export function upsertExchange(record: ExchangeRecord): ExchangeRecord {
   importLegacy();
   const key = exchangeKey(record);
-  const merged = { ...(records.get(key) ?? {}), ...record } as ExchangeRecord;
-  records.set(key, merged);
+  const previous = records.get(key);
+  if (record.direction === 'sent' && previous?.responseId && !record.responseId) return previous;
+  const newReply = !!record.responseId && (record.responseId !== previous?.responseId || record.version !== previous.version);
+  const merged = newReply ? record : { ...previous, ...record };
+  remember(key, merged);
   save([merged]);
   notify();
   return merged;
@@ -146,7 +179,15 @@ export function removeExchangePeers(peerIds: string[]): void {
   if (peerIds.length === 0) return;
   importLegacy();
   const drop = new Set(peerIds);
-  for (const [key, record] of records) if (drop.has(record.peerId)) records.delete(key);
+  for (const peerId of drop) {
+    for (const [key, record] of byPeer.get(peerId) ?? []) {
+      records.delete(key);
+      const talk = byTalk.get(record.talkId);
+      talk?.delete(key);
+      if (!talk?.size) byTalk.delete(record.talkId);
+    }
+    byPeer.delete(peerId);
+  }
   const unsaved = readUnsaved();
   for (const [key, record] of Object.entries(unsaved)) if (drop.has(record.peerId)) delete unsaved[key];
   writeUnsaved(unsaved);
@@ -170,7 +211,7 @@ export async function connectExchangeCore(link: ExchangeCoreLink): Promise<void>
   // Writes the core had not confirmed when the page last closed.
   for (const [key, record] of Object.entries(readUnsaved())) {
     const mine = records.get(key);
-    if (!mine || time(record) >= time(mine)) records.set(key, record);
+    if (!mine || time(record) >= time(mine)) remember(key, record);
   }
   const snapshot = await link.snapshot();
   const fromCore = new Set<string>();
@@ -178,7 +219,7 @@ export async function connectExchangeCore(link: ExchangeCoreLink): Promise<void>
     const key = exchangeKey(record);
     fromCore.add(key);
     const mine = records.get(key);
-    if (!mine || time(record) >= time(mine)) records.set(key, record);
+    if (!mine || time(record) >= time(mine)) remember(key, record);
   }
   const unsavedKeys = new Set(Object.keys(readUnsaved()));
   const toSave = [...records.entries()].filter(([key]) => !fromCore.has(key) || unsavedKeys.has(key)).map(([, record]) => record);
@@ -189,6 +230,8 @@ export async function connectExchangeCore(link: ExchangeCoreLink): Promise<void>
 /** Jest shares modules between tests: each test starts from an empty, unconnected view. */
 export function resetExchangeViewForTests(): void {
   records.clear();
+  byTalk.clear();
+  byPeer.clear();
   listeners.clear();
   core = null;
   revision++;

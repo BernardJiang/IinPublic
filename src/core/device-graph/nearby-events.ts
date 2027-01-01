@@ -62,7 +62,8 @@ export function createNearbyGraph(store: NodeStore, ids: EventIds, options: { pr
     const ev = linkSoul(marker?.ev);
     if (!ev?.startsWith(souls.event(''))) return undefined;
     const diff = when - Number(marker?.when ?? 0);
-    return diff >= 0 && diff < NEARBY_REPEAT_WINDOW_MS ? ev.slice(souls.event('').length) : undefined;
+    return diff >= 0 && diff < NEARBY_REPEAT_WINDOW_MS && await store.get(ev)
+      ? ev.slice(souls.event('').length) : undefined;
   };
 
   /** The `ix/cell/<region>/ev` entry an event with a `where` implies (rebuilt in events.ts). */
@@ -74,6 +75,20 @@ export function createNearbyGraph(store: NodeStore, ids: EventIds, options: { pr
   };
 
   return {
+    /** Read the retained last visit for a bounded set of known Place IDs. */
+    async visitTimes(placeIds: string[]): Promise<Record<string, number>> {
+      const ids = [...new Set(placeIds.filter((id) => typeof id === 'string' && id))].slice(0, 50);
+      const rows = await Promise.all(ids.map(async (id) => {
+        const marker = await store.get(souls.mine(`visit/${encodeURIComponent(id)}`));
+        const eventSoul = linkSoul(marker?.ev);
+        if (!eventSoul?.startsWith(souls.event(''))) return undefined;
+        const event = await store.get(eventSoul);
+        const when = Number(event?.when);
+        return linkSoul(event?.place) === placeSoul(id) && when > 0 ? [id, when] as const : undefined;
+      }));
+      return Object.fromEntries(rows.filter((row) => row !== undefined));
+    },
+
     /**
      * A Nearby encounter with this person (the Talk that brought us together in `re`, when it
      * came from one). A repeat inside NEARBY_REPEAT_WINDOW_MS returns the standing event's id.

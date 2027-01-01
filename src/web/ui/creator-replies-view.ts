@@ -14,13 +14,14 @@ import type { GraphNodeTarget } from './graph-navigation';
 import type { ReplyScope } from './graph-focus';
 import { graphOpenAttrs } from './graph-open';
 import { avatarMarksHtml, smallAvatarHtml } from './avatar-marks';
-import { bucketKey } from '../../shared/talk-stats';
+import { bucketKey, replyDetailKey } from '../../shared/talk-stats';
 import { appStorage } from '../services/core-storage';
 
 export const CREATOR_REPLY_PAGE_SIZE = 25;
 
 export type CreatorReplyRow = {
   responseId: string;
+  version?: number;
   talkId: string;
   title: string;
   type: string;
@@ -32,6 +33,7 @@ export type CreatorReplyRow = {
   date: string;
   answers: Array<{ questionId: string; answerId: string; answerText: string }>;
   place?: string;
+  roomId?: string;
   respondedAt?: number;
 };
 
@@ -40,9 +42,11 @@ const answeredAt = (row: CreatorReplyRow): number => row.respondedAt ?? new Date
 /** Whether this answer is one of those a number counted. */
 function inScope(row: CreatorReplyRow, scope: ReplyScope): boolean {
   return (!scope.talkId || row.talkId === scope.talkId)
+    && (!scope.replyKeys || scope.replyKeys.has(replyDetailKey(row.talkId, row.responderId, row.responseId, row.version)))
     && (!scope.outcome || row.outcome === scope.outcome)
     && (!scope.type || String(row.type || 'flow').toLowerCase() === scope.type)
     && (!scope.place || (row.place || 'unknown') === scope.place)
+    && (!scope.roomId || row.roomId === scope.roomId)
     && (!scope.day || bucketKey(answeredAt(row), 'day') === scope.day)
     && (!scope.lastDays || answeredAt(row) >= Date.now() - scope.lastDays * 86_400_000)
     && (scope.answers ?? []).every((wanted) => row.answers.some((answer) => answer.questionId === wanted.questionId && answer.answerId === wanted.answerId));

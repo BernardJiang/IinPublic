@@ -5,7 +5,7 @@
 
 import { memoryNodeStore } from '../../core/device-graph/node-store';
 import { createDeviceGraph } from '../../core/device-graph/device-graph';
-import { answeredAtoms, exchangeAtoms, planOffer, weekDaysUpTo, TALK_SEND_DAILY } from '../../core/device-graph/exchanged';
+import { answeredAtoms, createExchangeIndex, exchangeAtoms, planOffer, weekDaysUpTo, TALK_SEND_DAILY } from '../../core/device-graph/exchanged';
 import { buildTagIdentityKeys } from '../../shared/tag-identity';
 import { commitResponse } from '../../core/response-commit';
 import { DeliveryStore } from '../../core/delivery';
@@ -169,6 +169,23 @@ describe('the exchange index', () => {
     const third = await exchange.outcomeRecordsFor('t1', ids.slice(200));
     expect([Object.keys(first).length, Object.keys(second).length, Object.keys(third).length]).toEqual([100, 100, 5]);
     expect(new Set([...Object.keys(first), ...Object.keys(second), ...Object.keys(third)]).size).toBe(205);
+  });
+
+  it('repairs a reply index interrupted between saving the outcome and listing it', async () => {
+    const store = memoryNodeStore();
+    const exchange = createExchangeIndex({
+      ...store,
+      put: async (soul, value) => {
+        if (soul === 'local/ix/outcome/t1') throw new Error('interrupted');
+        await store.put(soul, value);
+      },
+    });
+    const reply = { outcome: 'matched' as const, version: 1, responseId: 'r1', respondedAt: '2026-12-20T10:00:00Z' };
+    await expect(exchange.setOutcome('t1', 'peer', reply)).rejects.toThrow('interrupted');
+    const restarted = createExchangeIndex(store);
+    await expect(restarted.outcomes('t1')).resolves.toEqual({});
+    await expect(restarted.outcome('t1', 'peer')).resolves.toEqual(reply);
+    await expect(restarted.outcomes('t1')).resolves.toEqual({ peer: 'matched' });
   });
 });
 

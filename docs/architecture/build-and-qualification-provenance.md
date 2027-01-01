@@ -21,6 +21,17 @@ set of inputs rather than a frozen filesystem. The existing opt-in snapshot/mani
 tools supply additional local evidence. Full immutable toolchain and signed APK/AAB binding,
 external attestation and CI runner provisioning remain the separately gated release work.
 
+### Standalone package evidence
+
+The local evidence tool accepts a regular output file through the existing `--artifact` option.
+For example, pass `--artifact apk=/absolute/path/to/build.apk` to `build`, `verify`, `test` and
+`verify-test`. The manifest records bytes, size and mode. A test that selects the package with
+`--use-artifact apk` receives its absolute path in `IINPUBLIC_QUALIFICATION_ARTIFACT` and records
+the selected artifact name and digest with the report. The runner rejects a changed package
+before launching the test and checks it again after the test. The desktop fixture uses a
+standalone synthetic binary and checks that substitution prevents launch. An Android runner still
+has to consume the selected artifact and record what it installed.
+
 ## Historical evidence and limitations (2026-11-29)
 
 `scripts/stamp-build-id.js` places the same short Git commit and timestamp in web and server

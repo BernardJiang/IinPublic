@@ -14,7 +14,10 @@ export type MapDailyTrackSource = {
   partialText?: string;
   approximateText?: string;
   dateLabel?: string;
+  summaryText?: (summary: TrackDaySummary) => string;
 };
+
+export type TrackDaySummary = { durationMs: number; distanceMeters: number; gaps: number };
 
 const SOURCE_ID = 'iinpublic-daily-track';
 const LAYER_ID = 'iinpublic-daily-track-line';
@@ -26,6 +29,7 @@ const CACHE_MS = 30_000;
 const GAP_MS = 5 * 60_000;
 // Nor is a jump: one wrong fix must not draw a line across the county. 100 m/s is a fast train.
 const MAX_SPEED_MPS = 100;
+const MAX_SUMMARY_ACCURACY_METERS = 50;
 const layerByContainer = new WeakMap<HTMLElement, DailyTrackMapLayer>();
 
 /** A new Node-owned sample landed while the map is open; bypass its short display cache. */
@@ -33,9 +37,33 @@ export function invalidateDailyTrack(container: HTMLElement, clear = true): void
   layerByContainer.get(container)?.invalidate(clear);
 }
 
-function couldTravel(from: MapDailyTrackPoint, to: MapDailyTrackPoint): boolean {
-  const meters = publicPointDistanceMeters(from, to) - (from.accuracy ?? 0) - (to.accuracy ?? 0);
-  return meters <= MAX_SPEED_MPS * (to.when - from.when) / 1_000;
+function connectedLeg(from: MapDailyTrackPoint, to: MapDailyTrackPoint): { durationMs: number; distanceMeters: number } | undefined {
+  const durationMs = to.when - from.when;
+  if (!from.precise || !to.precise || durationMs <= 0 || durationMs > GAP_MS) return undefined;
+  const distanceMeters = publicPointDistanceMeters(from, to);
+  const outsideError = distanceMeters - (from.accuracy ?? 0) - (to.accuracy ?? 0);
+  return outsideError <= MAX_SPEED_MPS * durationMs / 1_000 ? { durationMs, distanceMeters } : undefined;
+}
+
+/** Private display summary for the already bounded map read. */
+export function summarizeTrackDay(points: readonly MapDailyTrackPoint[]): TrackDaySummary {
+  const accurate = (point: MapDailyTrackPoint): boolean => point.precise && point.accuracy !== undefined
+    && point.accuracy > 0 && point.accuracy <= MAX_SUMMARY_ACCURACY_METERS;
+  const summary: TrackDaySummary = { durationMs: 0, distanceMeters: 0, gaps: 0 };
+  let inGap = false;
+  for (let index = 1; index < points.length; index++) {
+    const from = points[index - 1]!;
+    const to = points[index]!;
+    const leg = accurate(from) && accurate(to) ? connectedLeg(from, to) : undefined;
+    if (leg) {
+      summary.durationMs += leg.durationMs;
+      // Overlapping accuracy circles do not show movement.
+      const uncertainty = from.accuracy! + to.accuracy!;
+      if (leg.distanceMeters > uncertainty) summary.distanceMeters += leg.distanceMeters;
+    } else if (!inGap) summary.gaps += 1;
+    inGap = !leg;
+  }
+  return summary;
 }
 
 export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON.FeatureCollection<GeoJSON.LineString | GeoJSON.Point> {
@@ -51,7 +79,7 @@ export function trackGeoJson(points: ReadonlyArray<MapDailyTrackPoint>): GeoJSON
     segment = [];
   };
   for (const point of points) {
-    if (!point.precise || (previous && (point.when - previous.when > GAP_MS || !couldTravel(previous, point)))) flush();
+    if (!point.precise || (previous && !connectedLeg(previous, point))) flush();
     const coordinates = [point.longitude, point.latitude];
     if (point.precise) segment.push(coordinates);
     else features.push({ type: 'Feature', properties: { approximate: true }, geometry: { type: 'Point', coordinates } });
@@ -143,6 +171,8 @@ export class DailyTrackMapLayer {
     this.container.dataset.trackPointCount = String(result.points.length);
     this.container.dataset.trackCoverage = result.complete ? 'complete' : 'partial';
     const notices = [];
+    const summary = summarizeTrackDay(result.points);
+    if (summary.durationMs && loader.summaryText) notices.push(loader.summaryText(summary));
     if (!result.complete) notices.push(loader.partialText || 'Partial track');
     if (result.points.some((point) => !point.precise)) notices.push(loader.approximateText || 'Shaded dots are approximate');
     this.coverageNotice(notices.join(' · '));

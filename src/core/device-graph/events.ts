@@ -130,6 +130,10 @@ export async function rebuildIndexes(store: NodeStore, options: { prefix?: strin
     }
     const talkSoul = linkSoul(event.talk);
     const withUser = personIdOf(prefix, linkSoul(event.with));
+    const place = linkSoul(event.place);
+    if (place?.startsWith(`${prefix}place/`) && when > 0) {
+      await ensure(souls.mine(`visit/${place.slice(`${prefix}place/`.length)}`), { ev: link(souls.event(id)), when });
+    }
     // A Nearby encounter or Place visit (the nearby-events.ts shapes, carrying `where`) is
     // listed under its blurred cell (§31.8). Scoped to the shapes that write ix/cell at write
     // time: a rebuild must put back what the writers write, no more (REQ-GRAPH-02).

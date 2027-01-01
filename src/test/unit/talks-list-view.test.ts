@@ -181,6 +181,44 @@ describe('displayTalksList', () => {
     expect(activity).toContain('talksLatestReceivedUnknown');
   });
 
+  it.each([
+    ['latest-reply', ['most-recent-reply', 'most-respondents']],
+    ['responses', ['most-respondents', 'most-recent-reply']],
+  ] as const)('uses graph-backed activity for %s with both directions visible', (sort, expected) => {
+    installTalksDom();
+    localStorage.setItem('myTalks', JSON.stringify({
+      'most-respondents': { title: 'Coffee', role: 'created', type: 'flow', lastInteraction: '2026-12-31T00:00:00Z' },
+      'most-recent-reply': { title: 'Tennis', role: 'created', type: 'flow', lastInteraction: '2026-12-01T00:00:00Z' },
+    }));
+    renderFresh(makeDeps({
+      talksOutSortMode: sort,
+      creatorReplyRows: [{
+        talkId: 'most-respondents', title: 'Coffee', date: '2026-12-31T00:00:00Z',
+        responderId: 'peer', responderName: 'Peer', responseId: 'reply',
+        type: 'flow', language: 'en', outcome: 'match', answerMode: 'manual', answers: [],
+      }],
+      talkStatsMap: {
+        'most-respondents': {
+          responses: 3, matches: 0, ignores: 3, knownResponders: 3,
+          latestObservedAt: Date.parse('2026-12-14T00:00:00Z'),
+        },
+        'most-recent-reply': {
+          responses: 1, matches: 1, ignores: 0, knownResponders: 1,
+          latestObservedAt: Date.parse('2026-12-15T00:00:00Z'),
+        },
+      },
+      getMyConversations: () => ({
+        first: { talkId: 'most-recent-reply' },
+        second: { talkId: 'most-recent-reply' },
+        third: { talkId: 'most-recent-reply' },
+        fourth: { talkId: 'most-recent-reply' },
+      }),
+    }));
+    const rows = [...document.querySelectorAll<HTMLElement>('.talk-list-item[data-role="created"]')];
+    expect(rows.map((row) => row.dataset.talkId)).toEqual(expected);
+    expect(document.querySelector('[data-talk-id="most-recent-reply"] [data-testid="talk-results-link"]')?.textContent).toBe('📊 1');
+  });
+
   it('keeps outgoing Talks visible when incoming completion and outcome filters are active', () => {
     installTalksDom();
     localStorage.setItem('myTalks', JSON.stringify({

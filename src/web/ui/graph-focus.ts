@@ -12,7 +12,7 @@ import { buildTagGraph, tagNodeFor, type TagGraph, type TagGraphInput } from '..
 import { tagPopularity, type TagPopularity } from '../../core/tag-stats';
 import { STARTER_TAGS_SOURCE_ID } from '../../shared/starter-tags';
 import { NEARBY_V3_ROOM_ID } from '../../shared/nearby-rooms';
-import { exchangesRevision, readExchanges } from '../services/exchange-view';
+import { readExchanges, readExchangesForTalk } from '../services/exchange-view';
 import { getFlatAnswerHistory } from './answer-history-storage';
 import { uiText, type UiTranslationKey } from './ui-translations';
 import { escapeHtml } from './ui-formatters';
@@ -57,11 +57,13 @@ export type GraphPage =
 /** Which answers to my Talks the replies page shows: all that fit every part given. */
 export type ReplyScope = {
   talkId?: string;
+  replyKeys?: ReadonlySet<string>;
   outcome?: 'match';
   type?: string;
   /** A day as the statistics count it (`bucketKey`), and the place I was in, by its name. */
   day?: string;
   place?: string;
+  roomId?: string;
   lastDays?: number;
   answers?: Array<{ questionId: string; answerId: string }>;
 };
@@ -301,22 +303,10 @@ export function answerTopics(): Map<string, GraphTopic> {
  * matched exchanges: for a tag, the people who like it.
  */
 type IndexedExchange = ReturnType<typeof readLocalTalkExchanges>[number];
-let exchangeIndex: { revision: number; byTalk: Map<string, IndexedExchange[]> } | null = null;
 
-/** The exchanges of these Talks, from an index kept per log change (each Talks row asked: C10 2026-11-22). */
+/** The exchanges of these Talks, from the local exchange view's index. */
 function exchangesOfTalks(talkIds: Set<string>): IndexedExchange[] {
-  const revision = exchangesRevision();
-  if (exchangeIndex?.revision !== revision) {
-    const byTalk = new Map<string, IndexedExchange[]>();
-    for (const exchange of readLocalTalkExchanges()) {
-      const talkId = String(exchange?.talkId || '');
-      const list = byTalk.get(talkId);
-      if (list) list.push(exchange);
-      else byTalk.set(talkId, [exchange]);
-    }
-    exchangeIndex = { revision, byTalk };
-  }
-  return [...talkIds].flatMap((talkId) => exchangeIndex!.byTalk.get(talkId) ?? []);
+  return [...talkIds].flatMap(readExchangesForTalk);
 }
 
 export function peopleWhoExchanged(talkIds: Iterable<string>, likedOnly: boolean): string[] {

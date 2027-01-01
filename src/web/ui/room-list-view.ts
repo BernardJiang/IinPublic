@@ -1,6 +1,7 @@
 import { getFlatChatroomList } from '../../shared/chatroom-hierarchy';
 import { getChatroomMapLocation } from '../../shared/chatroom-map-locations';
-import { bearingDegrees, metersBetween, type ActiveRoomSort, type ActiveRoomSummary, type ActiveRoomsView } from '../../shared/active-rooms';
+import { bearingDegrees, metersBetween, type ActiveRoomSummary, type ActiveRoomsView } from '../../shared/active-rooms';
+import type { RoomListSort } from '../services/active-rooms-client';
 import type { UiTranslationKey } from './ui-translations';
 import { formatDistance } from './distance-units';
 import { isPlaceRoomId } from '../../shared/place-rooms';
@@ -10,6 +11,7 @@ import { isPlaceRoomId } from '../../shared/place-rooms';
  * you ("0.6 mi W"), with the nearest big city as context; a Place by its own name.
  */
 export type RoomListRow = ActiveRoomSummary & {
+  presenceUnknown?: boolean;
   displayName: string;
   /** Second line: "near San Diego" for a Nearby group, "Place · 0.6 mi W" for a Place. */
   context: string;
@@ -114,22 +116,22 @@ export function emptyPlaceRows(
     /** Rooms already shown (the current room and rooms with people). */
     excludeIds: ReadonlySet<string>;
     memberCount: (roomId: string) => number;
+    visits?: Readonly<Record<string, number>>;
     placeIcon: (type: string | undefined) => string;
   },
 ): RoomListRow[] {
   const rows = places
-    .filter((place) => place.location && !input.excludeIds.has(place.id) && input.memberCount(place.id) === 0)
+    .filter((place) => (input.visits ? !!input.visits[place.id] : !!place.location) && !input.excludeIds.has(place.id) && input.memberCount(place.id) === 0)
     .map((place) => {
-      const at = place.location!;
-      const distanceMeters = input.origin ? metersBetween(input.origin, at) : undefined;
+      const at = place.location;
+      const distanceMeters = input.origin && at ? metersBetween(input.origin, at) : undefined;
       const summary: ActiveRoomSummary = {
         roomId: place.id,
         kind: 'place',
         memberCount: 0,
-        latitude: at.latitude,
-        longitude: at.longitude,
+        ...(at ? { latitude: at.latitude, longitude: at.longitude } : {}),
         name: place.name,
-        ...(distanceMeters !== undefined ? { distanceMeters, bearingDegrees: bearingDegrees(input.origin!, at) } : {}),
+        ...(distanceMeters !== undefined && at ? { distanceMeters, bearingDegrees: bearingDegrees(input.origin!, at) } : {}),
       };
       return {
         ...summary,
@@ -138,29 +140,33 @@ export function emptyPlaceRows(
         icon: input.placeIcon(place.type),
       };
     });
-  rows.sort((a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity));
-  return rows.slice(0, EMPTY_PLACES_NEAR_LIMIT);
+  rows.sort((a, b) => ((input.visits?.[b.roomId] ?? 0) - (input.visits?.[a.roomId] ?? 0))
+    || (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity)
+    || a.roomId.localeCompare(b.roomId));
+  return input.visits ? rows : rows.slice(0, EMPTY_PLACES_NEAR_LIMIT);
 }
 
 /** "3 people". A Place is never full (§3.7 "Places in v3"), so there is no capacity to show. */
 export function roomMetaText(row: RoomListRow, t: T): string {
+  if (row.presenceUnknown) return t('roomPresenceUnknown');
   return t(row.memberCount === 1 ? 'contactsPeopleOne' : 'roomListPeople').replace('{count}', String(row.memberCount));
 }
 
 /** The room sort row. Nearby headcounts live in the AppBar, where they remain visible. */
 export function renderRoomListHeader(
-  sort: ActiveRoomSort,
+  sort: RoomListSort,
   t: T,
   showSort: boolean,
 ): string {
   if (!showSort) return '';
-  const option = (value: ActiveRoomSort, key: UiTranslationKey) =>
+  const option = (value: RoomListSort, key: UiTranslationKey) =>
     `<option value="${value}" ${sort === value ? 'selected' : ''}>${t(key)}</option>`;
   return `<div class="room-list-header room-list-header-sort-only" data-testid="room-list-header">
       <label class="room-list-sort">${t('roomListSort')}
         <select id="room-list-sort" data-testid="room-list-sort">
           ${option('nearest', 'roomListSortNearest')}
           ${option('busiest', 'roomListSortBusiest')}
+          ${option('recent-visit', 'roomListSortRecentVisit')}
           ${option('most-room', 'roomListSortMostRoom')}
         </select>
       </label>

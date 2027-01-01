@@ -1,6 +1,6 @@
 # IinPublic TODO
 
-Last reviewed 2026-12-30. All open work, in five categories:
+Last reviewed 2026-12-31. All open work, in five categories:
 
 1. [Bug fixes on existing features](#1-bug-fixes-on-existing-features)
 2. [Test coverage and speed](#2-test-coverage-and-speed)
@@ -112,7 +112,9 @@ deferred items wait until the owner promotes them. Inside a category the most im
   can do in that time. [History](TODO-HISTORY.md#open-129)
 - [ ] **TEST-6 — `test:all` in 15–17 minutes (OPEN-121).** 17 minutes lately, also with the phones beside it, which take longer.
   The light phase sets the pace; most of its time is creating users. [History](TODO-HISTORY.md#open-121-android-speed)
-- [ ] **TEST-7 — Prove which build was tested (architecture F).** Bind source, Android file and test report together, and refuse stale builds.
+- [ ] **TEST-7 — Prove which build was tested (architecture F).** Local evidence binds a named APK or
+  AAB file to its source manifest and test report and rejects substitutions. Left: wire the selected
+  file to Android installation and the release gate.
 - [ ] **TEST-13 — `wifi-direct-link.test.ts` failed once, cause unknown (2026-12-30).** Two of its cases failed on a computer
   busy with an Android build and five Jest runs; the file took 31 seconds instead of 2.4. The messages were not kept. Not
   seen again in 48 runs under load, in two repeats of the same mix, or with stalls of 0.7 and 1.5 seconds put in on
@@ -160,12 +162,15 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 
 ### In progress
 
-- [ ] **FEAT-2 — [Recent-activity figures](FEATURE-TODO.md#feature-open-123) (OPEN-123, owner priority).** Left: large histories, and the Me view still reads everything.
+- [ ] **FEAT-2 — [Recent-activity figures](FEATURE-TODO.md#feature-open-123) (OPEN-123, owner priority).** Me
+  reuses its answer-history snapshot between writes. Left: full reconstruction still runs on refresh and large histories need qualification.
 - [ ] **FEAT-3 — [Daily location tracks](FEATURE-TODO.md#feature-open-127) (OPEN-127).** Left: checks on phones and the location disclosures.
 - [ ] **FEAT-4 — [Match-collection outings](FEATURE-TODO.md#feature-open-81) (OPEN-81).** Left: cold start and abuse rules; the walk is TEST-3.
 - [ ] **FEAT-5 — [Precise location to one contact](FEATURE-TODO.md#feature-deferred-04) (DEFERRED-04).** Left: device permission and recovery after a restart.
-- [ ] **FEAT-6 — [Statistics review](FEATURE-TODO.md#feature-open-128) (OPEN-128).** Left: agree what is counted; test with 300 Talks and 500 people;
-  and the owner's question of 2026-12-23, [do we record enough, and combine it well?](FEATURE-TODO.md#open-128-enough)
+- [ ] **FEAT-6 — [List orders and statistics](FEATURE-TODO.md#feature-open-128) (OPEN-128).** The four
+  tabs have the proposed orders. Results and the dashboard use the same current reply identities,
+  and a 300-Talk, 500-peer desktop fixture covers the main paths. Remaining work includes confirmed
+  delivery denominators and broader block, retention, retraction and device qualification.
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.

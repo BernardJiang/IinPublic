@@ -780,14 +780,14 @@ describe('applyMeAnswerFilter', () => {
   // BUG-34: from 2026-11-04 on the rows carried no chatbot data, so these two orders moved nothing.
   it('sorts by the chatbot’s newest use and by how often it gave the answer', () => {
     renderFixture('');
-    const record = (talkId: string, prompt: string, day: string, answeredBy?: 'chatbot') => ({
+    const record = (talkId: string, prompt: string, daysAgo: number, answeredBy?: 'chatbot') => ({
       id: talkId, talkId, title: talkId, type: 'flow', language: 'en', outcome: 'match' as const,
-      answeredAt: `2026-06-${day}T00:00:00.000Z`, senderIds: ['u1'], ...(answeredBy ? { answeredBy } : {}),
+      answeredAt: new Date(Date.now() - daysAgo * 86_400_000).toISOString(), senderIds: ['u1'], ...(answeredBy ? { answeredBy } : {}),
       items: [{ questionId: 'q_0', answerId: 'a_0', prompt, choice: 'Yes', kind: 'question' as const, contextPath: [] }],
     });
     const records = [
-      record('t1', 'Often by the chatbot', '01', 'chatbot'), record('t2', 'Often by the chatbot', '02', 'chatbot'),
-      record('t3', 'Lately by the chatbot', '05', 'chatbot'), record('t4', 'Only by me', '09'),
+      record('t1', 'Often by the chatbot', 9, 'chatbot'), record('t2', 'Often by the chatbot', 7, 'chatbot'),
+      record('t3', 'Lately by the chatbot', 4, 'chatbot'), record('t4', 'Only by me', 1),
     ];
     displayAnswersList({
       getMyTalks: () => ({}), getFlatAnswerHistory: () => Object.fromEntries(records.map((item) => [item.id, item])),

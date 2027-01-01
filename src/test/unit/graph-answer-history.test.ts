@@ -1,7 +1,8 @@
 // OPEN-106: the device graph's answers as Me-tab records, one per Talk. How they combine with the
 // page's own records (newer ones, deleted Talks) is answer-history-storage.test.ts's.
 
-import { graphAnsweredBodies, graphHistoryRecordsByTalk, refreshGraphAnswerHistory, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
+import { CoreRuntime } from '../../core/core-runtime';
+import { ensureGraphAnswerHistory, graphAnsweredBodies, graphHistoryRecordsByTalk, refreshGraphAnswerHistory, setGraphAnswerActivityIncluded, setGraphAnswerHistorySource } from '../../web/ui/graph-answer-history';
 
 const talk = {
   title: 'Tennis partner', type: 'flow', language: 'en',
@@ -19,7 +20,7 @@ const graphRecord = {
   ],
 };
 
-afterEach(() => { setGraphAnswerHistorySource(null); });
+afterEach(() => { setGraphAnswerActivityIncluded(false); setGraphAnswerHistorySource(null); jest.useRealTimers(); });
 
 describe('Me tab answers from the device graph', () => {
   it('reads one record per Talk from the graph, and redraws only on change', async () => {
@@ -56,4 +57,67 @@ describe('Me tab answers from the device graph', () => {
     expect(graphAnsweredBodies().bodies.size).toBe(0);
   });
 
+  it('shares the full history across redraws and refreshes it on a committed answer change', async () => {
+    const initial = Array.from({ length: 1_000 }, (_, i) => ({ ...graphRecord, appTalkId: `talk-${i}` }));
+    let records = initial;
+    const read = jest.fn(async () => records);
+    const changed = jest.fn();
+    const core = new CoreRuntime(async () => ({ ok: true }));
+    setGraphAnswerHistorySource(read, core, changed);
+    await Promise.all(Array.from({ length: 10 }, () => ensureGraphAnswerHistory()));
+    expect(graphHistoryRecordsByTalk().size).toBe(1_000);
+    await core.request({ name: 'graph.recordVisit', placeId: 'place' });
+    for (let redraw = 0; redraw < 30; redraw++) await expect(ensureGraphAnswerHistory()).resolves.toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    records = initial.slice(1);
+    await core.request({ name: 'graph.forgetAnswers', talkId: 'talk-0' });
+    await ensureGraphAnswerHistory();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(graphHistoryRecordsByTalk().has('talk-0')).toBe(false);
+  });
+
+  it('refreshes an older host after the freshness window and when activity details are requested', async () => {
+    jest.useFakeTimers({ now: when });
+    const read = jest.fn(async () => [graphRecord]);
+    setGraphAnswerHistorySource(read);
+    await ensureGraphAnswerHistory();
+    await ensureGraphAnswerHistory();
+    expect(read.mock.calls).toEqual([[false]]);
+    setGraphAnswerActivityIncluded(true);
+    await ensureGraphAnswerHistory();
+    expect(read.mock.calls).toEqual([[false], [true]]);
+    jest.setSystemTime(when + 30_000);
+    await ensureGraphAnswerHistory();
+    expect(read.mock.calls).toEqual([[false], [true], [true]]);
+  });
+
+  it('lets a replacement host publish while the disconnected host still has an unanswered read', async () => {
+    let finish!: (records: unknown) => void;
+    setGraphAnswerHistorySource(() => new Promise((resolve) => { finish = resolve; }));
+    const previous = ensureGraphAnswerHistory();
+    setGraphAnswerHistorySource(async () => [{ ...graphRecord, appTalkId: 'replacement' }]);
+    await ensureGraphAnswerHistory();
+    finish([graphRecord]);
+    expect(await previous).toBe(false);
+    expect([...graphHistoryRecordsByTalk().keys()]).toEqual(['replacement']);
+  });
+
+  it('requests activity details even when the ordinary history read was already in flight', async () => {
+    jest.useFakeTimers({ now: when });
+    let finish!: (records: unknown) => void;
+    const read = jest.fn((includeActivity: boolean) => includeActivity
+      ? Promise.resolve([{ ...graphRecord, activity: { chatbotAt: {}, changes: {}, partial: false } }])
+      : new Promise((resolve) => { finish = resolve; }));
+    setGraphAnswerHistorySource(read);
+    const ordinary = ensureGraphAnswerHistory();
+    setGraphAnswerActivityIncluded(true);
+    const activity = ensureGraphAnswerHistory();
+    finish([graphRecord]);
+    await jest.advanceTimersByTimeAsync(1_500);
+    await expect(ordinary).resolves.toBe(true);
+    await expect(activity).resolves.toBe(true);
+    expect(read.mock.calls).toEqual([[false], [true]]);
+    expect(graphHistoryRecordsByTalk().get('app-1')?.activity).toBeDefined();
+  });
 });

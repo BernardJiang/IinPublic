@@ -1365,6 +1365,7 @@ body.keyboard-open .bottom-nav { display: none; }
   position: absolute;
   right: 8px;
   bottom: 30px;
+  max-width: calc(100% - 16px);
   z-index: 2;
   padding: 6px 8px;
   border-radius: 8px;

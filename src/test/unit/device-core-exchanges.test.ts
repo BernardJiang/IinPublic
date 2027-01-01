@@ -7,6 +7,8 @@ import {
   connectExchangeCore,
   onExchangesChanged,
   readExchanges,
+  readExchangesForTalk,
+  recentMatchedTalksForPeers,
   removeExchangePeers,
   resetExchangeViewForTests,
   upsertExchange,
@@ -107,6 +109,23 @@ describe('the GUI’s view of the exchange log', () => {
     upsertExchange(exchange('ann', 'pizza', 'sent', { outcome: 'match', date: '2026-10-25T00:00:00.000Z' }));
     await connectExchangeCore(linkTo(handle));
     expect(readExchanges()[0]?.outcome).toBe('match');
+  });
+
+  it('reduces the current private exchange view to distinct recently matched Talks per peer', () => {
+    const since = Date.parse('2026-10-20T00:00:00Z');
+    const until = Date.parse('2026-11-19T23:59:59Z');
+    const recent = () => [...(recentMatchedTalksForPeers(['ann'], since, until).get('ann') ?? [])];
+    upsertExchange(exchange('ann', 'pizza', 'sent', { responseId: 'r1', version: 1, talkVersionId: 'v1' }));
+    upsertExchange(exchange('ann', 'pizza', 'received'));
+    upsertExchange(exchange('ann', 'older', 'sent', { date: '2026-10-01T00:00:00Z' }));
+    expect(recent()).toEqual(['pizza']);
+    const edit = upsertExchange(exchange('ann', 'pizza', 'sent', { responseId: 'r1', version: 2, outcome: 'mismatch' }));
+    expect(edit.talkVersionId).toBeUndefined();
+    expect(recent()).toEqual(['pizza']);
+    upsertExchange(exchange('ann', 'pizza', 'received', { outcome: 'mismatch' }));
+    expect(recent()).toEqual([]);
+    removeExchangePeers(['ann']);
+    expect(readExchangesForTalk('pizza')).toEqual([]);
   });
 });
 
