@@ -2,6 +2,15 @@
 
 Last updated 2027-01-01
 
+<a id="first-visit-2027-01-01"></a>
+## 2027-01-01 — A first visit to the website shows the app three times sooner (1.0.541, not released)
+
+- **The website sent its programs as plain text: 2.6 MB for the main one.** Now they go packed (brotli, or gzip for older browsers): 0.57 MB.
+- Measured in Chromium with a slowed line, two runs each: on 1.6 Mbit/s the tabs are there after 4.1 s instead of 14.1 s, on 10 Mbit/s after 0.9 s instead of 2.9 s.
+- The hub packs each file once, at its first request (70 ms for the main one), and keeps it until the file changes (`src/server/middleware/packed-static-files.ts`). So many visitors at once cost it no more work, and a quarter of the traffic.
+- Only on the website. A phone or the desktop app has its page on the device.
+- Not measured: many visitors at once on the live server.
+
 <a id="bug-57"></a>
 ## 2027-01-01 — A device whose clock is off meets people again (BUG-57, 1.0.540, not released)
 

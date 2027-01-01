@@ -1201,6 +1201,10 @@
       "reason": "imports a Node built-in"
     },
     {
+      "file": "packed-static-files.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "peer-controller.test.ts",
       "reason": "uses jest.mock (module mocks stay host-only)"
     },

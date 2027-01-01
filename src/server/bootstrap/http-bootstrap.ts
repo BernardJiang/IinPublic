@@ -26,6 +26,7 @@ import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
 import { HUB_TIME_HEADER, hubTime } from '../../shared/hub-time';
+import { packedStaticFiles } from '../middleware/packed-static-files';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
  * Must be CSP connect-src allowed or the map fails with "could not be loaded" despite a
@@ -163,6 +164,7 @@ export function configureHttpMiddleware(app: express.Application, hubDownloads?:
     : path.resolve(process.cwd(), 'dist', 'web');
   const servingSpa = fs.existsSync(path.join(webRoot, 'index.html'));
   if (servingSpa) {
+    if (!embedded.enabled) app.use(packedStaticFiles(webRoot));
     app.use(staticFiles(webRoot));
     app.get('/', (_req, res) => res.sendFile(path.join(webRoot, 'index.html')));
     logger.info(
