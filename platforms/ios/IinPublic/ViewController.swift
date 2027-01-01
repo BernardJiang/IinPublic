@@ -25,6 +25,8 @@ final class ViewController: UIViewController {
         webView = WKWebView(frame: .zero, configuration: config)
         // The page scrolls its own panels. Keep UIKit from panning the whole shell above the keyboard.
         webView.scrollView.isScrollEnabled = false
+        // The page keeps clear of the bars itself. Otherwise iOS 18 takes them off 100dvh and leaves a gap below the tabs.
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
         webView.navigationDelegate = self
         connectivityBridge.webView = webView
         let container = UIView()

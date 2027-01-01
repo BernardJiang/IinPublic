@@ -25,6 +25,8 @@ final class NativeGUITests: XCTestCase {
             XCTAssertTrue(button.isHittable, title + " should have an accessible, visible button")
             button.tap()
         }
+        // iOS 18 once left an empty band as tall as the status bar and home bar together below the tabs.
+        XCTAssertLessThan(web.frame.maxY - tab("Settings").frame.maxY, 60, "The tab bar should reach the bottom of the screen")
     }
 
     func testTabBarAndEditorAfterIPadWindowResize() throws {

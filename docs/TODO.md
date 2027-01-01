@@ -294,8 +294,10 @@ PLAT-1 has started in the simulator. The hardware and access for later work are 
   of 3.078 seconds. Physical qualification is open.
   The minimum is iOS 18 (owner, 2027-01-01): develop and test on the latest iOS, run the interface
   tests once on iOS 18 before a release, and fix only serious problems there. They passed on iOS
-  26.5 and 27.3. The first iOS 18 run is open: `xcodebuild -downloadPlatform` offers no iOS 18
-  simulator, so it has to come from Apple's downloads page (sign-in needed).
+  18.0 (iPhone XR), 26.5 and 27.3; the first iOS 18 run showed an empty band below the tabs, now
+  fixed. The iOS 18 simulator comes from Apple's downloads page (sign-in needed). Xcode 27 refuses
+  that file as unsigned: open it read-only and give the Apple-signed image in its `Restore` folder
+  to `xcrun simctl runtime add`.
 - [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The app restored the same Keychain identity on
   both iOS simulators after relaunch. Physical iOS qualification and external review are open.
   Windows and Linux need a reviewed key store.

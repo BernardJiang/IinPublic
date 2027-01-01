@@ -26,7 +26,8 @@ function walkFiles(dir: string, extensions: Set<string>, out: string[] = []): st
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (generatedDirs.has(entry.name)) continue;
+      // `build-*`: what the iPhone simulator tests leave in platforms/ios (ignored by git).
+      if (generatedDirs.has(entry.name) || entry.name.startsWith('build-')) continue;
       walkFiles(full, extensions, out);
     } else if (extensions.has(path.extname(entry.name))) {
       out.push(full);
