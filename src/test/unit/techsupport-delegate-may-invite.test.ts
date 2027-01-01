@@ -118,7 +118,8 @@ describe('a helper who may invite (owner 2026-12-25, UI-35 b)', () => {
   });
 
   it('an invitation from them is accepted while their right lasts', async () => {
-    const own = await byRoot(lead, { mayInviteSince: at(-1) });
+    // Issued yesterday: a grant made in the same millisecond as the one below would not be the older one.
+    const own = await byRoot(lead, { mayInviteSince: at(-2), issuedAt: at(-1) });
     const invite = (viaJson?: string) => signTargetedDelegateInvite({ targetPub: helper.pub, targetUserId: 'helper', randomSecret: () => 'random-secret', viaJson }, lead);
     const sent = await verifyTargetedDelegateInvite(await invite(JSON.stringify(own)));
     const knows = (grant: TechSupportDelegateGrant | null) => async () => grant;
