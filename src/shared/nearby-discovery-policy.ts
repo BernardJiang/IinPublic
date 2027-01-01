@@ -37,6 +37,8 @@ export type DiscoveryReadiness = {
   permission?: boolean;
   bluetoothPermission?: boolean;
   wifiEnabled?: boolean;
+  /** The phone is joining a Wi-Fi network: no Wi-Fi Direct group is made or joined meanwhile. */
+  wifiJoining?: boolean;
   locationEnabled?: boolean;
   bluetoothEnabled?: boolean;
   wifiDirect?: boolean;

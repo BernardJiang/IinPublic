@@ -25,7 +25,7 @@ class FakeNative implements WifiDirectNative {
   set(state: WifiDirectNativeState) { this.state = state; for (const listener of this.listeners) listener(state); }
 }
 
-type Readiness = { permission: boolean; wifiEnabled: boolean; locationEnabled: boolean; bluetoothPermission?: boolean; bluetoothEnabled?: boolean };
+type Readiness = { permission: boolean; wifiEnabled: boolean; wifiJoining?: boolean; locationEnabled: boolean; bluetoothPermission?: boolean; bluetoothEnabled?: boolean };
 
 function fakeBridge(readiness: Readiness = { permission: true, wifiEnabled: true, locationEnabled: true }) {
   const calls: string[] = [];
@@ -264,6 +264,29 @@ describe('NearbyOfflineService', () => {
     t.service.dispose();
     expect(t.native.left).toBe(1);
     expect(t.iceServers.at(-1)).toBeNull();
+  });
+
+  it('neither makes nor joins a group while the phone is joining a Wi-Fi network', async () => {
+    const readiness: Readiness = { permission: true, wifiEnabled: true, locationEnabled: true, wifiJoining: true };
+    const t = setup({ readiness });
+    await t.service.start();
+    t.emitRecord(scopedTxt({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 1, port: 8088 }));
+    await t.tick();
+    expect(t.native.created).toEqual([]);
+    // No network after all, or one without the others: now the group is made.
+    readiness.wifiJoining = false;
+    t.advance(5_000);
+    await t.tick();
+    expect(t.native.created).toEqual([]); // in a network now: a moment for the hub and the phones there to be found
+    t.advance(5_000);
+    await t.tick();
+    expect(t.native.created).toEqual([TEST_GROUP_CREDENTIALS]);
+
+    const joiner = setup({ readiness: { ...readiness, wifiJoining: true } });
+    await joiner.service.start();
+    joiner.emitRecord(scopedTxt({ id: 'ffffffffffff', canHost: true, joinByCredential: true, hostScore: 3, port: 8088, group: hostGroup }));
+    await joiner.tick();
+    expect(joiner.native.joined).toEqual([]);
   });
 
   it('does not make the one-way observer compete with the peer it is waiting for', async () => {

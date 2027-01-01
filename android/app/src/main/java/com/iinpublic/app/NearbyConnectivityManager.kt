@@ -389,6 +389,7 @@ class NearbyConnectivityManager(
         put("permission", hasNearbyWifiPermission())
         val wifi = context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
         put("wifiEnabled", wifi?.isWifiEnabled == true)
+        put("wifiJoining", wifiDirect.wifiIsJoining())
         val needsLocation = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
         val location = context.getSystemService(android.location.LocationManager::class.java)
         val locationOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) location?.isLocationEnabled == true

@@ -7,6 +7,9 @@
  *   E2E_REST_HOURS=14 NATIVE_APP_ANDROID_SERIALS=<one>,<other> npx playwright test \
  *     --config tests/e2e/native-app/playwright.config.ts tests/e2e/native-app/63-android-resting-phones.spec.ts
  *
+ * E2E_REST_STOP_APP_MIN=<n>: the phones stop the app themselves n minutes after the cable came out. What they use after
+ * that they use without IinPublic: one evening instead of two nights (90 is enough, docs/testing/field-runs.md).
+ *
  * E2E_REST_ON_CABLE_MIN=<n>: a trial of n minutes that only tells Android the cable is out. Android's limits for
  * a phone on battery do not all apply then, so its numbers count for the set-up only.
  */
@@ -27,6 +30,12 @@ import { lanIp, phoneSerials } from './helpers/phone-pair';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const HOURS = Number(process.env.E2E_REST_HOURS || 0);
 const TRIAL_MIN = Number(process.env.E2E_REST_ON_CABLE_MIN || 0);
+const STOP_APP_MIN = Number(process.env.E2E_REST_STOP_APP_MIN || 0);
+const STOPPED_AT = '/data/local/tmp/iinpublic-app-stopped';
+/** Runs on the phone without the cable. `sleep` stands still while the phone sleeps, so it goes by the clock. */
+const stopAppLater = `rm -f ${STOPPED_AT}; setsid nohup sh -c 'while dumpsys battery | grep -q "powered: true"; do sleep 5; done; `
+  + `from=$(date +%s); while [ $(($(date +%s)-from)) -lt ${STOP_APP_MIN * 60} ]; do sleep 15; done; `
+  + `am force-stop ${ANDROID_PACKAGE}; date +%s > ${STOPPED_AT}' </dev/null >/dev/null 2>&1 &`;
 const HUB_PORT = Number(process.env.NATIVE_APP_E2E_GUN_PORT || '9078');
 const run = promisify(execFile);
 const sleep = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -93,6 +102,7 @@ test('two phones at rest off the cable', async () => {
     const pids = Object.fromEntries(await Promise.all(serials.map(async (serial) => [serial, (await tried(serial, 'shell', 'pidof', ANDROID_PACKAGE)).trim()])));
     const uids = Object.fromEntries(await Promise.all(serials.map(async (serial) =>
       [serial, /uid:(\d+)/.exec(await tried(serial, 'shell', 'pm', 'list', 'packages', '-U', ANDROID_PACKAGE))?.[1]])));
+    if (STOP_APP_MIN) await Promise.all(serials.map((serial) => adb(serial, 'shell', stopAppLater)));
     const readyAt = Date.now();
     fs.writeFileSync(path.join(folder, 'start.json'), JSON.stringify({ readyAt, ips, pids, uids, before, trial: TRIAL_MIN || undefined }, null, 1));
     say('READY: the cables can go out');
@@ -117,7 +127,7 @@ test('two phones at rest off the cable', async () => {
         keep('exits.txt', 'shell', 'dumpsys', 'activity', 'exit-info', ANDROID_PACKAGE), keep('battery.txt', 'shell', 'dumpsys', 'battery'),
         keep('logcat.txt', 'logcat', '-d', '-b', 'all', '-v', 'time'), keep('bucket.txt', 'shell', 'am', 'get-standby-bucket', ANDROID_PACKAGE),
         keep('node.txt', 'shell', `run-as ${ANDROID_PACKAGE} sh -c 'find . -name "node-stdio.log*" -exec cat {} +'`),
-        keep('pid.txt', 'shell', 'pidof', ANDROID_PACKAGE),
+        keep('pid.txt', 'shell', 'pidof', ANDROID_PACKAGE), ...(STOP_APP_MIN ? [keep('stopped.txt', 'shell', 'cat', STOPPED_AT)] : []),
       ]);
       say(`${serial.slice(0, 4)}: saved; ${(fs.readFileSync(path.join(into, 'pid.txt'), 'utf8').trim() === pids[serial]) ? 'the app ran through' : 'the app was STOPPED or started anew'}`);
     };
@@ -140,7 +150,7 @@ test('two phones at rest off the cable', async () => {
     }
     // Last, because it wakes the app: its counters.
     const after: Record<string, unknown> = {};
-    for (const serial of serials.filter((each) => back.has(each))) {
+    for (const serial of serials.filter((each) => back.has(each) && !STOP_APP_MIN)) {
       try {
         const user = await launchAndroidUserViaAdb({ hubGunUrl, deviceSerial: serial, keepNode: true });
         users.set(serial, user);
@@ -156,6 +166,7 @@ test('two phones at rest off the cable', async () => {
       if (TRIAL_MIN) await tried(serial, 'shell', 'dumpsys', 'battery', 'reset');
       await disposeAndroidTransport(users.get(serial));
       await tried(serial, 'shell', 'am', 'force-stop', ANDROID_PACKAGE);
+      if (STOP_APP_MIN) await tried(serial, 'shell', 'pkill', '-f', STOPPED_AT);
       await sleepAndroidScreen(serial);
     }
     recorder.close();

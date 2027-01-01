@@ -8047,6 +8047,7 @@ export class IinPublicApp {
       recoverDurableWork: () => {
         void this.drainMailbox().catch(() => {});
         this.durableDelivery.recover(this.nearbyRuntime);
+        this.uiManager.refreshOpenTalkResults?.(); // replies that came with the screen off are seen now
       },
       syncBackgroundAgent: () => this.syncNativeBackgroundAgent(),
       replayBackgroundEvents: () => this.replayNativeBackgroundEvents(),

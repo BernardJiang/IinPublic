@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.wifi.SupplicantState
+import android.net.wifi.WifiManager
 import android.net.wifi.WpsInfo
 import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pDevice
@@ -84,6 +86,27 @@ class WifiDirectGroupController(
             if (since !in 0 until STA_REJOIN_MAX_MS) return 0L
             return minOf(STA_REJOIN_RECHECK_MS, STA_REJOIN_MAX_MS - since)
         }
+
+        private val JOINING = setOf(
+            SupplicantState.AUTHENTICATING, SupplicantState.ASSOCIATING, SupplicantState.ASSOCIATED,
+            SupplicantState.FOUR_WAY_HANDSHAKE, SupplicantState.GROUP_HANDSHAKE,
+        )
+
+        /** Wi-Fi is joining a network: on its way in, or in and still without an address. */
+        fun isJoining(state: SupplicantState?, stationConnected: Boolean): Boolean =
+            state in JOINING || (state == SupplicantState.COMPLETED && !stationConnected)
+    }
+
+    /**
+     * The phone is joining a Wi-Fi network, or has just switched Wi-Fi on and is about to. A group made now is of
+     * no use a second later, when the hub and the phones there are back, and holds the radio on a second channel.
+     */
+    fun wifiIsJoining(): Boolean {
+        val connected = wifiStationConnected()
+        if (rejoinGraceRemainingMs(SystemClock.elapsedRealtime(), wifiEnabledAtMs, connected) > 0L) return true
+        @Suppress("DEPRECATION")
+        val wifi = context.applicationContext.getSystemService(WifiManager::class.java)?.connectionInfo
+        return isJoining(wifi?.supplicantState, connected)
     }
 
     /** When Wi-Fi (and with it P2P) last turned on in this process; 0 = not seen turning on. */

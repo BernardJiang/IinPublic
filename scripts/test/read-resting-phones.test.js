@@ -32,6 +32,19 @@ test('how long a state was on counts only between the two times', async () => {
   assert.deepEqual([first, last], [74, 73]);
 });
 
+test('the charge counter gives mAh an hour, whichever way it counts, and deep sleep its share', async () => {
+  const { readHistory } = await load();
+  const history = (from, to) => ['                    0 (14) RESET:TIME: 2026-12-30-23-00-00', '   +5m00s000ms (1) 080 charge=9',
+    `   +10m00s000ms (1) 079 charge=${from} device_idle=light`, '   +20m00s000ms (1) device_idle=full', `   +40m00s000ms (1) 078 charge=${to}`,
+    '   +45m00s000ms (1) device_idle=off', '   +55m00s000ms (1) charge=1'].join('\n');
+  for (const text of [history(100, 60), history(60, 100)]) {
+    const { perHour, deep } = readHistory(text, at(10), at(50));
+    assert.equal(Math.round(perHour), 80);
+    assert.equal(deep, 25 * 60_000);
+  }
+  assert.equal(readHistory(history(1, 2), at(41), at(50)).perHour, undefined);
+});
+
 test('what the hub saw of one phone', async () => {
   const { readHub } = await load();
   const line = (minutes, kind, rest, ip = 'a') => ({ at: at(minutes), ip, kind, ...rest });

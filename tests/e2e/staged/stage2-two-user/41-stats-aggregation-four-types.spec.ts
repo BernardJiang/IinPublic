@@ -353,7 +353,7 @@ test.describe('Stats aggregation across all four talk types (flow, tag, survey, 
     await flowResults.click();
     await expect(pageA.getByTestId('talk-results-activity')).toContainText('Known responders: 1');
     await expect(pageA.getByTestId('talk-results-dialog').locator('.stats-card').first()).toHaveText('Answers1');
-    await pageA.getByRole('button', { name: 'Mark all replies reviewed' }).click();
+    await expect(pageA.getByTestId('talk-results-dialog').getByRole('button', { name: /reviewed/i })).toHaveCount(0);
     await pageA.locator('#survey-stats-close-btn').click();
     await expect(newReply).toHaveCount(0);
 

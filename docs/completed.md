@@ -2,6 +2,18 @@
 
 Last updated 2027-01-01
 
+<a id="results-seen-and-groups-2027-01-01"></a>
+## 2027-01-01 — Results without the extra button, no needless Wi-Fi Direct group at home (1.0.535, not released)
+
+- **Opening a Talk's Results counts its replies as seen** (owner). The button "Mark all replies reviewed" inside the page is gone. Replies that come while the page is open count too; with the screen off they stay new until the app is in front again.
+- **BUG-55 was the phone, not the app.** Once in 42 returns the PH-1 and the P30 stayed on mobile data. The phone's own Wi-Fi record shows why: it was not on its Wi-Fi yet. When Android's first scan misses the network or the join times out, it looks
+  again only 20 to 40 seconds later. It did so without any Wi-Fi Direct group too (28 seconds), and six groups made on purpose during a join did not stop one. In all 41 other returns, with the phone on its Wi-Fi, the link followed within a second.
+- **Found on the way:** coming home, the phone sometimes made a Wi-Fi Direct group in the very second it was back on its Wi-Fi, with the server and the other phone in reach there, and kept it for a minute on a second channel. Now no group is made while
+  the phone is joining a network, nor in the first ten seconds in it.
+- **A search for a better path that fails now says so in the log.** Until now an error there was swallowed.
+- **Measuring at rest in one evening:** `E2E_REST_STOP_APP_MIN` ([native-app/63](../tests/e2e/native-app/63-android-resting-phones.md)). The phones stop the app themselves after 90 minutes, and the script puts both parts side by side. One hour is enough for it: in
+  one-hour pieces of the first night the P30 woke 346 to 375 times (364 in the mean), and the PH-1 used 76 to 92 mAh (81).
+
 <a id="merge-dev-codex-2027-01-01"></a>
 ## 2027-01-01 — Merged with `dev.codex` (1.0.534, not released)
 

@@ -108,6 +108,8 @@ export type NearbyOfflineServiceOptions = {
 const GROUP_RETRY_MS = 20_000;
 /** A join gets the native join timeout (hinted 35 s + unhinted retry) before replanning. */
 const JOIN_WAIT_MS = 75_000;
+/** In a Wi-Fi network just joined, the hub and the phones there are found within this time. */
+const WIFI_SETTLE_MS = 10_000;
 const CREATE_WAIT_MS = 20_000;
 /** A phone that hears absolutely nobody may itself be the one others can hear. During a later scan
  * window it briefly hosts the credential-protected room group, allowing a one-way observer to
@@ -167,6 +169,7 @@ export class NearbyOfflineService {
   private ownerConflictSince: number | null = null;
   private lastPlan: OfflineGroupPlan | null = null;
   private singletonSince: number | null = null;
+  private groupsFrom = 0;
   private singletonProbeGroup = false;
   /** Host probes nobody joined since somebody was last heard. */
   private emptyProbes = 0;
@@ -567,6 +570,9 @@ export class NearbyOfflineService {
         return this.maybeTearDown(state);
       }
       if (state.state === 'forming' || state.state === 'joining' || this.now() < this.busyUntil) return;
+      // Coming home, the PH-1 made a group in the second it was back on its Wi-Fi, with the hub and the other phone in it.
+      if (readiness?.wifiJoining) this.groupsFrom = this.now() + WIFI_SETTLE_MS;
+      if (this.now() < this.groupsFrom) return;
       this.plan(decision.groupFormation, offline);
     } finally {
       this.ticking = false;

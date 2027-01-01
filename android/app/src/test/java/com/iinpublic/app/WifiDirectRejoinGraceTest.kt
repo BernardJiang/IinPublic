@@ -1,5 +1,6 @@
 package com.iinpublic.app
 
+import android.net.wifi.SupplicantState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -33,5 +34,18 @@ class WifiDirectRejoinGraceTest {
     fun runsAfterTheCapWithNoNetworkToRejoin() {
         assertEquals(0L, remaining(50_000L + max, 50_000L))
         assertEquals(0L, remaining(500_000L, 50_000L))
+    }
+
+    @Test
+    fun aNetworkIsBeingJoinedFromTheFirstStepUntilThePhoneHasItsAddress() {
+        val joining = { state: SupplicantState?, connected: Boolean -> WifiDirectGroupController.isJoining(state, connected) }
+        assertEquals(true, joining(SupplicantState.ASSOCIATING, false))
+        assertEquals(true, joining(SupplicantState.FOUR_WAY_HANDSHAKE, false))
+        assertEquals(true, joining(SupplicantState.COMPLETED, false))
+        assertEquals(false, joining(SupplicantState.COMPLETED, true))
+        // No network in range: looking for one goes on all day and must not keep groups from forming.
+        assertEquals(false, joining(SupplicantState.SCANNING, false))
+        assertEquals(false, joining(SupplicantState.DISCONNECTED, false))
+        assertEquals(false, joining(null, false))
     }
 }

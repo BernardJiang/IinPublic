@@ -1,5 +1,6 @@
 import type { TalkStatsView } from '../../shared/talk-stats';
 import { appStorage } from '../services/core-storage';
+import { isPageHidden } from '../services/throttle-while-hidden';
 
 type ReviewMarker = { at: number; keys: string[] };
 
@@ -21,10 +22,12 @@ export function hasUnreviewedReplies(viewerId: string, talkId: string, stats: Ta
     && !!stats.latestObservedKeys?.some((key) => !marker.keys.includes(key)));
 }
 
-export function markRepliesReviewed(viewerId: string, talkId: string, stats: TalkStatsView): void {
-  if (!stats.latestObservedAt || !hasUnreviewedReplies(viewerId, talkId, stats)) return;
+/** The user has the results with these replies open. Returns whether any of them was new. */
+export function markRepliesReviewed(viewerId: string, talkId: string, stats: TalkStatsView): boolean {
+  if (!stats.latestObservedAt || isPageHidden() || !hasUnreviewedReplies(viewerId, talkId, stats)) return false;
   const marker = markerFor(viewerId, talkId);
   const earlierKeys = marker.at === stats.latestObservedAt ? marker.keys : [];
   const keys = [...new Set([...earlierKeys, ...(stats.latestObservedKeys ?? [])])];
   appStorage.setItem(storageKey(viewerId, talkId), JSON.stringify({ at: stats.latestObservedAt, keys }));
+  return true;
 }

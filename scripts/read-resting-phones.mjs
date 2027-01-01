@@ -18,7 +18,7 @@ export function historyMs(text) {
 
 /** How long each state was on between two times, and how often it began. `history` = `dumpsys batterystats --history`. */
 export function readHistory(history, from, to) {
-  let base; const on = new Map(); const out = {}; const levels = [];
+  let base; const on = new Map(); const out = {}; const levels = []; const charges = []; const idle = [];
   const add = (name, start, end) => {
     const [a, b] = [Math.max(start, from), Math.min(end, to)];
     if (b <= a) return;
@@ -37,6 +37,10 @@ export function readHistory(history, from, to) {
     at = base + since;
     const level = /^(\d{1,3})(?: |$)/.exec(row[2]);
     if (level) levels.push([at, Number(level[1])]);
+    const charge = /(?:^| )charge=(\d+)/.exec(row[2]);
+    if (charge) charges.push([at, Number(charge[1])]);
+    const mode = /(?:^| )device_idle=([a-z]+)/.exec(row[2]);
+    if (mode) idle.push([at, mode[1]]);
     for (const [, sign, name] of row[2].replace(/"[^"]*"/g, '""').matchAll(/(?:^| )([+-])([a-z_]+)(?==|\s|$)/g)) {
       if (sign === '+') { if (!on.has(name)) on.set(name, at); }
       else if (on.has(name)) { add(name, on.get(name), at); on.delete(name); }
@@ -44,7 +48,13 @@ export function readHistory(history, from, to) {
   }
   for (const [name, start] of on) add(name, start, Math.min(to, at ?? to));
   const during = levels.filter(([time]) => time >= from && time <= to).map(([, level]) => level);
-  return { states: out, first: during[0], last: during.at(-1) };
+  // In mAh, about every ten minutes: finer than whole percents. One phone counts down, another up.
+  const counted = charges.filter(([time]) => time >= from && time <= to);
+  const [one, other] = [counted[0], counted.at(-1)];
+  const perHour = one && other[0] > one[0] ? Math.abs(other[1] - one[1]) / ((other[0] - one[0]) / HOUR) : undefined;
+  const deep = idle.reduce((sum, [time, mode], index) => sum + (mode === 'full'
+    ? Math.max(0, Math.min(idle[index + 1]?.[0] ?? to, to) - Math.max(time, from)) : 0), 0);
+  return { states: out, first: during[0], last: during.at(-1), perHour, deep };
 }
 
 /** What the hub's recorder saw of one phone: requests by kind, the longest silence, how long the hub had forgotten it. */
@@ -74,9 +84,29 @@ export function readCheckin(checkin, uid) {
   return { network, bleResults: sum('blem', 9), found: rows.length > 0, wakeups: sum('wua', 5), wakelockMs: sum('wl', 11), cpuMs: sum('cpu', 4) + sum('cpu', 5) };
 }
 
+/** With the app and without it, when the phones stopped it themselves on the way (E2E_REST_STOP_APP_MIN). */
+function withAndWithout(folder, start, end) {
+  const parts = [];
+  for (const serial of Object.values(start.ips)) {
+    const read = (name) => fs.readFileSync(path.join(folder, serial.slice(0, 4), name), 'utf8');
+    const { from, to } = end.away[serial] ?? {}; const stopped = Number(read('stopped.txt').trim()) * 1_000;
+    if (!from || !to || !stopped) { console.error(`${serial.slice(0, 4)}: the app was not stopped on the way`); continue; }
+    // A phone needs about half an hour to settle; after the app is gone, a few minutes.
+    for (const [what, a, b] of [['with the app', Math.min(from + 30 * 60_000, stopped), stopped], ['without', Math.min(stopped + 5 * 60_000, to), to]]) {
+      const { states, perHour, deep } = readHistory(read('history.txt'), a, b); const hours = (b - a) / HOUR;
+      const share = (name) => `${Math.round((states[name]?.ms ?? 0) / (b - a) * 100)} %`;
+      parts.push([`${serial.slice(0, 4)}, ${what}`, `${Math.round(hours * 60)} min`, perHour === undefined ? '?' : `${perHour.toFixed(0)} mAh`, share('running'),
+        ((states.running?.times ?? 0) / hours).toFixed(0), share('wifi_radio'), share('mobile_radio'), share('wifi_scan'), share('ble_scan'), `${Math.round(deep / (b - a) * 100)} %`]);
+    }
+  }
+  const rows = ['', 'Measured', 'Battery an hour', 'Processor awake', 'Woken an hour', 'Wi-Fi radio', 'Mobile radio', 'Wi-Fi scan', 'Bluetooth scan', 'Deep sleep'];
+  rows.forEach((name, row) => { console.log(`| ${name} | ${parts.map((part) => part[row]).join(' | ')} |`); if (!row) console.log(`|---|${parts.map(() => '---|').join('')}`); });
+}
+
 function main(folder) {
   const json = (name) => JSON.parse(fs.readFileSync(path.join(folder, name), 'utf8'));
   const [start, end] = [json('start.json'), json('end.json')];
+  if (Object.values(start.ips).some((serial) => fs.existsSync(path.join(folder, serial.slice(0, 4), 'stopped.txt')))) return withAndWithout(folder, start, end);
   const lines = fs.readFileSync(path.join(folder, 'hub.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
   const rows = new Map(); const names = [];
   const put = (row, value) => { rows.set(row, [...(rows.get(row) ?? Array(names.length - 1).fill('–')), value]); };

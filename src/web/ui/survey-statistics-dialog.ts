@@ -53,8 +53,8 @@ export type SurveyStatisticsDialogOptions = {
   allowLegacyEmptyCohort?: boolean;
   readExchanges?: () => LocalTalkExchange[];
   readRevision?: (versionId: string, show: (body: SurveyStatisticsEntry['fullTalk'] | null) => void) => void;
-  hasUnreviewed?: (activity: TalkResultActivity) => boolean;
-  review?: (activity: TalkResultActivity) => void;
+  /** These replies are on the page now. */
+  onSeen?: (activity: TalkResultActivity) => void;
   text: SurveyText;
   formatText: SurveyFormatText;
   downloadCsv: DownloadCsv;
@@ -150,11 +150,6 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   const coverage = document.createElement('p');
   coverage.className = 'stats-note';
   coverage.setAttribute('role', 'status');
-  const review = document.createElement('button');
-  review.type = 'button';
-  review.className = 'btn';
-  review.textContent = text('talksReviewReplies');
-  review.hidden = true;
   const revisionLabel = document.createElement('label');
   revisionLabel.textContent = text('talkResultsRevision');
   revisionLabel.hidden = true;
@@ -163,8 +158,7 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   revision.dataset.testid = 'talk-results-revision';
   revisionLabel.append(' ', revision);
   const details = document.createElement('div');
-  body.append(activity, coverage, review, revisionLabel, details);
-  let current: TalkResultActivity | undefined;
+  body.append(activity, coverage, revisionLabel, details);
   let grouped: Map<string, LocalTalkExchange[]> | undefined;
   const versionsRead = new Map<string, SurveyStatisticsEntry['fullTalk'] | null>();
   let rendered = '';
@@ -209,7 +203,6 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
       coverage.textContent = text('talkResultsChecking');
       return;
     }
-    current = next;
     grouped = next?.cohort && (!options.allowLegacyEmptyCohort || next.knownResponders)
       ? reconcileReplyDetails(talkId, options.readExchanges?.() ?? exchanges, next.cohort) : undefined;
     const covered = grouped ? [...grouped.values()].reduce((total, rows) => total + rows.length, 0) : allResponses.length;
@@ -223,15 +216,10 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
       id ? formatText('talkResultsRevisionNumber', { number: knownCount - index }) : text('talkResultsUnknownRevision'), id)));
     if (selected !== undefined && versions.includes(selected)) revision.value = selected;
     revisionLabel.hidden = versions.length < 2 && versions[0] !== '';
-    review.hidden = !next?.cohort || !next.latestObservedAt || !options.hasUnreviewed?.(next);
     renderDetails();
+    if (next?.cohort) options.onSeen?.(next);
   };
   revision.addEventListener('change', renderDetails);
-  review.addEventListener('click', () => {
-    if (!current || review.hidden) return;
-    options.review?.(current);
-    review.hidden = true;
-  });
   if (options.readActivity) {
     coverage.textContent = text('talkResultsChecking');
     activity.hidden = true;

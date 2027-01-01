@@ -76,6 +76,26 @@ it('uses available Route evidence to rule out a branch and leaves a missing pare
   ], 'route')).toEqual(new Map([['branch', 1]]));
 });
 
+it('replies count as seen by being on the page, also those that come while it is open; there is no button for it', () => {
+  document.querySelector('.graph-page')?.remove();
+  const seen: unknown[] = [];
+  let update!: (activity: unknown) => void;
+  showSurveyStatisticsDialog({
+    talkId: 'coffee', entry: { title: 'Our coffee', type: 'flow', role: 'created', fullTalk: { type: 'flow', questions } }, exchanges: [], text, formatText,
+    downloadCsv: () => undefined, openFollowUp: () => undefined, facts: () => [], edit: () => undefined, readExchanges: () => [],
+    readActivity: (_open: unknown, show: (activity: unknown) => void) => { update = show; }, onSeen: (activity: unknown) => seen.push(activity),
+  } as unknown as SurveyStatisticsDialogOptions);
+  const stats = { responses: 1, matches: 1, ignores: 0, knownResponders: 1, latestObservedAt: 100 };
+  update({ ...stats, cohortPending: true });
+  update(undefined);
+  expect(seen).toEqual([]);
+  const [first, second] = [{ ...stats, cohort: {} }, { ...stats, latestObservedAt: 200, cohort: {} }];
+  update(first);
+  update(second);
+  expect(seen).toEqual([first, second]);
+  expect(document.querySelectorAll('#survey-stats-body > button')).toHaveLength(0);
+});
+
 it('a reply received in the same millisecond as a reviewed reply still needs attention', () => {
   const first = { responses: 1, ignores: 0, matches: 1, latestObservedAt: 100, latestObservedKeys: ['first'] };
   expect(hasUnreviewedReplies('an-owner', 'a-talk', first)).toBe(true);
@@ -84,7 +104,13 @@ it('a reply received in the same millisecond as a reviewed reply still needs att
   expect(hasUnreviewedReplies('a-different-owner', 'a-talk', first)).toBe(true);
   const second = { ...first, responses: 2, latestObservedKeys: ['first', 'second'] };
   expect(hasUnreviewedReplies('an-owner', 'a-talk', second)).toBe(true);
-  markRepliesReviewed('an-owner', 'a-talk', second);
+  // With the screen off nobody sees them, though the page with the results is open.
+  const paused = window as unknown as { __iinpublicNativePaused?: boolean };
+  paused.__iinpublicNativePaused = true;
+  expect(markRepliesReviewed('an-owner', 'a-talk', second)).toBe(false);
+  expect(hasUnreviewedReplies('an-owner', 'a-talk', second)).toBe(true);
+  delete paused.__iinpublicNativePaused;
+  expect(markRepliesReviewed('an-owner', 'a-talk', second)).toBe(true);
   expect(hasUnreviewedReplies('an-owner', 'a-talk', first)).toBe(false);
   expect(hasUnreviewedReplies('an-owner', 'a-talk', second)).toBe(false);
 });

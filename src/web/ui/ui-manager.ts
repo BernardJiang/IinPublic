@@ -165,7 +165,7 @@ import { displayIncomingTalk as displayIncomingTalkImpl } from './incoming-talk-
 import { fetchDownloadManifest, renderDownloadAppSectionBody, type AppDownloadTextDeps } from './app-download';
 import { showSurveyStatisticsDialog } from './survey-statistics-dialog';
 import type { TalkStatsView } from '../../shared/talk-stats';
-import { hasUnreviewedReplies, markRepliesReviewed } from './talk-reply-review';
+import { markRepliesReviewed } from './talk-reply-review';
 import { downloadTextFile } from './download-text-file';
 import { readExchangesForTalk } from '../services/exchange-view';
 import { showEditProfileDialog as openEditProfileDialog } from './edit-profile-dialog';
@@ -2210,11 +2210,7 @@ export class UIManager extends EventEmitter {
       activity: initialActivity,
       allowLegacyEmptyCohort: archived,
       readRevision: (versionId, show) => this.emit('needTalkResultRevision', { talkId, versionId, show }),
-      hasUnreviewed: (stats) => hasUnreviewedReplies(viewer, talkId, stats),
-      review: (stats) => {
-        markRepliesReviewed(viewer, talkId, stats);
-        this.redrawTalksList();
-      },
+      onSeen: (stats) => { if (markRepliesReviewed(viewer, talkId, stats)) this.redrawTalksList(); },
       ...(owner || archived ? { readActivity: (isOpen, show) => {
         let generation = 0;
         const refresh = (): void => {

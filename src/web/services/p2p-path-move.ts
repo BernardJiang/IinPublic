@@ -64,8 +64,10 @@ export class PathMove {
   /** Look for a better path: mine, or one the other side asked for. */
   async seek(): Promise<void> {
     if (!this.ports.connection()) return;
-    if (this.ports.offers()) await this.offer();
-    else await this.ports.send({ step: 'ask', id: newId() });
+    try {
+      if (this.ports.offers()) await this.offer();
+      else await this.ports.send({ step: 'ask', id: newId() });
+    } catch (error) { this.ports.log(`no look for another path: ${String(error)}`); }
   }
 
   /** A step this connection cannot take ends the search, not the link: the old path carries on. */
@@ -140,19 +142,17 @@ export class PathMove {
     const pause = this.lastAt + PATH_MOVE_PAUSE_MS - Date.now();
     if (this.unanswered || pause > 0) {
       // Another network, or the other side's, since the last offer: once more after it.
-      this.later ??= setTimeout(() => { this.later = null; void this.offer().catch(() => undefined); }, Math.max(pause, 500));
+      this.later ??= setTimeout(() => { this.later = null; void this.seek(); }, Math.max(pause, 500));
       (this.later as { unref?: () => void }).unref?.();
       return;
     }
-    if (pc.signalingState !== 'stable') return;
+    if (pc.signalingState !== 'stable') { this.ports.log(`no look for another path: the connection is at ${pc.signalingState}`); return; }
     this.lastAt = Date.now();
     this.unanswered = setTimeout(() => { void this.takeBack(pc); }, PATH_MOVE_ANSWER_MS);
     (this.unanswered as { unref?: () => void }).unref?.();
-    const move = await this.begin(newId(), pc);
-    const offer = await pc.createOffer({ iceRestart: true });
+    const move = await this.begin(newId(), pc);     const offer = await pc.createOffer({ iceRestart: true });
     if (this.move !== move) return;
-    await pc.setLocalDescription(offer);
-    await this.describeMine(move, 'offer', offer);
+    await pc.setLocalDescription(offer);     await this.describeMine(move, 'offer', offer);
   }
 
   private async answer(pc: RTCPeerConnection, id: string, sdp: RTCSessionDescriptionInit): Promise<void> {
