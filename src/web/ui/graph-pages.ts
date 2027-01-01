@@ -7,6 +7,7 @@ import { configureGraphPages, getGraphPage, goBackAlongGraph, type GraphPage, ty
 import { bindGraphOpen } from './graph-open';
 import { bindBackKey } from './back-key';
 import { activateModalAccessibility } from './modal-accessibility';
+import { watchDayAndNight } from './day-and-night';
 import { watchSoftKeyboard } from './soft-keyboard';
 import { appBarIcon } from './app-bar-icons';
 
@@ -34,6 +35,7 @@ export function setupGraphPages(deps: GraphPageDeps): void {
   bindBackKey();
   bindGraphOpen();
   watchSoftKeyboard();
+  watchDayAndNight();
   configureGraphPages((page, scrollTop) => {
     document.querySelectorAll('.graph-page').forEach((element) => element.remove());
     drawReplies(page, deps);

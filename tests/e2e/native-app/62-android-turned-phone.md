@@ -8,6 +8,8 @@ covers: SPEC-26.2
    turn; a finger on Send sends, and a line of the newest message stands above the field. Closing the keyboard brings the tabs back. The
    Talk editor's field stays in sight the same way.
 3. **UI-47:** a window of another size (`wm size`, as split screen does) keeps the page and what is being typed.
+4. **UI-48:** day turns to night and back (`cmd uimode night`): the page and what is being typed stay, and the colours follow, also on a page
+   loaded anew at night. Skipped where Android does not do it on command (7 and 10).
 
 Clears the phone's app data and turns its screen. Its own rotation setting and size come back at the end; a phone whose owner chose another
 resolution skips 3. `E2E_TURNED_PICTURES=<folder>` keeps a picture of every page: numbers do not show an ugly one.

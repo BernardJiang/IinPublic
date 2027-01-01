@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit
  * (page-headers.json; a unit test compares it with the server). Any other request to the Node
  * waits for it. Once the Node is up this does nothing.
  */
-internal class PackagedPage(private val assets: AssetManager, private val port: Int) : WebViewClient() {
+internal class PackagedPage(private val assets: AssetManager, private val port: Int, private val onLoaded: () -> Unit) : WebViewClient() {
     private val nodeUp = CountDownLatch(1)
 
     private val headers: Map<String, String> by lazy {
@@ -28,6 +28,9 @@ internal class PackagedPage(private val assets: AssetManager, private val port: 
     }
 
     fun nodeIsUp() = nodeUp.countDown()
+
+    /** Also when the page loads itself again in the same window. */
+    override fun onPageFinished(view: WebView, url: String) = onLoaded()
 
     /**
      * Only the app's own page may load in this window: it can reach the identity key through its

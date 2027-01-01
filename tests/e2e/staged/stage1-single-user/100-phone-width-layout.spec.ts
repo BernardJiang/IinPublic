@@ -44,6 +44,29 @@ test.describe('Windows on a 360 px wide phone', () => {
     await expect(page.locator(':focus-visible')).toHaveCount(0);
   });
 
+  test('told by the Android app that it is night, the page has the same colours as when the browser says so (UI-48)', async () => {
+    const colours = () => page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement);
+      return [style.colorScheme, getComputedStyle(document.body).backgroundColor, ...['--accent', '--text-primary', '--bg-subtle', '--border'].map((name) => style.getPropertyValue(name).trim())].join(' ');
+    });
+    const appSays = (night: boolean) => page.evaluate((night) => {
+      (window as any).__iinpublicNight = night;
+      window.dispatchEvent(new Event('iinpublic-night-change'));
+    }, night);
+    const byDay = await colours();
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect.poll(colours).not.toBe(byDay);
+    const atNight = await colours();
+    // The WebView keeps saying "day" when Android has turned dark, and the other way round.
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expect.poll(colours).toBe(byDay);
+    await appSays(true);
+    await expect.poll(colours).toBe(atNight);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await appSays(false);
+    await expect.poll(colours).toBe(byDay);
+  });
+
   test('a tap counts while the keyboard still has a word open (BUG-44)', async ({ browserName }) => {
     test.skip(browserName !== 'chromium', 'An open keyboard word can only be made over the Chromium debug connection.');
     // The room above an open keyboard: the field and the box are not on the screen together.

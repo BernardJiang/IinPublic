@@ -47,10 +47,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nearbyBridge: NearbyJavascriptBridge
     private lateinit var backgroundAgentBridge: BackgroundAgentJavascriptBridge
     @Volatile private var nodeLoadScheduled = false
-    private val packagedPage by lazy { PackagedPage(assets, NodeForegroundService.LOCAL_PORT) }
+    private val packagedPage by lazy {
+        PackagedPage(assets, NodeForegroundService.LOCAL_PORT) { if (isNightMode() != nightAtStart) tellPageDayOrNight() }
+    }
     /** The launch picture, over the page until its first screen has been drawn. */
     private var launchPicture: View? = null
     private var imeVisible: Boolean? = null
+    private lateinit var root: FrameLayout
+    private var nightAtStart = false
 
     // Android 13+ (API 33, TIRAMISU) requires POST_NOTIFICATIONS to be granted
     // at runtime — declaring it in the manifest alone is not enough. Without
@@ -261,8 +265,7 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(deviceBackup, "IinPublicBackup")
         // The WebView receives the area inside the system bars, cutout and keyboard on every
         // supported Android version. It also gets the IME state for rotations and floating IMEs.
-        val root = FrameLayout(this).apply {
-            setBackgroundColor(if (isNightMode()) 0xFF15100E.toInt() else 0xFFFFFFFF.toInt())
+        root = FrameLayout(this).apply {
             addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         val picture = View(this).apply { setBackgroundResource(R.drawable.launch_screen) }
@@ -284,6 +287,8 @@ class MainActivity : AppCompatActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(root)
+        nightAtStart = isNightMode()
+        colorWindow()
 
         // Back does what the page's ‹ does (src/web/ui/back-key.ts). Only with nothing left to step
         // out of does it leave the app, and then the page stays as it is.
@@ -303,10 +308,29 @@ class MainActivity : AppCompatActivity() {
      */
     private fun showBackgroundBehindBars() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !isNightMode()
-            isAppearanceLightNavigationBars = !isNightMode()
+    }
+
+    /** The colour around the page, and Android's own icons on it. */
+    private fun colorWindow() {
+        val night = isNightMode()
+        root.setBackgroundColor(if (night) 0xFF15100E.toInt() else 0xFFFFFFFF.toInt())
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
         }
+    }
+
+    /** Day turns to night with the app open: the page stays, and what is being typed with it (UI-48). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (!::root.isInitialized) return
+        colorWindow()
+        tellPageDayOrNight()
+    }
+
+    /** The WebView itself keeps saying what it was when this window opened (src/web/ui/day-and-night.ts). */
+    private fun tellPageDayOrNight() {
+        webView.evaluateJavascript("window.__iinpublicNight = ${isNightMode()}; window.dispatchEvent(new Event('iinpublic-night-change'));", null)
     }
 
     private fun isNightMode(): Boolean =

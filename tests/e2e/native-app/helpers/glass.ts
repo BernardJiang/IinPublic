@@ -119,3 +119,23 @@ export async function withOtherWindowSize(serial: string, work: () => Promise<vo
   }
   return true;
 }
+
+/**
+ * Let Android switch between day and night, then give it back its own choice (a bedtime plan included).
+ * `false`: this Android does not do it on command (7 has no such command, 10 ignores it).
+ */
+export async function withDayAndNight(serial: string, work: (turn: (night: boolean) => Promise<void>) => Promise<void>): Promise<boolean> {
+  const now = async (): Promise<string> => (await shell(serial, 'cmd', 'uimode', 'night').catch(() => '')).match(/Night mode: (\S+)/)?.[1] ?? '';
+  const own = await now();
+  if (!own) return false;
+  const turn = async (night: boolean): Promise<void> => { await shell(serial, 'cmd', 'uimode', 'night', night ? 'yes' : 'no'); };
+  try {
+    await turn(true);
+    if (await now() !== 'yes') return false;
+    await turn(false);
+    await work(turn);
+  } finally {
+    await shell(serial, 'cmd', 'uimode', 'night', own);
+  }
+  return true;
+}

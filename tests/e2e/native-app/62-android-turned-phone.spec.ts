@@ -1,11 +1,12 @@
 /**
- * One real phone, turned (UI-8, UI-44, UI-47, PLAY-1):
+ * One real phone, turned (UI-8, UI-44, UI-47, UI-48, PLAY-1):
  *   - every main page stands between Android's own bars, upright and on its side, with nothing past its edges, and the
  *     map shows its legend and credits;
  *   - with the keyboard open, the chat keeps its field and Send in sight and what was typed through every turn, also
  *     where a small phone on its side has only 100 px left; closing the keyboard brings the tabs back;
  *   - the Talk editor's field stays in sight the same way;
- *   - a window of another size, as in split screen, keeps the page and what is being typed (UI-47).
+ *   - a window of another size, as in split screen, keeps the page and what is being typed (UI-47);
+ *   - so does the switch to night, and the colours follow (UI-48).
  * Clears the phone's app data and turns its screen; its own rotation setting and size come back at the end.
  *
  *   E2E_REAL_ANDROID_JOURNEYS=1 NATIVE_APP_ANDROID_SERIALS=<phone> \
@@ -21,7 +22,7 @@ import { promisify } from 'util';
 import { newestMessageInSight } from '../helpers/conversation-e2e';
 import { openSettingsSection } from '../helpers/settings-nav';
 import { clickAppBarAction } from '../phone-path/phone-path-helpers';
-import { freeOfBars, holdPhone, pageBox, pressBack, shell, touch, turnPhone, withOtherWindowSize, type Way } from './helpers/glass';
+import { freeOfBars, holdPhone, pageBox, pressBack, shell, touch, turnPhone, withDayAndNight, withOtherWindowSize, type Way } from './helpers/glass';
 import { expect, needPhones, phoneSerials, test } from './helpers/phone-pair';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -230,5 +231,33 @@ test.describe('One real phone, turned', () => {
     test.skip(!done, 'this phone has a resolution of its own choice');
     await expect.poll(width, { timeout: 20_000 }).toBe(before);
     await kept('as before');
+  });
+
+  test('UI-48: when day turns to night, the page and what is being typed stay, and the colours follow', async ({ phones }) => {
+    test.setTimeout(240_000);
+    await needPhones([serial]);
+    const page = (await phones.open([serial]))[0]!.page;
+    const done = await withDayAndNight(serial, async (turn) => {
+      const paper = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+      await expect.poll(scheme, { timeout: 20_000 }).toBe('light');
+      await openSupportChat(page);
+      await page.locator(FIELD).fill('Half a sentence');
+      await page.evaluate(() => { (window as any).__beforeTheNight = true; });
+      const byDay = await paper();
+      for (const night of [true, false, true]) {
+        await turn(night);
+        const when = night ? 'at night' : 'by day again';
+        await expect.poll(() => scheme().catch(() => 'the page went away'), { timeout: 20_000, message: `${when}: the page did not follow` }).toBe(night ? 'dark' : 'light');
+        expect(await page.evaluate(() => (window as any).__beforeTheNight === true), `${when}: the page was loaded anew`).toBe(true);
+        await expect(page.locator(FIELD), when).toHaveValue('Half a sentence');
+        if (night) expect(await paper(), 'the paper stayed white').not.toBe(byDay);
+        else expect(await paper()).toBe(byDay);
+      }
+      // Loaded again in the same window (after an erase), the page is told too.
+      await page.reload();
+      await expect.poll(() => scheme().catch(() => ''), { timeout: 30_000, message: 'loaded again at night' }).toBe('dark');
+    });
+    test.skip(!done, 'this Android does not switch between day and night on command');
   });
 });

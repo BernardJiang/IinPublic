@@ -2,6 +2,13 @@
 
 Last updated 2027-01-01
 
+<a id="day-and-night-2027-01-01"></a>
+## 2027-01-01 — When Android turns dark with the app open, the page stays (UI-48, 1.0.538, not released)
+
+- **What is being typed stays, and the colours follow at once.** Until now Android started the window anew when day turned to night, which for many phones is every evening, and the page loaded again. Now the app takes the change itself.
+- The WebView keeps saying "day" then, whatever it is told. So the app tells the page, and the page turns its dark rules on or off (`src/web/ui/day-and-night.ts`). In a browser nothing changes: there the browser's own answer decides.
+- Checked on Android 14 and 16: day, night, day, night with half a sentence in a chat, and a page loaded anew at night (`native-app/62`). In Chromium every colour looked at is the same, whoever says that it is night (`stage1/100`).
+
 <a id="same-question-two-branches-2027-01-01"></a>
 ## 2027-01-01 — The same question on two branches keeps both answers (1.0.536, not released)
 
