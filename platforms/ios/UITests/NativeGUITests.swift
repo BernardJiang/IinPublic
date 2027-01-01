@@ -155,7 +155,8 @@ final class NativeGUITests: XCTestCase {
         let image = app.images.matching(byPhotoLabel).firstMatch
         let photo = image.waitForExistence(timeout: 8) ? image : app.cells.matching(byPhotoLabel).firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 12), "The test photo must be staged in the simulator library")
-        photo.tap()
+        // On iOS 26 XCTest finds no hit point for a photo in Apple's picker, so tap its position.
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let selected = web.buttons.matching(NSPredicate(format: "label MATCHES[c] %@", ".*\\.(png|jpe?g|heic)")).firstMatch
         let confirm = app.buttons.matching(NSPredicate(format: "label MATCHES[c] %@", "Add|Done|Confirm")).firstMatch
         // Recent Photos pickers show a review sheet before returning the selected item.

@@ -102,7 +102,9 @@ npm run android:build   # gradle stages nodejs-project + dist/embedded-mobile in
 
 ## iOS simulator
 
-Xcode target sources live in `platforms/ios/IinPublic/`:
+The app and its interface tests require iOS 18 or later. Development and testing happen on the
+latest iOS; iOS 18 gets one interface test run before a release. Xcode target sources live in
+`platforms/ios/IinPublic/`:
 - `AppDelegate.swift`, `ViewController.swift` (WKWebView), `NodeRunner.swift`
   (nodejs-mobile bootstrap). The shared project runs from the read-only app bundle, and the
   local Gun store lives under Application Support in the simulator's app container.

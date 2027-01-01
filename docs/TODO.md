@@ -298,6 +298,10 @@ PLAT-1 has started in the simulator. The hardware and access for later work are 
   storage timeouts. The final run also passed the native app's offline relaunch check. Three
   regular Safari runs exceeded the separate two-second chat delivery target, with a worst arrival
   of 3.078 seconds. Physical qualification is open.
+  The minimum is iOS 18 (owner, 2027-01-01): develop and test on the latest iOS, run the interface
+  tests once on iOS 18 before a release, and fix only serious problems there. They passed on iOS
+  26.5 and 27.3. The first iOS 18 run is open: `xcodebuild -downloadPlatform` offers no iOS 18
+  simulator, so it has to come from Apple's downloads page (sign-in needed).
 - [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The app restored the same Keychain identity on
   both iOS simulators after relaunch. Physical iOS qualification and external review are open.
   Windows and Linux need a reviewed key store.

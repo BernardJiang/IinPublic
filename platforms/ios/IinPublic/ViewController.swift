@@ -30,9 +30,7 @@ final class ViewController: UIViewController {
         let container = UIView()
         container.backgroundColor = .systemBackground
         let keyboard = container.keyboardLayoutGuide
-        if #available(iOS 17.0, *) {
-            keyboard.usesBottomSafeArea = false
-        }
+        keyboard.usesBottomSafeArea = false
         webView.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(webView)
         NSLayoutConstraint.activate([
@@ -115,22 +113,12 @@ final class ViewController: UIViewController {
             startupView.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor),
             startupView.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor),
         ])
-        if #available(iOS 17.0, *) {
-            registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
-                self.appBridge.updateTextScale()
-            }
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.appBridge.updateTextScale()
         }
 
         NodeRunner.shared.start()
         waitForNodeThenLoad()
-    }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        if #unavailable(iOS 17.0),
-           previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
-            appBridge.updateTextScale()
-        }
     }
 
     private func waitForNodeThenLoad(deadline: Date = Date().addingTimeInterval(20)) {

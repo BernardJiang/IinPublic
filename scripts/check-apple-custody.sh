@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BRIDGE="$ROOT/platforms/ios/IinPublic/AppleCustodyBridge.swift"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-xcrun -sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios15.0-simulator "$BRIDGE"
+xcrun -sdk iphonesimulator swiftc -typecheck -target arm64-apple-ios18.0-simulator "$BRIDGE"
 echo "[apple-custody] iOS type-check OK"
 cp "$ROOT/platforms/ios/tests/AppleCustodyBridgeHarness.swift" "$OUT/main.swift"  # top-level code needs main.swift
 xcrun swiftc -o "$OUT/custody-test" "$BRIDGE" "$OUT/main.swift"

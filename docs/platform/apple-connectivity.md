@@ -6,4 +6,4 @@ Bonjour advertises/discovers `_iinpublic._tcp` and exposes the embedded local Gu
 
 Multipeer Connectivity was evaluated as an Apple-only accelerator and intentionally omitted from v1: it cannot provide Android interoperability and duplicates the common Bonjour/IP path. The adapter capability record declares it non-required, so removing all vendor acceleration cannot affect Gun data.
 
-Apple's documented Wi-Fi Aware framework begins at iOS 26 and requires declared services/entitlements plus compatible physical hardware. The checked-in adapter reports API availability, but its publish/subscribe data path remains a physical-device prototype gate rather than a simulator support claim.
+The app supports iOS 18 and later (owner, 2027-01-01). Apple's documented Wi-Fi Aware framework begins at iOS 26 and requires declared services/entitlements plus compatible physical hardware. The checked-in adapter reports API availability, but its publish/subscribe data path remains a physical-device prototype gate rather than a simulator support claim.
