@@ -645,20 +645,12 @@ button:focus:not(:focus-visible) {
   font-size: inherit;
 }
 
-.status-fact { animation: status-fact-in 0.35s ease-out; }
+/* No fade: the line changes every 8 seconds, and a fade drew 21 pictures each time on a phone at rest (BUG-4). */
 .status-fact,
 .status-near-you { color: var(--text-secondary); }
 /* A quiet line with an arrow, not a loud link that changes by itself. */
 .status-fact.graph-link { color: var(--text-secondary); text-decoration: none; }
 .status-fact.graph-link::after { content: " ›"; color: var(--accent-text); font-weight: 700; }
-
-@keyframes status-fact-in {
-  from { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .status-fact { animation: none; }
-}
 
 /* A row that never breaks into two lines (one-line.ts): smaller letters, then without its least
    important parts, then "…". */

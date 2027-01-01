@@ -58,7 +58,7 @@ type AnyChannel = {
 
 /**
  * Text arrives as a string in browsers. werift can hand a Buffer to `onmessage`; the session
- * parses JSON text frames, so turn Buffers into strings before its handler sees them.
+ * parses JSON text frames, so turn such Buffers into strings before its handler sees them.
  */
 function wrapChannel<T extends object>(channel: T): T {
   const target = channel as unknown as AnyChannel;
@@ -71,7 +71,8 @@ function wrapChannel<T extends object>(channel: T): T {
       handler = next;
       const deliver = next
         ? (event: { data: unknown }) => {
-          const data = Buffer.isBuffer(event?.data) ? (event.data as Buffer).toString('utf8') : event?.data;
+          // Text begins with `{`; a packed message stays bytes (`packed-frame.ts`).
+          const data = Buffer.isBuffer(event?.data) && event.data[0] === 0x7b ? event.data.toString('utf8') : event?.data;
           next({ ...event, data });
         }
         : null;

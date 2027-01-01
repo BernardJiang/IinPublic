@@ -7,6 +7,8 @@
  * TURN servers, or a peer that only captured a previous session.
  */
 
+import { isPackedText, packText, unpackText } from './packed-frame';
+
 function utf8Encode(value: string): Uint8Array {
   const escaped = encodeURIComponent(value);
   const bytes: number[] = [];
@@ -27,7 +29,7 @@ function utf8Decode(bytes: ArrayBuffer): string {
   return decodeURIComponent(escaped);
 }
 
-function bytesToBase64Url(bytes: Uint8Array): string {
+export function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let offset = 0; offset < bytes.length; offset += 0x8000) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
@@ -35,7 +37,7 @@ function bytesToBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/u, '');
 }
 
-function base64UrlToBytes(value: string): Uint8Array {
+export function base64UrlToBytes(value: string): Uint8Array {
   if (!/^[A-Za-z0-9_-]+$/u.test(value)) throw new Error('invalid base64url');
   const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (value.length % 4)) % 4);
   const binary = atob(padded);
@@ -167,9 +169,10 @@ export async function encryptSecureSessionJson(
   key: CryptoKey,
   sessionId: string,
   value: unknown,
+  packed = false,
 ): Promise<SecureSessionCiphertext> {
   const ivBytes = crypto.getRandomValues(new Uint8Array(12));
-  const plaintext = utf8Encode(JSON.stringify(value));
+  const plaintext = packed ? await packText(JSON.stringify(value)) : utf8Encode(JSON.stringify(value));
   const encrypted = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv: asArrayBuffer(ivBytes), additionalData: asArrayBuffer(sessionAad(sessionId)), tagLength: 128 },
     key,
@@ -191,5 +194,6 @@ export async function decryptSecureSessionJson<T>(
     key,
     asArrayBuffer(ciphertext),
   );
-  return JSON.parse(utf8Decode(plaintext)) as T;
+  const bytes = new Uint8Array(plaintext);
+  return JSON.parse(isPackedText(bytes) ? await unpackText(bytes) : utf8Decode(plaintext)) as T;
 }

@@ -11,6 +11,7 @@
 import SEA from 'gun/sea';
 import { __test as nodeWebRtc, installNodeWebRtcGlobals } from '../../node-app/werift-webrtc';
 import { P2PConversationSession, setP2PContactIdentityResolver } from '../../web/services/p2p-webrtc-session';
+import * as handshake from '../../shared/p2p-handshake';
 import type { P2PMeshFrame } from '../../shared/p2p-mesh-protocol';
 
 jest.setTimeout(30_000);
@@ -69,7 +70,13 @@ describe('P2PConversationSession on werift in Node', () => {
     setP2PContactIdentityResolver(null);
   });
 
-  it('connects two node sessions and carries mesh frames both ways', async () => {
+  // FEAT-15: packed only for an app that says it can read that; 1.0.506 to 1.0.538 get text.
+  it.each([['both pack what they send', true], ['the other app is older', false]])('connects two node sessions and carries mesh frames both ways: %s', async (_name, bobPacks) => {
+    const build = handshake.buildHandshakePayload;
+    const built = jest.spyOn(handshake, 'buildHandshakePayload').mockImplementation((params) => {
+      const payload = build(params);
+      return params.userId === 'bob' && !bobPacks ? { ...payload, features: payload.features.filter((feature) => feature !== 'packed-frames') } : payload;
+    });
     const alicePair = await SEA.pair();
     const bobPair = await SEA.pair();
     const common = { apiBase: 'http://127.0.0.1:1', conversationId: 'mesh:node-webrtc-test', gun } as any;
@@ -105,6 +112,15 @@ describe('P2PConversationSession on werift in Node', () => {
       payload: { raw },
     });
     const big = 'g'.repeat(200 * 1024);
+    const sent: Record<string, Array<{ text: boolean; bytes: number }>> = { alice: [], bob: [] };
+    for (const [name, session] of [['alice', alice], ['bob', bob]] as const) {
+      const channel = (session as any).dc;
+      const send = channel.send.bind(channel);
+      channel.send = (data: string | ArrayBuffer) => {
+        sent[name]!.push(typeof data === 'string' ? { text: true, bytes: data.length } : { text: false, bytes: data.byteLength });
+        send(data);
+      };
+    }
     await alice.sendMeshFrame(frame('alice', alicePair.pub, '{"put":"hello bob"}'));
     await bob.sendMeshFrame(frame('bob', bobPair.pub, big));
     const deadline = Date.now() + 10_000;
@@ -114,6 +130,12 @@ describe('P2PConversationSession on werift in Node', () => {
     expect(received.bob!.map((f) => (f.payload as { raw: string }).raw)).toEqual(['{"put":"hello bob"}']);
     expect((received.alice![0]!.payload as { raw: string }).raw).toHaveLength(big.length);
     expect(Date.now() - started).toBeLessThan(20_000);
+    expect(sent.alice!.some((frame) => !frame.text)).toBe(bobPacks);
+    // To an app that can read it, the large one is a small one.
+    const large = sent.bob!.filter((frame) => !frame.text);
+    expect(large).toHaveLength(1);
+    expect(large[0]!.bytes).toBeLessThan(5_000);
+    built.mockRestore();
 
     // The other side closing is noticed at once, as in a browser: a peer who left is not
     // waited on over a dead channel (phone-path/04 J-ROOM-03 in node mode).

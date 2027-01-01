@@ -108,4 +108,12 @@ describe('the colors of the app', () => {
     for (const scheme of COLOR_SCHEMES) expect(start).toContain(`scheme === '${scheme}'`);
     expect(start).toContain("setAttribute('data-text-color', 'classic')");
   });
+
+  // BUG-4: the status line changes every 8 seconds for as long as the app is open. Its fade drew 21 pictures each
+  // time, 90 in half a minute on a phone where nothing happens, instead of 4.
+  it('the changing status line does not fade', () => {
+    const rules = [...css.matchAll(/([^{}]*\.status-fact\b[^{}]*)\{([^}]*)\}/g)];
+    expect(rules.length).toBeGreaterThan(1);
+    for (const [, selector, body] of rules) expect(`${selector!.trim()} ${body}`).not.toMatch(/animation|transition/);
+  });
 });

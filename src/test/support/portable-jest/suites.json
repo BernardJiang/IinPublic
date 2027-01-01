@@ -106,6 +106,7 @@
     "incoming-talk-ids.test.ts",
     "intake-filter-reasons.test.ts",
     "intent-catalog.test.ts",
+    "list-statistics-scale.test.ts",
     "local-private-conversation-metadata-repository.test.ts",
     "local-private-conversation-repository.test.ts",
     "location-follow.test.ts",
@@ -171,6 +172,7 @@
     "protocol-manifest.test.ts",
     "public-location.test.ts",
     "quick-answer-incoming-tag.test.ts",
+    "quiet-line-pace.test.ts",
     "quiet-places.test.ts",
     "received-public-point.test.ts",
     "remembered-answers.test.ts",
@@ -490,6 +492,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "day-and-night.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "deterministic-connectivity-harness.test.ts",
       "reason": "imports host test helpers"
     },
@@ -540,6 +546,10 @@
     {
       "file": "device-graph-incoming-list.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "device-graph-kept-keys.test.ts",
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: keys of the device graph, made once › hashes the same text once, and every other text for itself: toHaveBeenCalledTimes: expected 1 call(s), received 0 (no calls)"
     },
     {
       "file": "device-graph-keyed-buckets.test.ts",
@@ -738,6 +748,10 @@
       "reason": "needs a DOM test environment"
     },
     {
+      "file": "graph-sync-missing-entry.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "graph-sync-restored-device.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -832,6 +846,10 @@
     {
       "file": "hub-block-outbox.test.ts",
       "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "hub-line.test.ts",
+      "reason": "imports server code"
     },
     {
       "file": "hub-outbox.test.ts",
@@ -974,6 +992,14 @@
       "reason": "imports a Node built-in"
     },
     {
+      "file": "map-start.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
+      "file": "map-store.test.ts",
+      "reason": "fails under the portable runtime in host Node as embedded Node 18: the map on this device › asks the network once for a part; after a restart it comes from the device, also without a network: Failed to fetch"
+    },
+    {
       "file": "map-talk-connections.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -992,6 +1018,10 @@
     {
       "file": "matrix-orchestrator.test.ts",
       "reason": "imports host test helpers"
+    },
+    {
+      "file": "mobile-data-just-up.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "modal-accessibility.test.ts",
@@ -1039,7 +1069,7 @@
     },
     {
       "file": "nearby-local-search.test.ts",
-      "reason": "does not bundle for chrome61: Could not resolve \"crypto\""
+      "reason": "imports a Node built-in"
     },
     {
       "file": "nearby-offline-service.test.ts",
@@ -1064,6 +1094,10 @@
     {
       "file": "nearby-v3-service.test.ts",
       "reason": "imports server code"
+    },
+    {
+      "file": "network-rank.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "new-talk-id-source-at-boot.test.ts",
@@ -1142,6 +1176,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "p2p-path-move.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
       "file": "p2p-secure-session.test.ts",
       "reason": "does not bundle for chrome61: Could not resolve \"node:crypto\""
     },
@@ -1152,6 +1190,10 @@
     {
       "file": "p2p-session-handshake-race.test.ts",
       "reason": "fails under the portable runtime in host Node as embedded Node 18: P2P session encrypted handshake across a reconnect › refuses an app that is too old, but lets it learn that there is a newer one: toBe: expected \"connected\" to be \"failed\""
+    },
+    {
+      "file": "packed-frame.test.ts",
+      "reason": "imports a Node built-in"
     },
     {
       "file": "peer-controller.test.ts",

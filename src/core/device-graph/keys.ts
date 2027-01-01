@@ -27,8 +27,27 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
+/**
+ * Keys already made. They follow from the text alone, and the same questions come again and again: the chatbot asks
+ * about a waiting Talk up to 50 times, and hashing in plain JavaScript was most of that work on a phone (BUG-4).
+ */
+const KEPT_CHARACTERS = 2_000_000;
+const keys = new Map<string, string>();
+let keptCharacters = 0;
+
 function hash(domain: string, payload: Record<string, unknown>): string {
-  return portableSha256Hex(canonicalJson({ domain, ...payload }));
+  const text = canonicalJson({ domain, ...payload });
+  const known = keys.get(text);
+  if (known) return known;
+  const key = portableSha256Hex(text);
+  keys.set(text, key);
+  keptCharacters += text.length + key.length;
+  for (const oldest of keys.keys()) {
+    if (keptCharacters <= KEPT_CHARACTERS) break;
+    keys.delete(oldest);
+    keptCharacters -= oldest.length + key.length;
+  }
+  return key;
 }
 
 /** A language code compared as a code, not as text: `EN` and `en` are one language. */

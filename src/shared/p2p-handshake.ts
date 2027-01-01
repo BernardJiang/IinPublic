@@ -12,6 +12,7 @@ import { userIdProvesKeys } from './user-key-id';
 import { APP_VERSION, isAcceptedPeerVersion, isComparableVersion } from './app-version';
 import { compareVersions } from './semver-compare';
 import { isWellFormedCredential, type BuildTrustLabel, type OfficialBuildCredential } from './official-build-credential';
+import { canReadPackedFrames } from './packed-frame';
 import type { SecureSessionOffer } from './p2p-secure-session';
 
 export const APP_NAME = 'iinpublic';
@@ -29,7 +30,8 @@ export type HandshakeFeature =
   | 'pair-private-responses'
   | 'ledger-sync'
   | 'schema-migrations'
-  | 'encrypted-session-v1';
+  | 'encrypted-session-v1'
+  | 'packed-frames';
 
 /** Handshake payload sent over the DataChannel immediately after open. */
 export type P2PHandshakePayload = {
@@ -120,6 +122,7 @@ export function buildHandshakePayload(params: {
       'ledger-sync',
       'schema-migrations',
       'encrypted-session-v1',
+      ...(canReadPackedFrames() ? ['packed-frames' as const] : []),
     ],
     peerId: params.peerId,
     userId: params.userId,

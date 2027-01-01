@@ -437,7 +437,36 @@ Chromium on the Mac, two users who see each other, 30 seconds on each tab, nobod
 
 - What changes is the headcount in the top bar, once or twice in 30 seconds; the buttons beside it are put in place again each time. No animation runs.
 - So the page's own code does not explain the 10 % on the P30. This is a browser without the embedded Node and without a phone's WebView: it does
-  not say what draws on the phone. Not looked at on a phone yet.
+  not say what draws on the phone ([looked at on 2027-01-01](#idle-2027-01-01)).
+
+<a id="idle-2027-01-01"></a>
+## What draws and works on an idle phone (1.0.536 and 1.0.539, 2027-01-01)
+
+P30 and PH-1 on one Wi-Fi with a local hub, linked to each other, screens on, 30 seconds each. Shares of one core from `/proc`, pictures from
+`dumpsys gfxinfo`. One run each; two runs of the same version differed by up to 3 points on the P30.
+
+| 1.0.536, before any Talk | P30 | Pictures | PH-1 | Pictures |
+|---|---|---|---|---|
+| Nearby | 4.3 % | 2 | 7.1 % | 2 |
+| Nearby, page emptied | 4.1 % | 0 | 5.9 % | 0 |
+| Talks | 3.8 % | 1 | 5.0 % | 1 |
+| Settings | 4.3 % | 2 | 6.3 % | 1 |
+| Another app in front | 2.1 % | 0 | 4.3 % | 0 |
+
+| Right after 10 Talks each way | P30 | Pictures | PH-1 | Pictures |
+|---|---|---|---|---|
+| 1.0.536 | 13.7 % | 93 | 28.9 % | 101 |
+| 1.0.539 | 10.9 and 14.0 % | 6 | 21.8 and 21.0 % | 6 |
+
+| The chatbot's questions in Node, per 30 s | P30 | PH-1 |
+|---|---|---|
+| 1.0.536 | 292 and 294 ms | 583 and 844 ms |
+| 1.0.539 | 117 and 123 ms | 338 and 379 ms |
+
+- On the P30 the gain in the total is within the spread of two runs; in the pictures and in the chatbot's time it is not.
+- Before any Talk about 40 % of this is Node: requests from the page and the radios, and on the PH-1 the checks of a link's spare paths every 0.9 to 2.5 s. Those
+  checks are why a broken line is noticed within seconds.
+- Traffic for 20 Talks of 2 KB with the same script: PH-1 393 KB (1.0.536) and 238 to 256 KB (1.0.539). Huawei's Android counts half of it on the P30: 195 and 118 to 127 KB.
 
 ## Not measured yet
 

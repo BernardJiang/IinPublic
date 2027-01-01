@@ -30,7 +30,10 @@ import {
 import { GunPubSubSignaler } from './gun-pubsub-signaler';
 import { HttpRelaySignaler } from './http-relay-signaler';
 import { selectedCandidatePairFromStats, type SelectedCandidatePair } from '../../shared/wifi-direct-link';
+import { packedFrame, readPackedFrame } from '../../shared/packed-frame';
 import {
+  base64UrlToBytes,
+  bytesToBase64Url,
   decryptSecureSessionJson,
   deriveSecureSession,
   encryptSecureSessionJson,
@@ -59,6 +62,12 @@ type SignalPayload =
 /** A restart request older than this is a replay from the signaling queue, not a live request. */
 const RESTART_REQUEST_MAX_AGE_MS = 20_000;
 const REMOTE_OFFER_HISTORY_LIMIT = 64;
+
+function readWire(data: unknown): ChannelWirePayload {
+  if (typeof data === 'string') return JSON.parse(data) as ChannelWirePayload;
+  const { head, encrypted } = readPackedFrame(data as ArrayBuffer | Uint8Array);
+  return { ...head, ciphertext: bytesToBase64Url(encrypted) } as unknown as ChannelWirePayload;
+}
 
 /** Binary ↔ base64 helpers for streaming attachment chunks over the text DataChannel. */
 function uint8ToBase64(bytes: Uint8Array): string {
@@ -1758,9 +1767,10 @@ export class P2PConversationSession {
         .then(() => this.sendSyncDigest())
         .catch(() => undefined);
     };
+    channel.binaryType = 'arraybuffer';
     channel.onmessage = (event) => {
       try {
-        const parsed = JSON.parse(String(event.data)) as ChannelWirePayload;
+        const parsed = readWire(event.data);
         if (parsed.type === 'encrypted-frame') void this.handleEncryptedChannelFrame(parsed);
         else {
           this.handshakeQueue = this.handshakeQueue
@@ -1878,7 +1888,9 @@ export class P2PConversationSession {
     const key = this.secureSessionKey;
     const sessionId = this.secureSessionId;
     if (!key || !sessionId) throw new Error('Encrypted P2P session not derived');
-    const encrypted = await encryptSecureSessionJson(key, sessionId, frame);
+    // What makes up nearly all bytes: Talks and files (`packed-frame.ts`).
+    const packed = (frame.type === 'mesh' || frame.type === 'attach-chunk') && !!this.remoteHandshakePayload?.features.includes('packed-frames');
+    const encrypted = await encryptSecureSessionJson(key, sessionId, frame, packed);
     const signedBody = {
       type: 'encrypted-payload',
       sessionId,
@@ -1905,7 +1917,9 @@ export class P2PConversationSession {
       ciphertext: encrypted.ciphertext,
     };
     if (this.dc !== channel) throw new Error('DataChannel replaced');
-    channel.send(JSON.stringify(wire));
+    if (!packed) return channel.send(JSON.stringify(wire));
+    const { ciphertext, ...head } = wire;
+    channel.send(packedFrame(head, base64UrlToBytes(ciphertext)));
   }
 
   private async sendChannelFrame(frame: ChannelFramePayload): Promise<void> {

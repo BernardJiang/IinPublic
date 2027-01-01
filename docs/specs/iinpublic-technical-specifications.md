@@ -3704,6 +3704,10 @@ Peers advertise `features` in the handshake (REQ-P2P-15).
 
 Examples: `image-reply`, `encrypted-talk`, `poll`, `ledger-delta`.
 
+`packed-frames` (since 1.0.539): the app reads messages whose content was packed (gzip) before the link encrypted it and
+whose encrypted bytes come as bytes (`src/shared/packed-frame.ts`). Talk data and files go that way to an app that says so, and
+as text to all others. What unpacks to more than 4 MB is refused.
+
 #### 19.13.8 Schema Versioning and Migration
 
 All durable stored records SHOULD include `schemaVersion` (REQ-P2P-16):

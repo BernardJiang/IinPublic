@@ -2,6 +2,23 @@
 
 Last updated 2027-01-01
 
+<a id="packed-2027-01-01"></a>
+## 2027-01-01 — Talks and files take over a third less on the line (FEAT-15, 1.0.539, not released)
+
+- **20 Talks of 2 KB take about 250 KB instead of 390** (PH-1, by Android's own count, three runs: 238 to 256). That matters on mobile data.
+- What the link encrypts was mostly text that packs well, and the encrypted bytes then went as text, a third longer. Now the content is packed (gzip) before it is encrypted, and the encrypted bytes go as bytes (`src/shared/packed-frame.ts`).
+- **Older apps still understand it.** An app says in its signed greeting that it reads packed messages (`packed-frames`); all others get text as before. On two real phones, 1.0.539 and 1.0.536 exchanged 20 Talks both ways.
+- A few bytes that would unpack to more than 4 MB are refused. In a browser, where packing takes its time, a small message does not overtake a large one before it.
+- Checked between phones, between a phone and a browser with files both ways, over a line that breaks every few seconds, and in Chromium, Firefox and WebKit.
+
+<a id="idle-2027-01-01"></a>
+## 2027-01-01 — A phone on which nothing happens draws nothing (BUG-4, 1.0.539, not released)
+
+- **The status line faded.** It shows another fact every 8 seconds, and each fade drew 21 pictures: 94 in half a minute on the P30, with the app open and nobody touching it. Now it changes at once: 6 pictures. This had gone on for as long as the app was open.
+- **The chatbot hashed the same questions again and again.** For 2.6 minutes after a Talk comes in it asks up to 50 times whether it can answer by now, and each time all keys of that Talk were made anew, in plain JavaScript. They are kept now (`src/core/device-graph/keys.ts`, up to 2 million characters): the chatbot's share of the work in Node is less than half.
+- The first try kept only short texts and did nothing for the Talks of the test; the profile after it showed that.
+- Not the cause: the page's own code, the map, the search for people. [Numbers](testing/android-transport-measurements.md#idle-2027-01-01).
+
 <a id="day-and-night-2027-01-01"></a>
 ## 2027-01-01 — When Android turns dark with the app open, the page stays (UI-48, 1.0.538, not released)
 
