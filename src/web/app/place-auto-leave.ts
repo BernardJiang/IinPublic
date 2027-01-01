@@ -16,6 +16,8 @@ const SAID_ONCE_MS = 10_000;
 
 type PlaceWatch = {
   stop: () => void;
+  /** The room changed: note whether I am at the Place I enter. */
+  look: () => void;
   /** Leave this Place now (the node saw me walk away while no window was open). */
   left: (placeId: string) => void;
   /** The Place I leave by walking away; the node follows this rule while no window shows the app. */
@@ -62,6 +64,7 @@ export function installPlaceAutoLeave(deps: {
       clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibility);
     },
+    look: () => { sync(); },
     left: (placeId) => { if (sync() === placeId) act(placeId, 'away'); },
     walkAway: () => {
       const placeId = deps.currentPlaceId();
@@ -106,6 +109,8 @@ export class PlaceLeaving {
     if (this.told) this.watch.left(this.told);
     this.told = null;
   }
+
+  look(): void { this.watch?.look(); }
 
   leftWhileClosed(placeId: string): void {
     if (this.watch) this.watch.left(placeId); else this.told = placeId;

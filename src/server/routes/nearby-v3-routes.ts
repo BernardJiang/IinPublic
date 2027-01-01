@@ -9,6 +9,7 @@ import { NEARBY_KNOCK_CHANNEL } from '../../shared/nearby-v3-knock';
 import type { HubLine } from '../../node-app/hub-line';
 import { NearbyPresenceConflictError, NearbyV3Hub } from '../services/nearby-v3-hub';
 import type { NearbyAttestor } from '../services/nearby-attestor';
+import { sendPackedJson } from '../middleware/packed-json';
 import { NEARBY_KNOCK_MAX_WAIT_MS, type NearbyKnockMailbox } from '../services/nearby-knock-mailbox';
 
 /**
@@ -154,7 +155,7 @@ export function registerNearbyV3Routes(
     const after = parseNearbyRankKey(req.body?.after);
     // A full public point carries the viewer's selected area size; a bare point falls back to 1 km.
     const area = isPublicLocation(point) ? point : { latitude, longitude };
-    res.json(hub.introductions({
+    sendPackedJson(req, res, hub.introductions({
       point: area,
       scope,
       ...(excludePub ? { excludePub } : {}),

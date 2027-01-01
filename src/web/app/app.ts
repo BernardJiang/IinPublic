@@ -381,7 +381,12 @@ export class IinPublicApp {
   );
   private currentUser?: User;
   private currentLocation?: GPSCoordinate;
-  private currentChatroomId: string | undefined;
+  private roomNow: string | undefined;
+  private get currentChatroomId(): string | undefined { return this.roomNow; }
+  private set currentChatroomId(roomId: string | undefined) {
+    this.roomNow = roomId;
+    this.placeLeaving.look(); // am I there, now that I enter? Half a minute later I may have walked on
+  }
   /** Gun .map().on may replay the same response node; avoid duplicate match UI/conversations. */
   private processedTalkResponseKeys = new Set<string>();
   private subscribedMemberCountRoomIds = new Set<string>();

@@ -869,6 +869,10 @@
       "reason": "uses require()"
     },
     {
+      "file": "hub-write-routing.test.ts",
+      "reason": "imports server code"
+    },
+    {
       "file": "icon-legend-dialog.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -1199,6 +1203,10 @@
     {
       "file": "packed-frame.test.ts",
       "reason": "imports a Node built-in"
+    },
+    {
+      "file": "packed-json.test.ts",
+      "reason": "imports server code"
     },
     {
       "file": "packed-static-files.test.ts",

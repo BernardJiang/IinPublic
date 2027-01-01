@@ -3451,6 +3451,7 @@ Phases **P2P-H** through **P2P-O** implement §19.2–§19.7 under the existing 
 - **REQ-P2P-08:** Match logic SHALL remain in `src/shared/talk-engine.ts` (no duplication in routes).
 - **REQ-P2P-09 – REQ-P2P-20:** See [§19.13](#1913-p2p-identity-trust-versioning-and-upgrades) and [§3.12](#312-p2p-production-model-wwwiinpubliccom).
 - **REQ-P2P-30:** See [§19.13.6](#19136-connection-handshake).
+- **REQ-P2P-31:** See [§19.14.6](#19146-sync-and-hub-rules).
 - **REQ-P2P-21 – REQ-P2P-29:** See [§19.14](#1914-data-ownership-and-visibility-zones) and [§3.12](#312-p2p-production-model-wwwiinpubliccom).
 
 ---
@@ -3953,6 +3954,12 @@ Tom may know Bob announced a talk; Tom must not read Alice's answer or Bob↔Ali
 - **WebRTC / Gun mesh** between two participants synchronizes **zone C** after match.
 - **Match evaluation** remains in `src/shared/talk-engine.ts` (REQ-P2P-08); **storage** of inputs/outputs is pair-scoped.
 - **Creator "Replies"** UI reads Bob's **outbox + pair(bob,*)** edges, not a global response list keyed only by `talkId`.
+
+**Who gets what (REQ-P2P-31, 1.0.541):** the hub SHALL pass a write on only to connections that asked for that record or
+field, and SHALL NOT pass a read on when it has the record itself or when no app would give it out. A record it does not
+have is asked for at most once in 10 s, and the answer goes to everyone who asked meanwhile. Whoever waits at a signal
+channel gets its entries and frames without asking for each. Apps have always thrown away what they did not ask for
+(rule 4 in `docs/design/data-sharing-privacy-rules.md`), so this changes nothing they see (`src/server/services/hub-write-routing.ts`).
 
 #### 19.14.7 Relation to Existing Classifications
 

@@ -20,6 +20,7 @@ import type { UserKeyRegistry } from '../services/user-key-registry';
 import { installTransientSignalStoreFilter } from '../services/transient-signal-store-filter';
 import { installGunWireCounter, installLogTail, requestCounter } from '../services/runtime-profiler';
 import { stopRelayingSignalReads } from '../services/hub-signal-routing';
+import { routeWritesToAskers } from '../services/hub-write-routing';
 import { installRadiskWriteJournal } from '../../node-app/radisk-write-journal';
 import { startSignalSweep } from '../../shared/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
@@ -386,6 +387,8 @@ export function attachGun(server: HttpServer, userKeys: UserKeyRegistry, takeRec
   startSignalSweep(gun, (message) => logger.info(message));
   // A hub answers signalling reads from its own memory and never asks every phone for them (OPEN-124).
   if (!embedded.enabled) stopRelayingSignalReads(gun);
+  // And it passes on only what somebody asked for (hub-write-routing.ts).
+  if (!embedded.enabled && process.env.IINPUBLIC_HUB_FLOOD !== '1') routeWritesToAskers(gun);
   // On-device nodes: write-once device-graph events stay on disk but leave Gun's memory once cold
   // (encounters every 15 min with each nearby person grew the heap all night — OPEN-125).
   if (embedded.enabled) startColdRecordSweep(gun, (message) => logger.info(message));

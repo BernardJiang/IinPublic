@@ -90,6 +90,26 @@ describe('Place auto-leave on the page', () => {
     stop();
   });
 
+  it('counts as there from the moment I enter, also when I walk on before the next check', () => {
+    let at = true;
+    let scope: string | null = null;
+    const leave = jest.fn(() => { scope = null; });
+    const watch = installPlaceAutoLeave({
+      currentPlaceId: () => scope,
+      atPlace: () => at,
+      leave,
+      limits: { awayMs: 5 * MIN, idleMs: 30 * MIN, checkMs: 30_000 },
+    });
+    jest.advanceTimersByTime(MIN + 5_000);
+    scope = 'place_cafe';
+    watch.look();
+    jest.advanceTimersByTime(10_000);
+    at = false; // the next check comes 15 s later
+    jest.advanceTimersByTime(6 * MIN);
+    expect(leave).toHaveBeenCalledWith('place_cafe', 'away');
+    watch.stop();
+  });
+
   describe('what the node saw while the app was closed (BUG-6)', () => {
     const setup = (at = true) => {
       const state = { scope: 'place_cafe' as string | null, at };

@@ -2,6 +2,22 @@
 
 Last updated 2027-01-01
 
+<a id="bug-58"></a>
+## 2027-01-01 — The hub no longer sends everything to everyone (BUG-58, 1.0.542, not released)
+
+- **Whoever was online got every record and every link signal of everyone else**: 47 KB for each person who arrived, about 20 KB for each two who linked up, and over 1 KB a second while three people just sat there. The apps threw all of it away, as they did not ask for it. It grew with the square of the number of people.
+- **Now the hub passes on only what was asked for** (`src/server/services/hub-write-routing.ts`, [REQ-P2P-31](specs/iinpublic-technical-specifications.md#19146-sync-and-hub-rules)). Three people arriving, linking, exchanging a Talk and chatting: a fourth who does nothing gets 10 KB instead of 317 KB, and nothing while they rest.
+- The list of people nearby goes packed, a third of its size. Apps released before read it too.
+- **With 400 simulated visitors arriving within 100 s the hub sends 32 Mbit/s instead of 641**; a visitor gets 0.16 MB over the line instead of 19 MB. 1,000 within two minutes: no connection lost, no call failed, half of one core of this Mac. [Numbers](testing/visitors-load-test.md), `npm run load-test:visitors`.
+- Checked with an app of 1.0.527 against the new hub, both ways. `IINPUBLIC_HUB_FLOOD=1` on the server brings the old way back without a new build.
+- Not measured: the live server under such a crowd; it is smaller than this Mac.
+
+<a id="bug-59"></a>
+## 2027-01-01 — Walking away right after entering a Place counts (BUG-59, 1.0.542, not released)
+
+- The app takes me out of a Place when I walk away, if I was there when I entered. It looked only at its next check, up to half a minute later: who had walked on by then counted as a visitor from afar and stayed in the Place for good. Now it looks at the moment of entering.
+- Found because the faster hub made `stage1/99-place-auto-leave` fail in 6 of 8 runs; 12 of 12 passed afterwards.
+
 <a id="first-visit-2027-01-01"></a>
 ## 2027-01-01 — A first visit to the website shows the app three times sooner (1.0.541, not released)
 

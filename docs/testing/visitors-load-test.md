@@ -1,0 +1,28 @@
+# Many visitors at once — what the hub pays
+
+Tool: `npm run build:server`, then `npm run load-test:visitors -- <visitors> <arrive s> <stay s>`
+(`scripts/load-test-visitors.mts`). It starts a hub of its own in memory and lets simulated visitors do what a
+real page was counted doing on 2027-01-01: load the website, show a card, ask who is nearby, write 48 small records,
+link up with six others, then poll the mailbox every 3 s and the list of people every 21 s.
+
+Hub and visitors share one Mac and its loopback network. The numbers compare versions; they do not say what the
+live server can take. Talks and chats are not simulated: they go from device to device.
+
+## 2027-01-01, 1.0.542
+
+"Before" is the same build with `IINPUBLIC_HUB_FLOOD=1`: every write goes to everyone ([BUG-58](../completed.md#bug-58)).
+
+| Visitors | | Hub sends | Each visitor, over the line | Each visitor, by HTTP | Hub, share of a core |
+|---|---|---:|---:|---:|---:|
+| 100, arriving in 40 s | before | 108 Mbit/s | 4.8 MB | 0.7 MB | 27 % |
+| | now | 15 Mbit/s | 0.08 MB | 0.7 MB | 12 % |
+| 400, arriving in 100 s | before | 641 Mbit/s | 19.2 MB | 0.9 MB | 40 % |
+| | now | 32 Mbit/s | 0.16 MB | 0.9 MB | 27 % |
+| 400, staying, per 45 s | before | 53 Mbit/s | 0.5 MB | 0.25 MB | 34 % |
+| | now | 18 Mbit/s | 0.001 MB | 0.25 MB | 35 % |
+| 1,000, arriving in 120 s | now | about 100 Mbit/s | 0.3 MB | 1.3 MB | 50 % |
+
+No connection was lost and no call failed in any run. Half of the calls took 2 to 4 ms; `/api/chatrooms` takes 1.1 s and
+`/api/support/recovery` 0.6 s when there is nothing to tell, here and on the live server.
+
+What is left is mostly the website itself (0.65 MB, once) and the list of people nearby (92 KB with 400 around).

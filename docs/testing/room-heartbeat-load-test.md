@@ -1,5 +1,8 @@
 # Room heartbeat load test — results and recommended numbers
 
+> From September 2026, when Nearby was a room with a list of members. That is gone; for today see
+> [visitors-load-test.md](visitors-load-test.md).
+
 Tool: `npm run load-test:room-heartbeat` (`scripts/load-test-room-heartbeat.mjs`). Raw-WebSocket clients speak Gun's wire
 protocol against a real relay started as production runs it (`RELAY_ONLY_HUB`, memory-only). One run per row, run on one
 Mac with relay and generator together, loopback network (no real latency/bandwidth). Simulated clients, not the real app,
