@@ -8,7 +8,9 @@ import {
   type SeaSigningPair,
   type SignedP2PEnvelopeProof,
   verifySignedP2PEnvelopeProof,
+  SIGNALING_TTL_SECONDS,
 } from './p2p-runtime';
+import { hubDate } from './hub-time';
 
 /**
  * A Nearby v3 card (§3.7 "Cards"): a signed, expiring "I am around here" record. It carries the
@@ -70,7 +72,11 @@ export type NearbyCard = {
   proof: SignedP2PEnvelopeProof;
 };
 
-export const NEARBY_CARD_MAX_FUTURE_MS = 5_000;
+/**
+ * As with every other signed message between devices. It was 5 s: whoever's clock ran 6 s ahead was in nobody's
+ * list (BUG-57). Apps with the hub's time (`hub-time.ts`) need none of it; two phones without a hub do.
+ */
+export const NEARBY_CARD_MAX_FUTURE_MS = SIGNALING_TTL_SECONDS * 1_000;
 const PLACE_SCOPE = /^place:[A-Za-z0-9_.:-]{1,160}$/;
 
 export function isNearbyCardScope(value: unknown): value is NearbyCardScope {
@@ -113,7 +119,7 @@ export async function createNearbyCard(input: {
   appVersion?: string;
   now?: Date;
 }): Promise<NearbyCard> {
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const countKey = String(input.countIdentity?.countKey || input.pair.pub || '').trim();
   const scopeRevision = input.scopeRevision ?? Math.max(1, now.getTime());
   const appVersion = input.appVersion ?? APP_VERSION;
@@ -210,7 +216,7 @@ export async function verifyNearbyCard(
 ): Promise<{ ok: true; card: NearbyCard } | { ok: false; reason: string }> {
   const card = parseNearbyCard(value);
   if (!card) return { ok: false, reason: 'malformed Nearby card' };
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const issuedAt = Date.parse(card.issuedAt);
   const expiresAt = Date.parse(card.expiresAt);
   if (issuedAt > now.getTime() + NEARBY_CARD_MAX_FUTURE_MS) return { ok: false, reason: 'Nearby card is from the future' };

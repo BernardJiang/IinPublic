@@ -6,6 +6,7 @@
  * Uses AbortController + setTimeout rather than `AbortSignal.timeout`, which older Android
  * WebViews lack. A caller's own `init.signal` still aborts the request too.
  */
+import { learnHubTime } from '../../shared/hub-time';
 export const DEFAULT_FETCH_TIMEOUT_MS = 5_000;
 
 export async function fetchWithTimeout(
@@ -22,7 +23,10 @@ export async function fetchWithTimeout(
     else outer.addEventListener('abort', onOuterAbort, { once: true });
   }
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    const askedAt = Date.now();
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    learnHubTime(response, askedAt);
+    return response;
   } finally {
     clearTimeout(timer);
     outer?.removeEventListener('abort', onOuterAbort);

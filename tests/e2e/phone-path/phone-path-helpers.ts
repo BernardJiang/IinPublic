@@ -80,6 +80,8 @@ export type OpenUserOptions = {
   touch?: boolean;
   /** Runs in the page before the app's own code. */
   initScript?: (() => void) | string | Array<(() => void) | string>;
+  /** Something the browser needs before its first page, such as a clock that is off (wrong-clock.ts). */
+  prepare?: (context: BrowserContext) => Promise<void>;
 };
 
 /** The phone nodes' device-core secret (scripts/e2e-phone-node.mjs). */
@@ -100,6 +102,7 @@ export async function openUser(
       permissions: ['geolocation'],
     }),
   });
+  await options.prepare?.(context);
   const page = await context.newPage();
   page.on('console', (msg) => {
     if ((msg.type() === 'error' && process.env.PHONE_PATH_CONSOLE === '1') || process.env.PHONE_PATH_CONSOLE === 'all') {

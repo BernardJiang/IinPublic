@@ -6,6 +6,7 @@ import {
   type SignedP2PEnvelopeProof,
 } from './p2p-runtime';
 import type { ConnectivityAddress } from './peer-discovery-provider';
+import { hubDate } from './hub-time';
 
 export type ConnectivityKind = 'libp2p-peer' | 'webrtc-peer' | 'wifi-aware' | 'wifi-direct' | 'ble' | 'nearby';
 
@@ -42,7 +43,7 @@ export async function issueConnectivityBinding(input: {
   issuedAt?: Date;
   lifetimeMs?: number;
 }): Promise<ConnectivityBinding> {
-  const issuedAt = input.issuedAt ?? new Date();
+  const issuedAt = input.issuedAt ?? hubDate();
   const seaPub = String(input.pair.pub || '').trim();
   const connectivityId = String(input.connectivityId || '').trim();
   if (!seaPub || !connectivityId) throw new Error('seaPub and connectivityId are required');
@@ -72,7 +73,7 @@ export class ConnectivityBindingVerifier {
     private readonly nonceCache?: P2PReplayNonceCache,
   ) {}
 
-  async verify(binding: ConnectivityBinding, now = new Date()): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async verify(binding: ConnectivityBinding, now = hubDate()): Promise<{ ok: true } | { ok: false; reason: string }> {
     if (!isConnectivityBindingShape(binding)) return { ok: false, reason: 'malformed binding' };
     if (binding.version !== 1 || !binding.seaPub || !binding.connectivityId) return { ok: false, reason: 'missing binding fields' };
     if (binding.proof.pub !== binding.seaPub) return { ok: false, reason: 'SEA pub mismatch' };

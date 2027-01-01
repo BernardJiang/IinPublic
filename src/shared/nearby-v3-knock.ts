@@ -6,6 +6,7 @@ import {
   verifySignedP2PEnvelopeProof,
 } from './p2p-runtime';
 import { parseNearbyCard, type NearbyCard } from './nearby-v3-card';
+import { hubDate } from './hub-time';
 
 /**
  * A Nearby v3 knock (§3.7 "Implementation plan", phase 2): "please open our pair's link". Lists are
@@ -63,7 +64,7 @@ export async function createNearbyKnock(input: {
   card: NearbyCard | null;
   now?: Date;
 }): Promise<NearbyKnock> {
-  const issuedAt = (input.now ?? new Date()).toISOString();
+  const issuedAt = (input.now ?? hubDate()).toISOString();
   const unsigned: Omit<NearbyKnock, 'proof'> = {
     version: 1,
     kind: 'nearby-knock',
@@ -95,7 +96,7 @@ export async function verifyNearbyKnock(
   if (knock.card !== null && (!card || card.pub !== knock.fromPub || card.userId !== knock.fromUserId)) {
     return { ok: false, reason: 'knock card does not belong to the knocker' };
   }
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const issuedAt = Date.parse(knock.issuedAt);
   const maxAgeMs = input.maxAgeMs ?? NEARBY_KNOCK_LIFETIME_MS;
   if (!Number.isFinite(issuedAt) || now.getTime() - issuedAt > maxAgeMs || issuedAt - now.getTime() > NEARBY_KNOCK_LIFETIME_MS) {

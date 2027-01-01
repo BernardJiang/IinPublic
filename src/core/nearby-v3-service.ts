@@ -30,6 +30,7 @@ import {
 } from '../shared/nearby-v3-attestation';
 import type { SeaSigningPair } from '../shared/p2p-runtime';
 import type { PublicLocation } from '../shared/public-location';
+import { hubTime } from '../shared/hub-time';
 
 /**
  * One phone's Nearby v3 list (docs/design/nearby-and-place-chatrooms.md §3.7): it signs the user's
@@ -1497,7 +1498,7 @@ export class NearbyV3Service {
   }
 
   private now(): number {
-    return this.deps.now?.() ?? Date.now();
+    return this.deps.now?.() ?? hubTime();
   }
 
   private log(message: string): void {

@@ -12,6 +12,7 @@ import {
   type ConnectivityBinding,
 } from '../../shared/connectivity-binding';
 import { VerifiedConnectivityBindingStore } from './connectivity-binding-store';
+import { hubDate } from '../../shared/hub-time';
 
 export const LIBP2P_MESH_PROTOCOL = '/iinpublic/mesh/1.0.0';
 const LIBP2P_BINDINGS_KEY = 'p2p-peer-bindings';
@@ -199,7 +200,7 @@ class Libp2pMeshSession implements MeshSession {
   private async publishLocalBinding(node: Libp2pLike): Promise<void> {
     const peerId = String(node.peerId?.toString?.() || '').trim();
     if (!peerId) throw new Error('libp2p node missing peerId');
-    const issuedAt = new Date();
+    const issuedAt = hubDate();
     const bindingWithoutProof = {
       userId: this.config.localUserId,
       seaPub: this.config.localPub,

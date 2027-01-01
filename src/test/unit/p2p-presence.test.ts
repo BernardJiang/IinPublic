@@ -107,8 +107,7 @@ describe('p2p-presence', () => {
       userId: 'alice',
       pair,
       roomScope: scope('hall-a'),
-      enteredAt: new Date(fixedNow.getTime() + 60_000).toISOString(),
-      now: fixedNow,
+      now: new Date(fixedNow.getTime() + 60_000), // Made by a device whose clock is ahead.
     });
     await expect(verifySignedRoomPresenceRecord(futureEntry, new Date(fixedNow.getTime() - 1_000)))
       .resolves.toEqual({ ok: false, reason: 'room presence enteredAt is in the future' });

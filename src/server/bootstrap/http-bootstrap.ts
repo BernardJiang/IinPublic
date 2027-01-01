@@ -25,6 +25,7 @@ import { startSignalSweep } from '../../shared/gun-signal-sweep';
 import { startColdRecordSweep } from '../services/gun-cold-record-sweep';
 import { installGunConsoleGuard } from './gun-console-guard';
 import { installGunListenerRelease } from '../../shared/gun-listener-release';
+import { HUB_TIME_HEADER, hubTime } from '../../shared/hub-time';
 
 /** Origin the browser's MapLibre client fetches style/tile data from (chatroom map view).
  * Must be CSP connect-src allowed or the map fails with "could not be loaded" despite a
@@ -130,8 +131,10 @@ export function configureHttpMiddleware(app: express.Application, hubDownloads?:
       // Parallel e2e workers use adjacent localhost ports.
       origin: buildAllowedOrigin(),
       credentials: true,
+      exposedHeaders: [HUB_TIME_HEADER],
     }),
   );
+  app.use('/api', (_req, res, next) => { res.setHeader(HUB_TIME_HEADER, String(hubTime())); next(); });
 
   // OPEN-73: per-route request counts for /api/debug/runtime-window (not in production).
   if (process.env.NODE_ENV !== 'production') app.use(requestCounter);

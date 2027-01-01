@@ -54,6 +54,8 @@ export const PHONE_PATH_SPEC_PORTS = {
   ownKeysPhone: 18175 + OFFSET,
   /** phone-path/50: a phone that lies still with its app closed. */
   idlePhone: 18174 + OFFSET,
+  /** phone-path/52: a phone whose clock is off. */
+  wrongClockPhone: 18173 + OFFSET,
 } as const;
 
 export type PhonePathOrigin = keyof typeof PHONE_PATH_PORTS;

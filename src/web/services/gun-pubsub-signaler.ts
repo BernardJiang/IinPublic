@@ -11,6 +11,7 @@ import {
   type PostSignalingBody,
   type SignalingTransport,
 } from './signaling-transport';
+import { hubTime } from '../../shared/hub-time';
 
 /**
  * Derive a deterministic 64-hex channel key from two peer public keys and a channel id.
@@ -93,7 +94,7 @@ export async function handleSignalingFrame(
   // A frame past its lifetime is rejected by verification anyway: drop it before the hashing.
   // Every new session replays its pair's old frames through `.map().on()` (CPU grew with uptime).
   const signedAt = new Date(timestamp).getTime();
-  if (!Number.isFinite(signedAt) || Math.abs(Date.now() - signedAt) > SIGNALING_TTL_SECONDS * 1000) return;
+  if (!Number.isFinite(signedAt) || Math.abs(hubTime() - signedAt) > SIGNALING_TTL_SECONDS * 1000) return;
 
   const envelope: P2PSignalingEnvelope = {
     version: 1,

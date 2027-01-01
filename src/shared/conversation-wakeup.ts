@@ -4,6 +4,7 @@ import {
   type SeaSigningPair,
   type SignedP2PEnvelopeProof,
 } from './p2p-runtime';
+import { hubDate } from './hub-time';
 
 export const CONVERSATION_WAKEUP_TTL_MS = 24 * 60 * 60 * 1_000;
 
@@ -54,7 +55,7 @@ export async function createConversationWakeup(input: {
   pair: SeaSigningPair & { epub?: string };
   now?: Date;
 }): Promise<ConversationWakeupRecord> {
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const senderPub = String(input.pair.pub || '').trim();
   const senderEpub = String(input.pair.epub || '').trim();
   const unsigned: Omit<ConversationWakeupRecord, 'proof'> = {
@@ -119,7 +120,7 @@ export async function verifyConversationWakeup(
   if (record.recipientUserId !== input.recipientUserId || record.recipientPub !== input.recipientPub) {
     return { ok: false, reason: 'wrong conversation wake-up recipient' };
   }
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   if (Date.parse(record.expiresAt) <= now.getTime()) return { ok: false, reason: 'expired conversation wake-up' };
   if (Date.parse(record.expiresAt) - Date.parse(record.createdAt) > CONVERSATION_WAKEUP_TTL_MS + 1_000) {
     return { ok: false, reason: 'conversation wake-up lifetime is invalid' };

@@ -44,6 +44,7 @@ import {
 
 import { fetchWithTimeout } from './fetch-with-timeout';
 import { PathMove, type PathMoveMessage } from './p2p-path-move';
+import { hubTime } from '../../shared/hub-time';
 
 /** Every hub call here gives up after 5 s (docs/testing/gui-responsiveness-audit.md F16). */
 const boundedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => fetchWithTimeout(input, init, 5_000);
@@ -883,7 +884,7 @@ export class P2PConversationSession {
    * the next message (BUG-46, 2026-12-29). A link that works stays: it may be their second window.
    */
   private async answeredAnew(sentAt: number): Promise<void> {
-    if (!(sentAt > this.remoteAnswerAt) || Date.now() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+    if (!(sentAt > this.remoteAnswerAt) || hubTime() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
     this.answeredAnewAt = Date.now();
     if (this._state === 'failed') await this.dialTheirNewStart();
   }
@@ -1309,7 +1310,7 @@ export class P2PConversationSession {
     // and the initiator may still consider its old connection live. A coordinated switch or
     // rebuild for an offer already received explicitly suppresses this request.
     if (requestOffer) {
-      const request: SignalPayload = { type: 'restart', requestId: `restart_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, at: Date.now(), seen: this.latestRemoteOfferId };
+      const request: SignalPayload = { type: 'restart', requestId: `restart_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`, at: hubTime(), seen: this.latestRemoteOfferId };
       void this.postSignal('connection-state', request).catch(() => undefined);
     }
     return attempt;
@@ -1399,12 +1400,12 @@ export class P2PConversationSession {
       if (Date.now() < this.standbyQuietUntil) return;
       if (this.config.isInitiator) {
         if (payload?.type !== 'restart' || this.handledRestarts.has(payload.requestId)) return;
-        if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
+        if (!Number.isFinite(payload.at) || Math.abs(hubTime() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
         this.handledRestarts.add(payload.requestId);
       } else {
         if (payload?.type !== 'offer') return;
         const sentAt = Date.parse(envelope.timestamp);
-        if (!Number.isFinite(sentAt) || Math.abs(Date.now() - sentAt) > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+        if (!Number.isFinite(sentAt) || Math.abs(hubTime() - sentAt) > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
       }
       this.leaveStandby();
       this.attemptFromStandby = true;
@@ -2158,7 +2159,7 @@ export class P2PConversationSession {
     this.notify();
   }
 
-  private async handleRemoteSignal(payload: SignalPayload, sentAt = Date.now()): Promise<void> {
+  private async handleRemoteSignal(payload: SignalPayload, sentAt = hubTime()): Promise<void> {
     if (!this.pc) return;
     if (payload.type === 'path') {
       if (payload.session === this.secureSessionId) await this.pathMove.receive(payload.move);
@@ -2166,7 +2167,7 @@ export class P2PConversationSession {
     }
     if (payload.type === 'restart') {
       if (!this.config.isInitiator || this.handledRestarts.has(payload.requestId)) return;
-      if (!Number.isFinite(payload.at) || Math.abs(Date.now() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
+      if (!Number.isFinite(payload.at) || Math.abs(hubTime() - payload.at) > RESTART_REQUEST_MAX_AGE_MS) return;
       this.handledRestarts.add(payload.requestId);
       if (this.restartIsSettled(payload)) return;
       await this.rebuildForRemote('asked for a fresh offer');
@@ -2174,7 +2175,7 @@ export class P2PConversationSession {
     }
     if (payload.type === 'offer') {
       if (this.config.isInitiator) return;
-      if (!Number.isFinite(sentAt) || Date.now() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
+      if (!Number.isFinite(sentAt) || hubTime() - sentAt > P2P_STANDBY_OFFER_MAX_AGE_MS) return;
       if (sentAt < this.latestRemoteOfferAt || (payload.offerId && this.handledRemoteOffers.has(payload.offerId))) return;
       this.latestRemoteOfferAt = sentAt;
       if (payload.offerId) this.handledRemoteOffers.add(payload.offerId);

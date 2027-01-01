@@ -14,6 +14,7 @@ import { compareVersions } from './semver-compare';
 import { isWellFormedCredential, type BuildTrustLabel, type OfficialBuildCredential } from './official-build-credential';
 import { canReadPackedFrames } from './packed-frame';
 import type { SecureSessionOffer } from './p2p-secure-session';
+import { hubDate } from './hub-time';
 
 export const APP_NAME = 'iinpublic';
 
@@ -129,7 +130,7 @@ export function buildHandshakePayload(params: {
     publicKey: params.publicKey,
     ...(params.epub ? { epub: params.epub } : {}),
     secureSession: params.secureSession,
-    timestamp: (params.now ?? new Date()).toISOString(),
+    timestamp: (params.now ?? hubDate()).toISOString(),
     ...(params.buildTrustCredential ? { buildTrustCredential: params.buildTrustCredential } : {}),
   };
 }
@@ -229,7 +230,7 @@ export function validateHandshakePayload(
   if (!Number.isFinite(created)) {
     return { ok: false, reason: 'invalid timestamp' };
   }
-  const now = (opts.now ?? new Date()).getTime();
+  const now = (opts.now ?? hubDate()).getTime();
   const maxSkewMs = opts.maxSkewMs ?? 120_000;
   if (Math.abs(now - created) > maxSkewMs) {
     return { ok: false, reason: 'stale handshake timestamp' };

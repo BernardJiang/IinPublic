@@ -123,6 +123,7 @@ import {
   verifyRecoveryAnchor,
   type RecoveryAnchorRecord,
 } from '../../shared/techsupport-recovery';
+import { hubDate } from '../../shared/hub-time';
 
 /** Gun radisk default directory (see node_modules/gun/lib/radisk.js). */
 function clearRadiskOnDisk(): string[] {
@@ -304,7 +305,7 @@ export function registerSystemRoutes(
     | { grants: Map<string, TechSupportDelegateGrant>; revocations: Map<string, TechSupportDelegateGrant>; at: string }
     | null = null;
 
-  const prunePresence = (now = new Date()): void => {
+  const prunePresence = (now = hubDate()): void => {
     prunePresenceRecords(presenceByUserId, now);
     for (const [toPub, inbox] of peerAckInbox) {
       const fresh = inbox.filter((ack) => new Date(ack.expiresAt).getTime() > now.getTime());

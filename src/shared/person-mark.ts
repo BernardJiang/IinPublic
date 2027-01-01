@@ -11,6 +11,7 @@ import {
   type SignedP2PEnvelopeProof,
 } from './p2p-runtime';
 import type { Reputation } from './types';
+import { hubDate } from './hub-time';
 
 export const PERSON_MARKS_KEY = 'reputation-person-marks';
 const KIND = 'iinpublic-person-mark';
@@ -63,7 +64,7 @@ export async function createSignedPersonMark(input: {
   pair: SeaSigningPair;
   updatedAt?: string;
 }): Promise<SignedPersonMark> {
-  const updatedAt = input.updatedAt ?? new Date().toISOString();
+  const updatedAt = input.updatedAt ?? hubDate().toISOString();
   const content = contentOf({ ...input, version: 1, kind: KIND, markerPub: input.pair.pub, updatedAt });
   const mark = { ...content, proof: await createSignedP2PEnvelopeProof({ pair: input.pair, payload: signingPayload(content), timestamp: updatedAt }) };
   if (!isPersonMark(mark)) throw new Error('malformed person mark');
@@ -72,7 +73,7 @@ export async function createSignedPersonMark(input: {
 
 export async function verifySignedPersonMark(
   value: unknown,
-  now = new Date(),
+  now = hubDate(),
 ): Promise<{ ok: true; mark: SignedPersonMark } | { ok: false; reason: string }> {
   if (!isPersonMark(value)) return { ok: false, reason: 'malformed person mark' };
   const verified = await verifySignedP2PEnvelopeProof({

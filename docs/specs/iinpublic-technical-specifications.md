@@ -3450,6 +3450,7 @@ Phases **P2P-H** through **P2P-O** implement §19.2–§19.7 under the existing 
 - **REQ-P2P-07:** Clients SHALL register presence and acknowledge peers via server-mediated or signed direct handshake before trusting P2P payloads.
 - **REQ-P2P-08:** Match logic SHALL remain in `src/shared/talk-engine.ts` (no duplication in routes).
 - **REQ-P2P-09 – REQ-P2P-20:** See [§19.13](#1913-p2p-identity-trust-versioning-and-upgrades) and [§3.12](#312-p2p-production-model-wwwiinpubliccom).
+- **REQ-P2P-30:** See [§19.13.6](#19136-connection-handshake).
 - **REQ-P2P-21 – REQ-P2P-29:** See [§19.14](#1914-data-ownership-and-visibility-zones) and [§3.12](#312-p2p-production-model-wwwiinpubliccom).
 
 ---
@@ -3689,6 +3690,13 @@ newest-first list. The production baseline currently requires `iinpublic-p2p-v2`
 fails closed rather than downgrading the session to plaintext.
 
 **Connection failure (REQ-P2P-15):** If intersection of `supportedProtocols` is empty, the connection MUST fail cleanly (logged locally, no crash).
+
+**Whose time (REQ-P2P-30, 1.0.540):** a greeting, a link signal, a knock and presence count for 120 s, a card for
+Nearby may be 120 s ahead. Device clocks are off by more than that, so the hub says its time in every `/api` answer
+(`X-IinPublic-Time`, milliseconds since 1970) and a device that is more than 2 s off signs and checks with that time
+(`hubTime()`, `src/shared/hub-time.ts`). A phone's node does the same and passes it on to its page. Only for what
+devices check of each other at that moment: message times and stored data keep the device's own clock. Without a hub
+the device's own clock counts.
 
 **Relation to presence ack:** `POST/GET /api/presence/ack` and `PeerAckMessage` ([§19.3](#193-session-bootstrap-when-2-users-are-online), `src/shared/p2p-presence.ts`) are the **hub-mediated** trust bootstrap; the handshake above is the **direct** capability exchange after transport is up.
 

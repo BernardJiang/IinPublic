@@ -13,6 +13,7 @@ import {
 } from '../../shared/nearby-v3-pyramid';
 import { nearbyDailyBeacon, type NearbyRankKey } from '../../shared/nearby-v3-ranking';
 import { isPublicLocation, publicLocationBounds, publicLocationContains, publicLocationRegion, snapPublicLocation, type PublicLocation } from '../../shared/public-location';
+import { hubDate } from '../../shared/hub-time';
 
 type PresenceWriter = {
   card: NearbyCard;
@@ -144,7 +145,7 @@ export class NearbyV3Hub {
   }
 
   /** A phone's (re)issued card. Throws when the card or linked count identity does not verify. */
-  async heartbeat(value: unknown, now = new Date(), viewerCapacity?: number): Promise<NearbyHeartbeatResult> {
+  async heartbeat(value: unknown, now = hubDate(), viewerCapacity?: number): Promise<NearbyHeartbeatResult> {
     const verification = await verifyNearbyCard(value, { maxLifetimeMs: this.config.cardLifetimeMs, now });
     if (!verification.ok) throw new Error(verification.reason);
     if (!await this.verifyCountIdentity(verification.card)) throw new Error('invalid Nearby count identity proof');
@@ -152,7 +153,7 @@ export class NearbyV3Hub {
   }
 
   /** Immediately remove this device writer; another linked writer may keep the lease live. */
-  async leave(value: unknown, now = new Date()): Promise<{ accepted: true; online: number; countRevision: number }> {
+  async leave(value: unknown, now = hubDate()): Promise<{ accepted: true; online: number; countRevision: number }> {
     const verification = await verifyNearbyCard(value, { maxLifetimeMs: this.config.cardLifetimeMs, now });
     if (!verification.ok) throw new Error(verification.reason);
     const card = verification.card;

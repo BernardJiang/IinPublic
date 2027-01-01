@@ -87,6 +87,7 @@ actor's own screen, or only part of the case · — not covered · ⏳ written, 
 | J-NEARBY-11 | Hidden ("Quiet now", "Hide me"), my app is stopped and started twice: someone who came after I hid never sees me (2026-12-26) | ✅ `phone-path/43` (its browser part) | ✅ `phone-path/43` | — |
 | J-NEARBY-13 | Somebody near me has an app older than the oldest accepted version: neither listed nor heard, the others go on as usual (2026-12-29) | ✅ `stage3/87` | ✅ `phone-path/46` | — |
 | J-NEARBY-14 | My app is closed and nothing happens: my phone keeps one request open at the hub and sends no other for mail, contact requests or the hub itself; someone new near me and a letter still reach it at once (FEAT-12, 2026-12-31) | — (needs a phone's node) | ✅ `phone-path/50` | ◐ `native-app/30` (the line is open) |
+| J-NEARBY-15 | My device's clock is off by seconds or minutes: I am found in Nearby, and Talk, match and chat work as with a right one (BUG-57, 2027-01-01) | ✅ `stage2/108` | ✅ `phone-path/52` | — |
 | J-NEARBY-12 | Two phones on one Wi-Fi, no internet, points in different cities: each lists the other, Talks go both ways; hidden, a phone answers no visit (NEAR-1, 2026-12-28) | — (a browser has no radios) | ✅ `phone-path/44` | — |
 | J-ROOM-03 | Leaving a room updates everyone else's headcount | ✅ `stage2/01`, `stage2/42`, `43` | ✅ `phone-path/04` | ✅ `native-app/38` |
 | **Places** | | | | |

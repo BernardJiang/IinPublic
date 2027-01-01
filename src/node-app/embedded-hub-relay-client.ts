@@ -6,6 +6,7 @@ import { QUIET_LINE_GRACE_MS } from '../shared/quiet-line-pace';
 import type { HubLineAnswer, HubLineRequest } from './hub-line';
 import type { quietGet } from './quiet-get';
 import type { RoomCreationCredit } from '../shared/room-creation-credit';
+import { learnHubTime } from '../shared/hub-time';
 
 export type RelayRoomMember = {
   userId: string;
@@ -671,10 +672,12 @@ export class EmbeddedHubRelayClient implements EmbeddedHubRelayClientLike {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
+      const askedAt = Date.now();
       const response = await fetch(`${this.baseUrl}${path}`, {
         ...init,
         signal: controller.signal,
       }).catch((error) => { this.onNoAnswer?.(); throw error; });
+      learnHubTime(response, askedAt);
       this.onAnswer?.();
       if (!response.ok && !returned.includes(response.status)) {
         const text = await response.text().catch(() => '');

@@ -1,5 +1,6 @@
 import { portableSha256Hex } from './portable-sha256';
 import { portableEcdsaSign, portableEcdsaVerify } from './portable-ecdsa';
+import { hubDate } from './hub-time';
 
 export type StarServerPersistencePolicy = 'durable' | 'ephemeral';
 
@@ -572,7 +573,7 @@ export async function createSignedP2PEnvelopeProof(params: {
   assertNoPrivateSeaMaterial(params.payload);
   const pub = String(params.pair.pub || '').trim();
   if (!pub || !params.pair.priv) throw new Error('SEA signing pair requires pub and priv');
-  const timestamp = params.timestamp || new Date().toISOString();
+  const timestamp = params.timestamp || hubDate().toISOString();
   const nonce = params.nonce || `p2p_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   const peerId = await derivePeerIdFromPub(pub);
   const payloadHash = await hashP2PPayload(params.payload);
@@ -603,7 +604,7 @@ export async function verifySignedP2PEnvelopeProof(params: {
   if (proof.payloadHash !== expectedHash) return { ok: false, reason: 'payload hash mismatch' };
   const created = new Date(proof.timestamp).getTime();
   if (!Number.isFinite(created)) return { ok: false, reason: 'invalid timestamp' };
-  const now = params.now ?? new Date();
+  const now = params.now ?? hubDate();
   const maxSkewMs = params.maxSkewMs ?? SIGNALING_TTL_SECONDS * 1000;
   if (Math.abs(now.getTime() - created) > maxSkewMs) return { ok: false, reason: 'stale timestamp' };
   const nonceKey = `${proof.peerId}:${proof.nonce}`;
@@ -834,7 +835,7 @@ export function createP2PSignalingEnvelope(params: Omit<P2PSignalingEnvelope, 'v
     throw new Error('P2P signaling payloads must be encrypted ciphertext');
   }
   assertNoPrivateSeaMaterial(params);
-  const now = params.now ?? new Date();
+  const now = params.now ?? hubDate();
   const ttlSeconds = params.ttlSeconds ?? SIGNALING_TTL_SECONDS;
   return {
     version: 1,

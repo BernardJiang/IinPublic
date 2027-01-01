@@ -204,6 +204,7 @@
     "talk-wake.test.ts",
     "tech-support-runtime.test.ts",
     "techsupport-conversation-transport.test.ts",
+    "techsupport-delegate-may-invite.test.ts",
     "techsupport-faq.test.ts",
     "techsupport-trust-anchors.test.ts",
     "techsupport-unblockable.test.ts",
@@ -864,6 +865,10 @@
       "reason": "imports server code"
     },
     {
+      "file": "hub-time.test.ts",
+      "reason": "uses require()"
+    },
+    {
       "file": "icon-legend-dialog.test.ts",
       "reason": "needs a DOM test environment"
     },
@@ -1498,10 +1503,6 @@
     {
       "file": "techsupport-delegate-invite.test.ts",
       "reason": "fails under the portable runtime in headless Chromium: techsupport-delegate-invite (K7 follow-on) › decodeDelegateInviteCode rejects an unsupported version: Buffer is not defined"
-    },
-    {
-      "file": "techsupport-delegate-may-invite.test.ts",
-      "reason": "fails under the portable runtime in headless Chromium: a helper who may invite (owner 2026-12-25, UI-35 b) › an invitation from them is accepted while their right lasts: toBe: expected true to be false"
     },
     {
       "file": "techsupport-delegate.test.ts",

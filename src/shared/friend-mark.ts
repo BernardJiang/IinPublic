@@ -5,6 +5,7 @@ import {
   type SeaSigningPair,
   type SignedP2PEnvelopeProof,
 } from './p2p-runtime';
+import { hubDate } from './hub-time';
 
 export const FRIEND_MARK_COUNTS_KEY = 'reputation-friend-marks';
 
@@ -37,7 +38,7 @@ export async function createSignedFriendMark(input: {
   pair: SeaSigningPair;
   updatedAt?: string;
 }): Promise<SignedFriendMark> {
-  const updatedAt = input.updatedAt ?? new Date().toISOString();
+  const updatedAt = input.updatedAt ?? hubDate().toISOString();
   const content: FriendMarkContent = {
     version: 1,
     kind: 'iinpublic-friend-mark',
@@ -64,7 +65,7 @@ export async function createSignedFriendMark(input: {
 
 export async function verifySignedFriendMark(
   value: unknown,
-  now = new Date(),
+  now = hubDate(),
 ): Promise<{ ok: true; mark: SignedFriendMark } | { ok: false; reason: string }> {
   if (!value || typeof value !== 'object') return { ok: false, reason: 'malformed friend mark' };
   const raw = value as Partial<SignedFriendMark>;

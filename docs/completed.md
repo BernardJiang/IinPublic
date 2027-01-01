@@ -2,6 +2,18 @@
 
 Last updated 2027-01-01
 
+<a id="bug-57"></a>
+## 2027-01-01 — A device whose clock is off meets people again (BUG-57, 1.0.540, not released)
+
+- **Whoever's clock ran six seconds ahead was in nobody's Nearby list**, and nothing told them. The hub and every other app refused the card "from the future". Two minutes off, in either direction, and no link came about either: signals, greetings
+  and knocks count for two minutes only. In all versions up to 1.0.539.
+- Found while reading the live server's log for refused requests (those were something else, and harmless), then shown with two browsers, one with its clock set off.
+- **Now the app learns the right time from the hub's answers** (`src/shared/hub-time.ts`, header `x-iinpublic-time`) and uses it for what other devices check now: cards, knocks, signals, greetings, presence, marks. A clock that is right within two seconds is left alone.
+- Message times and what the device keeps for itself still go by the device's own clock.
+- A card may now be two minutes ahead, like every other signed message: two phones without internet have no hub to ask, and apps before 1.0.540 do not ask it.
+- Checked with clocks 8 s, 20 s, 3 minutes and an hour ahead and 10 minutes behind: found each other, Talk, match and chat in 23 to 28 s, as with right clocks. New journeys: `stage2/108` (two browsers), `phone-path/52` (a phone's node).
+  Not checked with a real phone set to a wrong time.
+
 <a id="packed-2027-01-01"></a>
 ## 2027-01-01 — Talks and files take over a third less on the line (FEAT-15, 1.0.539, not released)
 

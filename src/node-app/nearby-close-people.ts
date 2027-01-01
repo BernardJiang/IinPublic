@@ -1,5 +1,6 @@
 import { isNearbyCardLive, parseNearbyCard, verifyNearbyCard, type NearbyCard } from '../shared/nearby-v3-card';
 import { isPrivateIpv4 } from '../shared/nearby-offline';
+import { hubTime } from '../shared/hub-time';
 
 /** What the phone's radios hear now (`NearbyOfflineService`). */
 export type NearbySightings = {
@@ -184,7 +185,7 @@ export class NearbyClosePeople {
     return true;
   }
 
-  private now(): number { return this.ports.now?.() ?? Date.now(); }
+  private now(): number { return this.ports.now?.() ?? hubTime(); }
 }
 
 /** Android's Wi-Fi Direct groups are always 192.168.49.0/24. */

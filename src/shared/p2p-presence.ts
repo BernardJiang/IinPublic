@@ -9,6 +9,7 @@ import {
   deriveRoomRendezvousToken,
   type ActiveRoomScope,
 } from './active-exchange-room';
+import { hubDate } from './hub-time';
 
 export type LegacyPresenceRecord = {
   version: 1;
@@ -62,7 +63,7 @@ export type PresenceRegisterInput = {
 };
 
 export function createPresenceRecord(input: PresenceRegisterInput): PresenceRecord {
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const expiresAt = new Date(now.getTime() + PRESENCE_TTL_SECONDS * 1000).toISOString();
   const record: PresenceRecord = {
     version: 1,
@@ -106,13 +107,14 @@ export async function createSignedRoomPresenceRecord(input: {
   enteredAt?: string;
   now?: Date;
 }): Promise<RoomScopedPresenceRecord> {
-  const now = input.now ?? new Date();
+  const now = input.now ?? hubDate();
   const unsigned: Omit<RoomScopedPresenceRecord, 'proof'> = {
     version: 2,
     userId: String(input.userId || '').trim(),
     pub: String(input.pair.pub || '').trim(),
     lastSeen: now.toISOString(),
-    enteredAt: input.enteredAt || now.toISOString(),
+    // Never later than now: I may have entered before I knew that my clock is ahead (hub-time.ts).
+    enteredAt: input.enteredAt && !(Date.parse(input.enteredAt) > now.getTime()) ? input.enteredAt : now.toISOString(),
     expiresAt: new Date(now.getTime() + PRESENCE_TTL_SECONDS * 1000).toISOString(),
     roomScope: { ...input.roomScope },
     ...(input.epub ? { epub: String(input.epub) } : {}),
@@ -131,7 +133,7 @@ export async function createSignedRoomPresenceRecord(input: {
   return { ...unsigned, proof };
 }
 
-export function isAuthenticRoomScope(scope: ActiveRoomScope, now = new Date()): boolean {
+export function isAuthenticRoomScope(scope: ActiveRoomScope, now = hubDate()): boolean {
   if (!scope || typeof scope !== 'object') return false;
   if (!scope.roomId || scope.roomId.length > 256 || !scope.networkId || scope.networkId.length > 128) return false;
   if (!Number.isSafeInteger(scope.protocolEpoch) || scope.protocolEpoch < 1) return false;
@@ -162,7 +164,7 @@ export function parseRoomScopedPresenceRecord(value: unknown): RoomScopedPresenc
 
 export async function verifySignedRoomPresenceRecord(
   value: unknown,
-  now = new Date(),
+  now = hubDate(),
 ): Promise<{ ok: true; record: RoomScopedPresenceRecord } | { ok: false; reason: string }> {
   const record = parseRoomScopedPresenceRecord(value);
   if (!record) return { ok: false, reason: 'malformed room presence' };
@@ -180,13 +182,13 @@ export async function verifySignedRoomPresenceRecord(
   return verification.ok ? { ok: true, record } : verification;
 }
 
-export function isPresenceRecordLive(record: PresenceRecord, now = new Date()): boolean {
+export function isPresenceRecordLive(record: PresenceRecord, now = hubDate()): boolean {
   return new Date(record.expiresAt).getTime() > now.getTime();
 }
 
 export function prunePresenceRecords(
   records: Map<string, PresenceRecord>,
-  now = new Date(),
+  now = hubDate(),
 ): void {
   for (const [userId, record] of records) {
     if (!isPresenceRecordLive(record, now)) records.delete(userId);
@@ -202,7 +204,7 @@ export function listNearbyPresence(
     roomScope?: ActiveRoomScope;
   } = {},
 ): PresenceRecord[] {
-  const now = options.now ?? new Date();
+  const now = options.now ?? hubDate();
   const limit = options.limit ?? 50;
   const exclude = options.excludeUserId;
   const live = [...records.values()].filter(
@@ -237,7 +239,7 @@ export function createPeerAckMessage(params: {
   signature?: string;
   now?: Date;
 }): PeerAckMessage {
-  const now = params.now ?? new Date();
+  const now = params.now ?? hubDate();
   const fromUserId = String(params.fromUserId || '').trim();
   const toUserId = String(params.toUserId || '').trim();
   const fromPub = String(params.fromPub || '').trim();
@@ -270,7 +272,7 @@ export function createPeerAckMessage(params: {
 export function validatePeerAckMessage(
   ack: PeerAckMessage,
   expectedToPub: string,
-  now = new Date(),
+  now = hubDate(),
 ): { ok: true } | { ok: false; reason: string } {
   if (!ack?.fromPub || !ack.toPub || !ack.fromUserId || !ack.toUserId) {
     return { ok: false, reason: 'missing fields' };
@@ -303,7 +305,7 @@ export function peerAckSigningPayload(ack: Pick<PeerAckMessage, 'fromUserId' | '
 export async function verifySignedPeerAckMessage(
   ack: PeerAckMessage,
   expectedToPub: string,
-  now = new Date(),
+  now = hubDate(),
   nonceCache?: { has: (key: string) => boolean; add: (key: string) => unknown },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const validation = validatePeerAckMessage(ack, expectedToPub, now);

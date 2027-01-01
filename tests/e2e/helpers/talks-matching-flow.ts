@@ -442,6 +442,8 @@ export async function bootstrapUser(
   location: { latitude: number; longitude: number; accuracy?: number; gps?: boolean } = DEFAULT_E2E_COORDS,
   /** A phone-like context (touch input, phone viewport) for finger-swipe journeys. */
   touch = false,
+  /** Something the browser needs before its first page, such as a clock that is off (wrong-clock.ts). */
+  prepare?: (context: BrowserContext) => Promise<void>,
 ): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
     viewport: touch ? { width: 390, height: 844 } : { width: 640, height: 1000 },
@@ -454,6 +456,7 @@ export async function bootstrapUser(
   });
   // Firefox WebDriver BiDi rejects the wildcard origin used by newContext({ permissions }).
   await context.grantPermissions(['geolocation'], { origin: new URL(appUrl).origin });
+  await prepare?.(context);
   if (process.env.E2E_FORCE_DEDICATED_WORKER === '1') {
     await context.addInitScript(() => {
       Object.defineProperty(window, 'SharedWorker', { value: undefined, configurable: true });

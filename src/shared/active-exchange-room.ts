@@ -1,4 +1,5 @@
 import { portableSha256Hex } from './portable-sha256';
+import { hubDate, hubTime } from './hub-time';
 
 export const ACTIVE_EXCHANGE_ROOM_STORAGE_KEY = 'iinpublic_active_exchange_room_v1';
 export const ROOM_RENDEZVOUS_TOKEN_EPOCH_MS = 15 * 60_000;
@@ -77,7 +78,7 @@ export const BASELINE_ROOM_PROTOCOL_CHECKPOINT: RoomProtocolCheckpoint = {
 export function deriveRoomRendezvousToken(
   checkpoint: Pick<RoomProtocolCheckpoint, 'networkId' | 'protocolEpoch'>,
   roomId: string,
-  nowMs = Date.now(),
+  nowMs = hubTime(),
 ): { token: string; expiresAt: string } {
   const epoch = Math.floor(nowMs / ROOM_RENDEZVOUS_TOKEN_EPOCH_MS);
   const token = portableSha256Hex([
@@ -93,7 +94,7 @@ export function deriveRoomRendezvousToken(
   };
 }
 
-export function activeRoomScope(room: ActiveExchangeRoom, nowMs = Date.now()): ActiveRoomScope {
+export function activeRoomScope(room: ActiveExchangeRoom, nowMs = hubTime()): ActiveRoomScope {
   const rendezvous = deriveRoomRendezvousToken(room, room.roomId, nowMs);
   return {
     roomId: room.roomId,
@@ -109,7 +110,7 @@ export function activeRoomScope(room: ActiveExchangeRoom, nowMs = Date.now()): A
 export function roomScopeMatches(
   expected: ActiveRoomScope,
   candidate: ActiveRoomScope | null | undefined,
-  now = new Date(),
+  now = hubDate(),
 ): boolean {
   if (!candidate || Date.parse(candidate.tokenExpiresAt) <= now.getTime()) return false;
   return candidate.roomId === expected.roomId
@@ -144,7 +145,7 @@ export class ActiveExchangeRoomController {
   constructor(
     private readonly storage: ActiveRoomStorage,
     private readonly hooks: ActiveExchangeRoomHooks,
-    private readonly now: () => Date = () => new Date(),
+    private readonly now: () => Date = hubDate,
   ) {
     this.snapshot = readSnapshot(storage);
     // A process may die mid-switch. The old room was already stopped before a new room could be
