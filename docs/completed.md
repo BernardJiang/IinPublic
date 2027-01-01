@@ -1,6 +1,18 @@
 # IinPublic Completed Work
 
-Last updated 2026-12-31
+Last updated 2027-01-01
+
+<a id="bug-54"></a>
+## 2027-01-01 — The quiet line to the hub no longer asks every second after an hour (BUG-54; 1.0.533, not released)
+
+The second [night at rest](testing/field-runs.md#resting-2027-01-01) was meant to show what the quiet line of 1.0.526 saves. Instead the P30 asked the hub 1,018 times an hour and the PH-1 489 times. For an hour all was as planned, then
+came a stretch with a request about every second (22 to 80 minutes on the P30, 4 to 21 on the PH-1), then a good hour again.
+
+- **Cause:** the phone's own service has its node wait for up to an hour. The node compared that hour with the clock, but ended the wait with a timer, and timers stand still while a phone sleeps. Once the hour was over by the clock, the node asked the
+  hub to wait for one millisecond, over and over, until the timer had caught up. The more a phone slept, the longer that took, and it kept the phone awake.
+- **Now** the wait ends when its time is up by the clock, and the service asks for a new one.
+- **No released version has this:** the quiet line is in 1.0.526 and later, and the site, the phones in use and Google Play have 1.0.525 or older.
+- **Why the tests did not show it:** they let the clock and the timers run together. The new test in `hub-line.test.ts` lets the clock run alone, as in a sleeping phone; it fails without the fix.
 
 <a id="bug-53"></a>
 ## 2026-12-31 — A Talk lost on the way no longer holds up those after it (BUG-53; 1.0.532, not released)
@@ -125,7 +137,7 @@ The [night at rest](testing/field-runs.md#resting-2026-12-31) showed two phones 
   it, and a letter was announced within 5 seconds.
 - **Tests:** `quiet-line-pace` plays whole nights (about 60 renewals instead of some 1,500 requests; on a network that forgets a connection after 5 minutes it settles at 4 min 10 s), `hub-line` (unit, and with a real hub and node over
   HTTP), `nearby-knock-mailbox`, `nearby-v3-link`, `nearby-v3-service`. Each fails when its rule is taken out.
-- **Left:** the same night again, to compare; and the web server in front of the live hub, which wakes phones by itself ([FEAT-12](TODO.md)).
+- **Left:** the same night again with 1.0.533 ([the first try](testing/field-runs.md#resting-2027-01-01) ran into [BUG-54](#bug-54)); and the web server in front of the live hub, which wakes phones by itself ([FEAT-12](TODO.md)).
 
 <a id="bug-51"></a>
 ## 2026-12-31 — Only IinPublic's Bluetooth signals wake the phone (BUG-51; 1.0.526, not released)
@@ -135,7 +147,7 @@ The [night at rest](testing/field-runs.md#resting-2026-12-31) showed two phones 
   phones of `native-app/30` heard each other and not one other device, without internet (53, 41 and 9 signals of ours, 0 foreign).
 - **Android 7** has no filter that works, so the FRD searches without one, as before.
 - **Apps up to 1.0.525 still find new ones:** the old signal is sent beside the new one for a while (CLEAN-3). The other way round the new app does not hear the old signal; it is then found by the other phone, or by Wi-Fi and the hub.
-- That the filter explains why the PH-1 was awake for 99 % of the night is likely, not proven; the next night will tell.
+- The [next night](testing/field-runs.md#resting-2027-01-01) the PH-1 was handed 50 results a minute instead of 942, none of them foreign, and was awake for about 70 % of the time instead of 99 %.
 
 <a id="release-1-0-525"></a>
 ## 2026-12-30 — 1.0.525 released to iinpublic.com and the five test phones

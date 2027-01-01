@@ -134,6 +134,22 @@ describe('one open request at the hub', () => {
     leave.abort();
   });
 
+  it('ends when its time is up by the clock, although no timer ran while the phone slept (BUG-54)', async () => {
+    const wait = fetch(`${phoneUrl}/api/mailbox/bob/wait?since=&timeoutMs=${60 * 60_000}`).then((answer) => answer.json());
+    await until(() => line.up || count('/wait') === 1, 'the hub should have the request');
+    const now = Date.now;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => now() + 61 * 60_000);
+    try {
+      line.renew(); // what it waited for is over, as at the end of each quiet round
+      const answer = await Promise.race([wait, new Promise((ok) => setTimeout(() => ok('still waiting'), 2_500))]);
+      expect(answer).toMatchObject({ changed: false });
+      // Before, the hub was asked to wait for one millisecond, every second, until the timers had caught up.
+      expect(count('/wait')).toBe(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('never pings the quiet line: each ping would wake a sleeping phone', async () => {
     const pings = jest.spyOn(net.Socket.prototype, 'setKeepAlive');
     const leave = new AbortController();

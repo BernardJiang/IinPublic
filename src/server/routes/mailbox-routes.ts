@@ -334,7 +334,10 @@ export function registerMailboxRoutes(
         let pauseMs = HUB_WAIT_RETRY_MS;
         while (!finished) {
           const askedAt = Date.now();
-          const line = hubLine.ask(Math.max(1, until - askedAt));
+          // `timer` stands still while the phone sleeps. Without this, after an hour by the clock the hub was
+          // asked to wait for one millisecond, every second, until the timer had caught up (BUG-54).
+          if (askedAt >= until) return await finish();
+          const line = hubLine.ask(until - askedAt);
           try {
             const answer = await hubRelayClient!.waitMailbox!(recipientId, since, line.waitMs, AbortSignal.any([hubAbort.signal, line.signal]), look, line);
             await line.answered(answer);

@@ -2,6 +2,28 @@
 
 What happened when a phone was carried around with the app closed. No positions are recorded here, only times and counts. Newest first.
 
+<a id="resting-2027-01-01"></a>
+## 2027-01-01 — The second night at rest: 1.0.527, 16 hours (FEAT-12)
+
+The same P30 and PH-1 as the [night before](#resting-2026-12-31), from 5 pm to 9 am in the same Wi-Fi: screens off, off the cable, no Talks. The app ran through on both. A fault of the quiet line ([BUG-54](../completed.md#bug-54)) split the
+night in two: hours in which it worked, and stretches in which it was asked for about every second.
+
+| | Hours | Processor awake | Times it woke, an hour | Requests to the hub, an hour | KB with the hub, an hour | Battery, % an hour |
+|---|---|---|---|---|---|---|
+| P30, night before (1.0.525) | 8.7 | 31 % | 364 | 383 | 644 | 1.03 |
+| P30, the line works | 7.4 | 33 % | 168 | 119 | 306 | 0.95 |
+| P30, the fault | 8.8 | 54 % | 324 | 1,980 | 4,083 | 1.48 |
+| PH-1, night before (1.0.525) | 8.7 | 99 % | 280 | 451 | 737 | 4.1 |
+| PH-1, the line works | 12.8 | 73 % | 1,040 | 181 | 406 | 4.8 |
+| PH-1, the fault | 3.4 | 65 % | 1,283 | 2,463 | 5,033 | 3.8 |
+
+- **The whole night:** P30 79 to 59 %, PH-1 100 to 25 %. Worse than the night before on the P30 (1.24 % an hour) because of the fault.
+- **P30:** with the line working it woke half as often and sent a third of the requests. In the battery that is hardly more than a hint: 0.95 instead of 1.03 % an hour, from parts of a night in whole percents.
+- **PH-1:** it slept for the first time (a quarter of the night), but the battery did not last longer: 95 mAh an hour by its own counter, 98 the night before. Android's list of users explains 510 of about 2,250 mAh, our app 205 of them. Its
+  battery is old, and a night without the app is needed to know what the phone uses by itself.
+- **Bluetooth ([BUG-51](../completed.md#bug-51)):** 249 results in 16 hours on the P30 (2,113 in 9 hours before), 50 a minute on the PH-1 (942 before), not one from another device.
+- **How it was read:** `scripts/read-resting-phones.mjs`. A stretch of the fault is a run of more than ten waits less than a minute apart.
+
 <a id="resting-2026-12-31"></a>
 
 ## 2026-12-31 — a night at rest (P30 and PH-1, 1.0.525 debug, own hub in the same Wi-Fi): the starting point for FEAT-12
