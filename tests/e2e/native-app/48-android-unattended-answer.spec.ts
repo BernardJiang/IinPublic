@@ -73,6 +73,11 @@ function watchQuestionAlerts(serial: string): { count(): number; polls(): number
   };
 }
 
+/** The message of the watcher's own alarm; it starts the app's process when there is none, as the alarm does. */
+async function nudgeWatcher(serial: string): Promise<void> {
+  await adb(serial, 'shell', 'am', 'broadcast', '-a', `${ANDROID_PACKAGE}.MAILBOX_POLL`, '-n', `${ANDROID_PACKAGE}/.MailboxPollReceiver`).catch(() => undefined);
+}
+
 /**
  * The watcher looks once a minute, or every ten minutes while the quiet line to the hub is open (MailboxWatcher.nextPoll),
  * up to 45 s later when Android groups alarms.
@@ -85,7 +90,7 @@ async function letWatcherLook(serial: string, alerts: { polls(): number }, times
   await expect.poll(async () => {
     if (alerts.polls() < wanted && nudgedAt !== alerts.polls()) {
       nudgedAt = alerts.polls();
-      await adb(serial, 'shell', 'am', 'broadcast', '-a', `${ANDROID_PACKAGE}.MAILBOX_POLL`, '-n', `${ANDROID_PACKAGE}/.MailboxPollReceiver`).catch(() => undefined);
+      await nudgeWatcher(serial);
     }
     return alerts.polls();
   }, { timeout: 110_000 * times + 20_000, intervals: [500], message: 'the watcher did not look' }).toBeGreaterThanOrEqual(wanted);
@@ -245,8 +250,13 @@ test.describe.serial('Two real phones: the node answers with the app closed', ()
         const crashedAt = Date.now();
         await adb(serialA!, 'shell', 'am', 'crash', pidBefore);
         await expect.poll(() => questions(), { timeout: 10_000, message: 'the node survived the kill' }).toBeNull();
+        // Android starts the service again when it likes: it makes the wait four times longer at the second end of the
+        // process in a short time (286 to 450 s here). The watcher's alarm outlives the process and comes within ten
+        // minutes; whichever is first brings the service back. The alarm must be planned; its message is sent now.
+        await expect.poll(() => nextOwnLookInSeconds(serialA!), { timeout: 10_000, message: 'no alarm is left to bring the node back' }).toBeLessThanOrEqual(600);
+        await nudgeWatcher(serialA!);
         await expect.poll(async () => { const pid = await appPid(serialA!); return pid !== '' && pid !== pidBefore; },
-          { timeout: 420_000, intervals: [1_000], message: 'Android did not start the service again' }).toBe(true);
+          { timeout: 660_000, intervals: [1_000], message: 'neither Android nor the alarm started the service again' }).toBe(true);
         await expect.poll(() => questions(), { timeout: 120_000, message: 'the restarted node lost the waiting question' }).toEqual(before);
         console.log(`[unattended] node back ${Date.now() - crashedAt} ms after the crash`);
         pidBefore = await appPid(serialA!);
