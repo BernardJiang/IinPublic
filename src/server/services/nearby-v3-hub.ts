@@ -1,8 +1,9 @@
 import SEA from 'gun/sea';
 import { verifyLinkAttestation, type LinkCrypto } from '../../shared/identity-linking';
-import { verifyNearbyCard, type NearbyCard } from '../../shared/nearby-v3-card';
+import { nearbyCardIssuedAtMs, nearbyCardShortId, verifyNearbyCard, type NearbyCard } from '../../shared/nearby-v3-card';
 import type { NearbyV3Config } from '../../shared/nearby-v3-config';
 import { selectNearbyAudience, type NearbyAudienceSummary } from '../../shared/nearby-v3-audience';
+import { NEARBY_DIGEST_STEP_MS, nearbyDigestId, parseNearbyDigest, type NearbyDigest } from '../../shared/nearby-v3-list';
 import {
   parsePyramidCellId,
   pyramidCell,
@@ -19,6 +20,10 @@ type PresenceWriter = {
   card: NearbyCard;
   heartbeatAtMs: number;
   expiresAtMs: number;
+  /** How a list's digest names this person. */
+  digestId: string;
+  /** When the card that first said what the current one says (place, point, name, traveler) was issued. */
+  saidSinceMs: number;
 };
 
 /** The authoritative, single active presence for one countable identity. */
@@ -215,7 +220,16 @@ export class NearbyV3Hub {
     }
 
     const expiresAtMs = Math.min(Date.parse(card.expiresAt), nowMs + 2 * this.config.cardReissueMs);
-    lease.writers.set(card.pub, { card, heartbeatAtMs: nowMs, expiresAtMs });
+    const last = lease.writers.get(card.pub);
+    const saysTheSame = last && last.card.traveler === card.traveler && last.card.stageName === card.stageName;
+    lease.writers.set(card.pub, {
+      card,
+      heartbeatAtMs: nowMs,
+      expiresAtMs,
+      digestId: last?.digestId ?? nearbyDigestId(nearbyCardShortId(card.pub)),
+      // Another place or point is another scope revision, which has emptied the writers above.
+      saidSinceMs: saysTheSame ? last.saidSinceMs : nearbyCardIssuedAtMs(card),
+    });
     lease.updatedAtMs = nowMs;
     this.touchLease(lease);
     if (card.scope !== 'nearby') this.onPlaceCard?.(card.scope.slice('place:'.length));
@@ -327,6 +341,8 @@ export class NearbyV3Hub {
     after?: NearbyRankKey | null;
     /** The viewer's own page size `C`; never above the hub's. */
     capacity?: number;
+    /** What the viewer's list holds already: only the cards it lacks are sent (BUG-60). */
+    have?: NearbyDigest | null;
     now?: Date;
   }): NearbyIntroductions {
     const nowMs = (input.now ?? new Date()).getTime();
@@ -344,8 +360,22 @@ export class NearbyV3Hub {
       { ...(countKey ? { countKey } : {}), pub: input.excludePub ?? '', point, scope },
       { beacon, ...(input.after ? { after: input.after } : {}), ...(input.capacity ? { capacity: input.capacity } : {}) },
     );
-    const { cards, ...audience } = page;
+    const { cards: wanted, ...audience } = page;
+    const held = parseNearbyDigest(input.have, nowMs);
+    const cards = held.size ? wanted.filter((card) => this.isNewsFor(held, card)) : wanted;
     return { cards, audience, online: this.leases.size, countRevision: this.revision };
+  }
+
+  /**
+   * Somebody the viewer lacks, or holds a copy of that is `cardRefreshMs` old (as between two apps) or that says
+   * something else. A change within a minute of the copy is missed here; it comes as news from the people around.
+   */
+  private isNewsFor(held: ReadonlyMap<string, number>, card: NearbyCard): boolean {
+    const writer = this.leases.get(card.countKey)?.writers.get(card.pub);
+    const copyIssuedAt = writer && held.get(writer.digestId);
+    if (!writer || copyIssuedAt === undefined) return true;
+    return nearbyCardIssuedAtMs(card) - copyIssuedAt >= this.config.cardRefreshMs
+      || writer.saidSinceMs - copyIssuedAt > NEARBY_DIGEST_STEP_MS;
   }
 
   /** Online total plus exact live heat cells for a map view. */

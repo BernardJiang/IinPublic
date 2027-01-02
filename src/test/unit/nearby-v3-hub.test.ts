@@ -406,6 +406,61 @@ describe('Nearby v3 hub when a card moves between lists', () => {
   });
 });
 
+describe('An app says what it holds, and the hub sends only what it lacks (BUG-60)', () => {
+  const MINUTE = 60_000;
+  const later = (pub: string, atMs: number, overrides: Partial<NearbyCard> = {}): NearbyCard => ({
+    ...card(pub, SD),
+    issuedAt: new Date(atMs).toISOString(),
+    expiresAt: new Date(atMs + NEARBY_V3_DEFAULTS.cardLifetimeMs).toISOString(),
+    ...overrides,
+  });
+  /** A hub with ten people, and the list of someone who met them all. */
+  function metEveryone() {
+    const hub = new NearbyV3Hub(config({ capacity: 20 }), NOW);
+    for (let i = 0; i < 10; i += 1) hub.ingest(card(`p${i}`, SD), NOW);
+    const list = new NearbyList({ pub: 'me', point: SD, scope: 'nearby', beacon: nearbyDailyBeacon(NOW) }, { capacity: 20 });
+    const ask = (atMs: number, have: unknown = list.digest(atMs)) =>
+      hub.introductions({ point: SD, excludePub: 'me', have: have as never, now: new Date(atMs) });
+    list.merge(ask(NOW).cards, NOW);
+    expect(list.size).toBe(10);
+    return { hub, list, pubsAt: (atMs: number, have?: unknown) => ask(atMs, have).cards.map((entry) => entry.pub).sort(), ask };
+  }
+
+  it('sends nobody twice, and the newcomer only; the counts stay complete', () => {
+    const { hub, pubsAt, ask } = metEveryone();
+    expect(pubsAt(NOW + 30_000)).toEqual([]);
+    hub.ingest(later('new', NOW + MINUTE), NOW + MINUTE);
+    expect(pubsAt(NOW + MINUTE)).toEqual(['new']);
+    expect(ask(NOW + MINUTE).audience).toMatchObject({ mode: 'all', nearby: 11, pageable: false });
+  });
+
+  it('a card issued again is sent once the copy is five minutes old', () => {
+    const { hub, pubsAt } = metEveryone();
+    hub.ingest(later('p3', NOW + 3 * MINUTE), NOW + 3 * MINUTE);
+    expect(pubsAt(NOW + 3 * MINUTE)).toEqual([]);
+    hub.ingest(later('p3', NOW + NEARBY_V3_DEFAULTS.cardRefreshMs), NOW + NEARBY_V3_DEFAULTS.cardRefreshMs);
+    expect(pubsAt(NOW + NEARBY_V3_DEFAULTS.cardRefreshMs)).toEqual(['p3']);
+  });
+
+  it('whoever moved, changed their name or became a traveler is sent at once, also when their card is issued again', () => {
+    const { hub, pubsAt } = metEveryone();
+    const at = NOW + 2 * MINUTE;
+    hub.ingest(later('p1', at, { stageName: 'Another name' }), at);
+    hub.ingest(later('p2', at, { traveler: true }), at);
+    hub.ingest(later('p4', at, { point: LA, scopeRevision: card('p4', SD).scopeRevision + 1 }), at);
+    expect(pubsAt(at)).toEqual(['p1', 'p2', 'p4']);
+    hub.ingest(later('p1', at + MINUTE, { stageName: 'Another name' }), at + MINUTE);
+    expect(pubsAt(at + MINUTE)).toEqual(['p1', 'p2', 'p4']);
+  });
+
+  it('an older app says nothing and gets everybody; so does one whose summary cannot be read', () => {
+    const { ask } = metEveryone();
+    for (const have of [null, 'x', {}, { version: 1, at: NOW, entries: 'odd' }, { version: 2, at: NOW, entries: '' }]) {
+      expect(ask(NOW + 1, have).cards).toHaveLength(10);
+    }
+  });
+});
+
 describe('Nearby v3 lists converge by gossip from the hub\'s introductions', () => {
   it('starts every list on the true nearest-C distance band, and gossip keeps it there (OPEN-86 E1)', () => {
     const C = 32;

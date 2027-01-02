@@ -2,6 +2,23 @@
 
 Last updated 2027-01-01
 
+<a id="bug-61"></a>
+## 2027-01-01 — In a crowd everybody sees a newcomer at once (BUG-61, 1.0.543, not released)
+
+- **A newcomer greets the three nearest people, and they pass the news on. They passed it only to people farther from the newcomer than themselves, and in one square of the map nobody is:** all have the same public point. So with five or more people in one place the others learned of a newcomer only at the next repair swap, up to ten minutes later. Our tests had at most four people in one square, where three greetings reach everyone.
+- With twenty simulated people in one square a newcomer reached 3; now all 20, each told about twice.
+- With a hundred it reaches about 90 at once; nobody sends more than three messages for it.
+- News can still miss somebody. The hub says with each card how many people are nearby; whose list is shorter asks for the rest, once per change of the counts.
+- Tests: two in `nearby-v3-service.test.ts`, and J-NEARBY-16 with six browsers (`stage5/16-newcomer-in-a-crowd`).
+
+<a id="bug-60"></a>
+## 2027-01-01 — An app gets only the people it lacks (BUG-60, 1.0.543, not released)
+
+- While people keep arriving, every app asked the hub up to twice a minute for everyone nearby, and got the whole list each time: 92 KB with 400 people around.
+- Now the app says whom it has (ten characters each, as apps already tell each other), and the hub sends whom it lacks, whoever moved or changed their name, and cards older than five minutes. Older apps say nothing and get the whole list as before; an older hub ignores it.
+- Eight people arriving one after the other where twenty are: 277 cards sent instead of 4,497.
+- With 400 simulated visitors staying, each gets 84 KB in 45 seconds instead of 245 KB ([numbers](testing/visitors-load-test.md)).
+
 <a id="bug-58"></a>
 ## 2027-01-01 — The hub no longer sends everything to everyone (BUG-58, 1.0.542, not released)
 

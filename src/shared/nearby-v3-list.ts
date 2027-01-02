@@ -329,6 +329,12 @@ export class NearbyList {
   }
 }
 
+/** How a person is named in a digest. */
+export const nearbyDigestId = (shortId: string): string => shortId.slice(0, DIGEST_ID_CHARS);
+
+/** A digest's ages are whole minutes: a copy is at most this much newer than `parseNearbyDigest` says. */
+export const NEARBY_DIGEST_STEP_MS = 60_000;
+
 /** Short id → when the holder's copy was issued (ms, to the minute). Malformed input → empty. */
 export function parseNearbyDigest(digest: NearbyDigest | null | undefined, nowMs: number): Map<string, number> {
   const held = new Map<string, number>();

@@ -70,6 +70,8 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
   const posted: NearbyCard[] = [];
   /** Everything a phone told somebody: messages and answers to people, and what it asked the hub. */
   const told: Array<{ from: string; to: string; text: string }> = [];
+  /** How many cards each answer of the hub brought. */
+  const introduced: Array<{ to: string; cards: number }> = [];
   /** Who started each swap. */
   const swapsFrom: string[] = [];
   /** Rumour messages sent, and whether the receiver already knew. */
@@ -120,7 +122,9 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
         async introductions(input) {
           if (hubDown || !phone.online) throw new Error('hub unreachable');
           told.push({ from: pub, to: 'hub', text: JSON.stringify(input) });
-          return hub.introductions({ ...input, now: new Date(nowMs) });
+          const answer = hub.introductions({ ...input, now: new Date(nowMs) });
+          introduced.push({ to: pub, cards: answer.cards.length });
+          return answer;
         },
         ...(options.vouching ? {
           async alive(input: { pubs: string[]; scope: string }) {
@@ -164,6 +168,7 @@ function network(config: NearbyV3Config, points: PublicLocation[], options: { se
     failHeartbeats(count: number) { failHeartbeats = count; },
     posted,
     told,
+    introduced,
     swapsFrom,
     rumours,
     /** The mesh is between rooms: nothing can be sent. */
@@ -199,6 +204,70 @@ describe('NearbyV3Service', () => {
     finishTick();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(settings).not.toHaveBeenCalled();
+  });
+
+  it('while people keep arriving, the hub does not send the whole list again and again (BUG-60)', async () => {
+    const net = network(config({ capacity: 40 }), Array.from({ length: 20 }, () => SD), { vouching: true });
+    for (let i = 0; i < 3; i += 1) await net.round();
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(19);
+    net.introduced.length = 0;
+    for (let i = 0; i < 8; i += 1) {
+      net.add(`late${i}`, SD);
+      await net.round();
+    }
+    for (let i = 0; i < 2; i += 1) await net.round();
+    for (const phone of net.phones.values()) expect(phone.service.entries()).toHaveLength(27);
+    const again = net.introduced.filter((answer) => !answer.to.startsWith('late'));
+    expect(again.length).toBeGreaterThan(20); // they do ask: each arrival may have made the area a crowd
+    // Eight newcomers for twenty people at most; the whole list each time was more than ten times that.
+    expect(again.reduce((sum, answer) => sum + answer.cards, 0)).toBeLessThanOrEqual(160);
+  });
+
+  it('people in one square all hear of a newcomer, not only the three the newcomer greets (BUG-61)', async () => {
+    // One square is one public point: nobody in it is farther from the newcomer than anybody else.
+    const net = network(config({ capacity: 40 }), Array.from({ length: 20 }, () => SD), { vouching: true });
+    for (let i = 0; i < 3; i += 1) await net.round();
+    /** News goes on from one to the next after the round itself is over. */
+    const settle = async () => { for (let i = 0; i < 100; i += 1) await new Promise<void>((resolve) => setImmediate(resolve)); };
+    await settle();
+    net.introduced.length = 0;
+    net.rumours.length = 0;
+    net.add('new', SD);
+    await net.round();
+    await settle();
+    const heard = [...net.phones].filter(([pub, phone]) => pub !== 'new' && phone.service.entries().some((entry) => entry.card.pub === 'new'));
+    expect(net.introduced.map((answer) => answer.to)).toEqual(['new']); // from each other, not from the hub
+    expect(heard.length).toBeGreaterThanOrEqual(17);
+    expect(net.rumours.length).toBeLessThanOrEqual(4 * 20);
+  });
+
+  it('whoever the news missed is asked for once the hub counts more people than my list has (BUG-61)', async () => {
+    const net = network(config({ capacity: 40 }), Array.from({ length: 5 }, () => SD), { vouching: true });
+    for (let i = 0; i < 3; i += 1) await net.round();
+    // Two people only the hub knows: one greets nobody, the other's app is too old to be on a list.
+    const own = net.phones.get('p0')!.service.entries()[0]!.card;
+    const showsUp = (pub: string, appVersion?: string) => net.hub.ingest({
+      ...own, pub, countKey: pub, userId: `user-${pub}`, proof: { pub } as NearbyCard['proof'], ...(appVersion ? { appVersion } : {}),
+      issuedAt: new Date(net.now()).toISOString(), expiresAt: new Date(net.now() + 15 * 60_000).toISOString(),
+    }, net.now());
+    net.introduced.length = 0;
+    // My own next card goes out within three minutes; its answer has the count.
+    const rounds = async (count: number) => {
+      for (let i = 0; i < count; i += 1) {
+        showsUp('quiet');
+        showsUp('old', '1.0.381');
+        await net.round();
+      }
+    };
+    await rounds(8);
+    for (const phone of net.phones.values()) {
+      expect(phone.service.entries().map((entry) => entry.card.pub)).toContain('quiet');
+      expect(phone.service.entries()).toHaveLength(5);
+    }
+    // The one who never gets on a list is not asked for again and again: the counts stay as they are.
+    net.introduced.length = 0;
+    await rounds(20);
+    expect(net.introduced).toEqual([]);
   });
 
   it('heartbeats a signed card, starts from the hub\'s introductions and fills the list by gossip', async () => {

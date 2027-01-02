@@ -22,7 +22,21 @@ live server can take. Talks and chats are not simulated: they go from device to 
 | | now | 18 Mbit/s | 0.001 MB | 0.25 MB | 35 % |
 | 1,000, arriving in 120 s | now | about 100 Mbit/s | 0.3 MB | 1.3 MB | 50 % |
 
+## 2027-01-01, 1.0.543
+
+Visitors say whom they have on their list and get only the others ([BUG-60](../completed.md#bug-60)). "Before" is
+`LOAD_TEST_WHOLE_LIST=1`. Run without the website's own files, so the numbers are lower than above.
+
+| 400 visitors | | Hub sends | Each visitor, by HTTP | Hub, share of a core |
+|---|---|---:|---:|---:|
+| arriving in 60 s | before | 16 Mbit/s | 142 KB | 27 % |
+| | now | 14 Mbit/s | 106 KB | 27 % |
+| staying, per 45 s | before | 18 Mbit/s | 245 KB | 26 % |
+| | now | 6 Mbit/s | 84 KB | 22 % |
+
+## All runs
+
 No connection was lost and no call failed in any run. Half of the calls took 2 to 4 ms; `/api/chatrooms` takes 1.1 s and
 `/api/support/recovery` 0.6 s when there is nothing to tell, here and on the live server.
 
-What is left is mostly the website itself (0.65 MB, once) and the list of people nearby (92 KB with 400 around).
+What is left is mostly the website itself (0.65 MB, once) and, once, the list of people nearby (92 KB with 400 around).

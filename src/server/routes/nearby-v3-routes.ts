@@ -162,6 +162,7 @@ export function registerNearbyV3Routes(
       ...(beacon ? { beacon } : {}),
       ...(after ? { after } : {}),
       ...(Number.isSafeInteger(Number(req.body?.capacity)) ? { capacity: Number(req.body.capacity) } : {}),
+      ...(req.body?.have ? { have: req.body.have } : {}),
     }));
   });
 

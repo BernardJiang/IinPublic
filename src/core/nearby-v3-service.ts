@@ -14,7 +14,7 @@ import {
   type NearbyGossipMessage,
   type NearbyGossipReply,
 } from '../shared/nearby-v3-gossip';
-import { NearbyList, type NearbyListEntry, type NearbyListOwner } from '../shared/nearby-v3-list';
+import { NearbyList, type NearbyDigest, type NearbyListEntry, type NearbyListOwner } from '../shared/nearby-v3-list';
 import { metersBetween } from '../shared/active-rooms';
 import { parseNearbyRankKey, type NearbyRankKey } from '../shared/nearby-v3-ranking';
 import {
@@ -86,6 +86,8 @@ export type NearbyV3Hub = {
     beacon?: string;
     /** The last rank key of my previous group (a crowded area or Place only). */
     after?: NearbyRankKey;
+    /** What my list holds: the hub sends only what I lack (BUG-60). An older hub sends everybody. */
+    have?: NearbyDigest;
   }): Promise<NearbyCard[] | NearbyIntroductionsAnswer>;
   /** Which of these keys are live in this scope (§3.7 "Staying listed"); absent on an old hub client. */
   alive?(input: { pubs: string[]; scope: NearbyCardScope }): Promise<string[]>;
@@ -275,6 +277,8 @@ export class NearbyV3Service {
    * search, so ask the hub again (at most once per gossip period).
    */
   private audienceStale = false;
+  /** The hub's count revision at which I last asked for people missing on my list. */
+  private missingAskedAt: unknown;
   /** The group scope this session is in; leaving it forgets its boundary (§3.7 "Beyond C"). */
   private activeGroupKey = '';
   private lastAudienceSearchAt = 0;
@@ -713,6 +717,7 @@ export class NearbyV3Service {
           excludePub: identity.pair.pub,
           beacon: order,
           ...(list.ownerInfo.after ? { after: list.ownerInfo.after } : {}),
+          ...(list.size > 0 ? { have: list.digest(nowMs) } : {}),
         });
         this.setHubReachable(true);
         const cards = Array.isArray(answer) ? answer : Array.isArray(answer?.cards) ? answer.cards : [];
@@ -1005,7 +1010,7 @@ export class NearbyV3Service {
       const mine = placeScoped ? 0 : metersBetween(own.point, card.point);
       const candidates = people
         .filter((other) => other.pub !== card.pub && other.pub !== fromPub)
-        .filter((other) => placeScoped || distance(other) > mine)
+        .filter((other) => placeScoped || distance(other) >= mine)
         .filter((other) => placeScoped || people.length < config.capacity
           || people.filter((third) => third.pub !== other.pub
             && metersBetween(third.point, other.point) < metersBetween(card.point, other.point)).length < config.capacity)
@@ -1184,10 +1189,24 @@ export class NearbyV3Service {
     isEstablishedBefore(this.ageSince.get(`${card.pub}|${card.issuedAt}`), nearbyUtcDay(this.now()));
 
   /**
+   * The hub counts more people around me than my list has: news passed from one to the next misses somebody now and
+   * then, and the next repair swap is up to ten minutes away (BUG-61). Once per change of the counts, as some
+   * are never on my list (an app too old to talk to).
+   */
+  private askWhenSomebodyIsMissing(answer: NearbyHubHeartbeat): void {
+    const list = this.list;
+    const expected = Math.min(Number(answer.nearby), this.deps.config().capacity);
+    if (!list || !(list.size < expected) || answer.countRevision === this.missingAskedAt) return;
+    this.missingAskedAt = answer.countRevision;
+    this.audienceStale = true;
+  }
+
+  /**
    * A heartbeat says whether my audience pages now (people arrived or left since the search). In
    * group 1 that is also whether another page exists; past group 1 only a search can tell.
    */
   private absorbPageable(answer: NearbyHubHeartbeat, position: NearbyV3Position): void {
+    this.askWhenSomebodyIsMissing(answer);
     if (typeof answer.pageable !== 'boolean') return;
     const known = this.currentAudience(position);
     if (!known || known.pageable === answer.pageable) return;

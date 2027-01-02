@@ -6,6 +6,7 @@
  *   npm run build:server
  *   npm run load-test:visitors -- <visitors> <seconds in which they arrive> <seconds they stay>
  *   IINPUBLIC_HUB_FLOOD=1 npm run load-test:visitors -- 100 40 45      # the hub up to 1.0.541
+ *   LOAD_TEST_WHOLE_LIST=1 npm run load-test:visitors -- 400 100 45    # apps up to 1.0.542: the whole list each time
  *
  * Hub and visitors share this computer and its loopback network: the numbers compare two versions, they
  * do not say what the live server can take. Not simulated: Talks and chats (they go from device to device).
@@ -18,7 +19,8 @@ import WebSocket from 'ws';
 
 // The app's sources are not ES modules, so their names are only there once they are loaded.
 const { MAILBOX_LOOK_HEADER, signMailboxLook } = await import('../src/shared/mailbox-look');
-const { createNearbyCard } = await import('../src/shared/nearby-v3-card');
+const { createNearbyCard, nearbyCardShortId } = await import('../src/shared/nearby-v3-card');
+const { nearbyDigestId } = await import('../src/shared/nearby-v3-list');
 const { snapPublicLocation } = await import('../src/shared/public-location');
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,6 +30,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const LINKS_EACH = 6;
 const FRAMES_PER_LINK = 5;
 const RECORDS_ON_ARRIVAL = 48;
+const WHOLE_LIST = process.env.LOAD_TEST_WHOLE_LIST === '1';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const rid = () => Math.random().toString(36).slice(2, 11);
@@ -47,7 +50,7 @@ const seen = { line: 0, http: 0, lost: 0, failed: 0, calls: [] as number[], sign
 const byPath = new Map<string, { count: number; ms: number; bytes: number }>();
 let over = false;
 
-async function call(method: string, target: string, body?: unknown, headers: Record<string, string> = {}): Promise<void> {
+async function call(method: string, target: string, body?: unknown, headers: Record<string, string> = {}): Promise<string> {
   const at = performance.now();
   try {
     const res = await fetch(BASE + target, {
@@ -63,8 +66,13 @@ async function call(method: string, target: string, body?: unknown, headers: Rec
     const name = target.split('?')[0]!.replace(/[0-9a-f-]{36}/, ':id');
     const sum = byPath.get(name) ?? { count: 0, ms: 0, bytes: 0 };
     byPath.set(name, { count: sum.count + 1, ms: sum.ms + ms, bytes: sum.bytes + bytes });
-  } catch { seen.failed += 1; }
+    return text;
+  } catch { seen.failed += 1; return ''; }
 }
+
+/** How a list's summary names a person; worked out once for all visitors, who share one process here. */
+const digestIds = new Map<string, string>();
+const digestId = (pub: string): string => digestIds.get(pub) ?? digestIds.set(pub, nearbyDigestId(nearbyCardShortId(pub))).get(pub)!;
 
 async function visit(i: number, pair: any): Promise<void> {
   const me = idOf(i);
@@ -89,7 +97,14 @@ async function visit(i: number, pair: any): Promise<void> {
 
   const look = { [MAILBOX_LOOK_HEADER]: await signMailboxLook(me, pair) };
   const showCard = async () => call('POST', '/api/nearby/v3/card', { card: await createNearbyCard({ userId: me, pair, stageName: `V${i}`, point, lifetimeMs: 180_000 }) });
-  const askAround = () => call('POST', '/api/nearby/v3/introductions', { point, excludePub: pair.pub });
+  /** Who is on my list, and when the card I have of them was issued. */
+  const list = new Map<string, number>();
+  const askAround = async () => {
+    const at = Date.now();
+    const entries = [...list].map(([pub, issuedAt]) => digestId(pub) + Math.floor(Math.max(0, at - issuedAt) / 60_000).toString(36).padStart(2, '0')).join('');
+    const answer = await call('POST', '/api/nearby/v3/introductions', { point, excludePub: pair.pub, ...(entries && !WHOLE_LIST ? { have: { version: 1, at, entries } } : {}) });
+    for (const card of answer ? JSON.parse(answer).cards ?? [] : []) list.set(card.pub, Date.parse(card.issuedAt));
+  };
   await showCard();
   await askAround();
   for (const target of ['/api/downloads', '/api/chatrooms', '/api/active-rooms?latitude=40&longitude=-74', '/api/nearby/v3/stats', '/api/nearby/v3/visited', '/api/support/recovery']) await call('GET', target);

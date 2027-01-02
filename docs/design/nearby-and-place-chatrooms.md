@@ -1124,8 +1124,8 @@ plain reissue.
 - The newcomer (or someone who moved, or whose card changed) swaps with the three nearest people,
   as before. That swap is how they hear of the newcomer.
 - A phone that learns news forwards it once, as a one-way **rumour** message (`nearby-gossip-rumour`:
-  the card and a hop count), to people on its list farther from the card's point than itself, those
-  nearest itself first (nearest the card first left out the person at the edge of a group, 2026-12-23),
+  the card and a hop count), to people on its list no nearer to the card's point than itself (in one square all are
+  equally far; "farther" left them all out until 1.0.543, BUG-61), those nearest itself first (nearest the card first left out the person at the edge of a group, 2026-12-23),
   skipping the card's owner, the person it heard it from, and anyone it already knows has it.
 - Each receiver answers **new** or **known**. The forwarder stops at the first **known** (the
   news has reached people who know it already) or after two **new** answers, and makes at most three
@@ -1140,11 +1140,16 @@ plain reissue.
 Each person who needs the card hears it about once or twice, within about log₂(n) hops, and the
 spreading ends at the first duplicates.
 
-**3. Repair swaps.** Online, each phone still swaps with one person from its list every
+**3. Whoever is missing.** The hub's answer to my card says how many people are nearby. If my list has fewer, I ask for
+introductions again, once per change of the counts (BUG-61). Every such question says what my list holds (the digest of
+§3.7 "Gossip"), and the hub sends only the cards I lack, those that say something else now, and those five minutes newer
+than mine (BUG-60).
+
+**4. Repair swaps.** Online, each phone still swaps with one person from its list every
 10 minutes, the one it asked longest ago, never sooner for news. A repair swap catches anything the rumour missed (a lost
 message, a phone that was asleep). Offline, the period rules above stay.
 
-**4. Links.** A rumour or swap goes over a link that is already open when there is one; a new
+**5. Links.** A rumour or swap goes over a link that is already open when there is one; a new
 WebRTC link opens only when nothing else reaches that person.
 
 Tests: the idle model test (four phones, 30 minutes) counts swaps and rumours; an arrival test
