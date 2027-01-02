@@ -1,5 +1,7 @@
 # Contacts refreshes when something changes
 
+covers: SPEC-5.1, SPEC-7.9
+
 UI-6. Alice leaves Contacts open while Bob likes her Talk. His match count updates without
 leaving the tab. The test then counts list computations over a real minute. An unchanged summary of the
 TechSupport chat is handed in once and must not cause one; no other may come, since the hub is not asked for

@@ -1,5 +1,7 @@
 # 50 — A match on my Talk while my app is closed (two real phones)
 
+covers: SPEC-10.4, SPEC-29.8
+
 Steps B and D of "everything goes into the node" (owner 2026-12-07); same journey as phone-path/28.
 
 1. Alice (Android ≤ 11) and Bob meet on each other's Nearby list.

@@ -1,5 +1,7 @@
 # 51 — A large profile on real phones (measurement)
 
+covers: SPEC-5.1, SPEC-31.9
+
 Measures how phones behave with many stored Talks (D10): how long they take to receive them, how
 often storage does not answer, and how long a cold start and a reopen take afterwards. Not part of
 the release sweep: it runs only when asked.

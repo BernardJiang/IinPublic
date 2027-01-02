@@ -19,6 +19,22 @@ Last updated 2027-01-01
 - Eight people arriving one after the other where twenty are: 277 cards sent instead of 4,497.
 - With 400 simulated visitors staying, each gets 84 KB in 45 seconds instead of 245 KB ([numbers](testing/visitors-load-test.md)).
 
+<a id="bug-63"></a>
+## 2027-01-01 — In a crowd the page keeps answering (BUG-63, 1.0.544, not released)
+
+Measured on a page slowed to a phone's pace, with 400 people on the Nearby list and five newcomers a second.
+
+- **With ten public Talks the page stood still for 28 seconds in one go; now 0.17 seconds.** Whom a Talk was offered to is noted in the outing. That record holds every pair of person and Talk, and it was read and written anew for each of the 4,000 pairs. Now once per Talk.
+- **Without any Talk it was busy all the time and answered a tap after half a second; now it is busy a quarter of the time.** For each newcomer it drew the whole list three times, read all stored names once per person, searched the page once per person, and copied all my Talks once per person and Talk.
+- **A long list is told to the page in steps.** Up to 50 people every change is told at once, as before. Above that, changes are gathered: 5 ms per person, two seconds at most. On a phone this also saves the way from Node to the page, which carries the whole list each time.
+- Journey J-NEARBY-17 (`stage1/106`): 300 people, ten public Talks. 23.5 seconds without the change, about one with it. Each of the causes has a unit test.
+
+<a id="test-14"></a>
+## 2027-01-01 — Every journey says which part of the specification it covers (TEST-14)
+
+- 47 journeys did not say so, seven named no section the check could find, and five had no page at all. All 443 do now.
+- The check was in no test run, so nobody saw it since November. A unit test (`e2e-companion-pages.test.ts`) now fails when a journey has no page or names a section that does not exist.
+
 <a id="bug-58"></a>
 ## 2027-01-01 — The hub no longer sends everything to everyone (BUG-58, 1.0.542, not released)
 

@@ -1,5 +1,7 @@
 # A message written without a network
 
+covers: SPEC-19.4, SPEC-5.2
+
 Alice's phone loses its network right after Bob closes his app. She writes to him.
 
 1. Her chat shows the message as "Queued for delivery", and the hub has nothing.

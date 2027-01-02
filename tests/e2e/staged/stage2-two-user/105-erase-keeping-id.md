@@ -1,5 +1,7 @@
 # 105 — Erase my data, keep my ID (two browsers)
 
+covers: SPEC-31.10, SPEC-19.14
+
 Alice and Bob match on a Talk and chat, and each has a Talk of the other. Alice erases her data in Settings
 and keeps her ID. Her app starts empty: no Talks, no chat, no contact, but the same ID, key, name and
 settings. Nobody told Bob. His next message reaches her in a new chat under his name, her answer reaches

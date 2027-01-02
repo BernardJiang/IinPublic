@@ -1,5 +1,5 @@
 import { broadcastableTalkIds, resolveExpiresAtMs } from '../../core/broadcast-selection';
-import { getMyTalks } from './my-talks-storage';
+import { getMyTalks, readMyTalks } from './my-talks-storage';
 
 export { resolveExpiresAtMs };
 
@@ -21,7 +21,7 @@ export type BroadcastAudiencePreview = {
 
 /** Talks eligible for broadcast or direct peer send from the local OUT-talk store. */
 export function getBroadcastableTalkIds(): string[] {
-  return broadcastableTalkIds(getMyTalks(), Date.now());
+  return broadcastableTalkIds(readMyTalks(), Date.now());
 }
 
 /** Full local payload used when the network lookup is slow during a broadcast. */

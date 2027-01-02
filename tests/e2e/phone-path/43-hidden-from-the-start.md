@@ -1,5 +1,7 @@
 # Hidden from the first moment of a start (J-NEARBY-11, BUG-19)
 
+covers: SPEC-5.3, SPEC-6.1
+
 Alice turns on "Quiet now" with "Hide me". Bob opens the app after that. Then Alice's app is stopped and started again, twice. Bob's page
 notes everyone who appears in his Nearby list, however briefly: Alice never does. Her own page never has a Nearby point while it
 starts. When she turns quiet off, Bob sees her.

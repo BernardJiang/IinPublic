@@ -1,5 +1,5 @@
 # Phone path 31 — the file of a withdrawn Talk
-covers: REQ-IPFS-06, REQ-MOBILE-BG-02
+covers: SPEC-25.4, SPEC-10.4 (REQ-IPFS-06, REQ-MOBILE-BG-02)
 
 Alice and Bob match and chat (the shared `journeys/talk-match-chat-journey.ts`), so their DM link is
 up. Alice then makes a private Talk with a file attached in the editor.

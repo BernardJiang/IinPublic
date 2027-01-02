@@ -1,5 +1,7 @@
 # 52 — An update keeps the data and talks to people who have not updated
 
+covers: SPEC-5.2, SPEC-8.2
+
 What a Google Play user goes through. Three real phones start on an older release: Uma, Olga and Bea.
 
 1. On the old release Uma blocks Bea; Uma and Olga match on a Talk and exchange messages.

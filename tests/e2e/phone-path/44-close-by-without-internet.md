@@ -1,5 +1,7 @@
 # Close by without internet (J-NEARBY-12, NEAR-1)
 
+covers: SPEC-29.5, SPEC-29.9
+
 Two phones on one Wi-Fi, no internet. Alice's card says San Francisco. Bob's tablet has no GPS chip and still says Chicago. Each is on the
 other's Nearby list, Alice's Talk reaches Bob, and his reaches her. Bob carries the Traveler mark ✈ for having no GPS, Alice does not; nothing
 on the screen says how they were found. Then Bob turns on "Quiet

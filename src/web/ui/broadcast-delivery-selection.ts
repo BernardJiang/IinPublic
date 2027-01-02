@@ -6,12 +6,13 @@ import * as core from '../../core/broadcast-selection';
 import type { BroadcastDeliverySelectionDeps } from '../../core/broadcast-selection';
 import { talkOwedToPeer } from '../services/exchange-state';
 import { getBroadcastableTalkIds } from './broadcast-audience-preview';
-import { getMyTalks } from './my-talks-storage';
+import { readMyTalks } from './my-talks-storage';
 
 export type { BroadcastDeliverySelectionDeps } from '../../core/broadcast-selection';
 
 const defaultDeps: BroadcastDeliverySelectionDeps = {
-  getMyTalks,
+  // Asked per person and Talk: never a copy of all my Talks (BUG-63).
+  getMyTalks: readMyTalks,
   getBroadcastableTalkIds,
   owedTo: talkOwedToPeer,
 };

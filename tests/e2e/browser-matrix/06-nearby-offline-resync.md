@@ -1,5 +1,7 @@
 # A disconnected browser catches up on Nearby Talks
 
+covers: SPEC-6.1, SPEC-23.7
+
 J-NEARBY-05. Three Chromium processes exchange Talks nearby. Bob's browser process shuts down,
 closing every connection, including WebRTC. Adam sends Bob a new Talk while Adam and Eve keep
 answering each other. Adam must still owe Bob delivery before Bob reopens with the same browser

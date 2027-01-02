@@ -1,5 +1,7 @@
 # 44 — Two real phones: signed greeting, rename, delete an answer, row gestures
 
+covers: SPEC-3.1, SPEC-7.7, SPEC-13.7
+
 Closes three real-phone gaps from `docs/testing/journey-coverage.md` (OPEN-121), using the same
 journey steps as the phone route:
 

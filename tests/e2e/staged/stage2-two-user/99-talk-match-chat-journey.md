@@ -1,5 +1,7 @@
 # 99 — Talk, match and chat journey on the web route
 
+covers: SPEC-3.6, SPEC-19.4
+
 Alice broadcasts a Talk in her browser; Bob, in another browser, receives it and gives the matching
 answer. Both get the conversation and chat over the direct link. For every message the sender's
 composer clears at once, Send stays free, the message shows within 0.5 s, and it reaches the other

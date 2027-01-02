@@ -1,5 +1,7 @@
 # Test: The node keeps a match on my Talk with no window open
 
+covers: SPEC-10.4, SPEC-29.8
+
 **File:** `28-unattended-match-share.spec.ts` (journey: `tests/e2e/journeys/unattended-match-share-journey.ts`)
 
 **Features tested:** step B of "everything goes into the node" (owner 2026-12-07); mailbox posts from the node (step D)

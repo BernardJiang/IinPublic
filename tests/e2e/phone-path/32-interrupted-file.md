@@ -1,5 +1,5 @@
 # Phone path 32 — a file cut off while it arrives
-covers: REQ-MOBILE-BG-02, REQ-MOBILE-BG-06
+covers: SPEC-25.4, SPEC-10.4 (REQ-MOBILE-BG-02, REQ-MOBILE-BG-06)
 
 Bob is on a phone node this spec starts and stops. Alice and Bob match and chat, then Bob closes his
 app. Alice sends a 12 MB file in their chat. As soon as Bob's node knows of it, the node is killed;

@@ -1,5 +1,7 @@
 # 19 — Nearby ring across three phones
 
+covers: SPEC-6.1, SPEC-3.7
+
 Alice, Bob and Carol each run on their own phone node (the third one the spec starts itself), all
 at the same spot. Each of them must have the other two on their own Nearby list (J-NEARBY-01).
 Then each makes a Talk and sends it, and the next person in the ring (Alice → Bob → Carol → Alice)

@@ -538,7 +538,7 @@ export class IinPublicApp {
     retryLater: (ids) => this.retryOfferLater(ids),
     resetRetry: (id) => { const retry = this.offerRetries.get(id); if (retry?.attempt) retry.attempt = 0; },
     noteDelivery: (talkId, recipientId) => this.noteNearbyDelivery(talkId, recipientId),
-    noteOffered: (talkId, recipientIds) => recipientIds.forEach((id) => recordMatchCollectionOffer(id, talkId)),
+    noteOffered: (talkId, recipientIds) => { recordMatchCollectionOffer(recipientIds, talkId); },
     showOutgoing: (ids) => this.uiManager.showExchangeActivity('outgoing', ids),
     addWaiting: (ids) => { this.graphWaiting.add(ids); this.pushGraphOwedToMesh(); },
     refreshExchangeState,
@@ -3899,16 +3899,21 @@ export class IinPublicApp {
     for (const entry of this.nearbyV3?.service.entries() ?? []) {
       if (!people.has(entry.card.userId)) people.set(entry.card.userId, undefined);
     }
+    const listed = this.listedUserIds();
     for (const [userId, stageName] of people) {
-      this.catchUpPeerInActiveRoom(userId, roomId, stageName, { ignoreInterval: true });
+      this.catchUpPeerInActiveRoom(userId, roomId, stageName, { ignoreInterval: true, listed });
     }
+  }
+
+  private listedUserIds(): ReadonlySet<string> {
+    return new Set(this.nearbyV3?.service.entries().map((entry) => entry.card.userId) ?? []);
   }
 
   private catchUpPeerInActiveRoom(
     userId: string,
     roomId: string,
     stageName?: string,
-    options: { ignoreInterval?: boolean } = {},
+    options: { ignoreInterval?: boolean; /** My current list, when the caller goes through many people. */ listed?: ReadonlySet<string> } = {},
   ): void {
     if (this.nodeOwnsBroadcastOn) return;
     const peerId = String(userId || '').trim();
@@ -3919,8 +3924,7 @@ export class IinPublicApp {
     // A link opened from the other side is only a route: in Nearby and Places my Talks catch up
     // only with people on my current page (found by stage5/14: "page1" reached someone whose own
     // page held me, although mine did not hold them).
-    const currentList = new Set(this.nearbyV3?.service.entries().map((entry) => entry.card.userId) ?? []);
-    if (!isCatchUpRecipient(roomId, peerId, currentList)) return;
+    if (!isCatchUpRecipient(roomId, peerId, options.listed ?? this.listedUserIds())) return;
     const key = `${roomId}|${peerId}`;
     const now = Date.now();
     if (!options.ignoreInterval && now - (this.roomCatchupSentAt.get(key) ?? 0) < ROOM_CATCHUP_MIN_INTERVAL_MS) return;
@@ -3989,7 +3993,8 @@ export class IinPublicApp {
     const personal = isPersonalListScope(chatroomId);
     void mesh.joinRoom(chatroomId, withSelf, { personal, replace: personal })
       .then(() => {
-        for (const member of members) this.catchUpPeerInActiveRoom(member.userId, chatroomId, member.stageName);
+        const listed = this.listedUserIds();
+        for (const member of members) this.catchUpPeerInActiveRoom(member.userId, chatroomId, member.stageName, { listed });
       })
       .catch((error) => {
         console.warn('Peer mesh room join failed:', error);

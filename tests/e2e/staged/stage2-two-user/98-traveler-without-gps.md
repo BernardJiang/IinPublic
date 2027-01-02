@@ -1,5 +1,7 @@
 # Traveler mark: real GPS or not
 
+covers: SPEC-6.3, SPEC-31.7
+
 Owner rule, 2026-12-28: a normal user has real GPS and stays at that location. Everyone else is a Traveler ✈.
 
 Ann has GPS. Ben's tablet has none and only estimates where it is, in the same square as Ann.

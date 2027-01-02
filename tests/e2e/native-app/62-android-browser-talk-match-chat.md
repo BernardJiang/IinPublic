@@ -1,6 +1,6 @@
 # 62 — A real Android phone and a browser exchange Talks and messages
 
-covers: J-TALK-07
+covers: SPEC-3.6, SPEC-19.4 (J-TALK-07)
 
 A real Android WebView and a desktop Chromium browser use the same local test hub. Each takes a
 turn creating and broadcasting a Talk. The other answers, both open the resulting direct chat, and

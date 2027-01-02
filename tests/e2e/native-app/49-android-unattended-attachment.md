@@ -1,5 +1,7 @@
 # 49 — An attachment stays available with the app closed (two real phones)
 
+covers: SPEC-10.4, SPEC-25.4
+
 REQ-MOBILE-BG-02 / §25.4. Alice's app publishes a public file; it is stored and pinned by her
 phone's node (Helia in the embedded node, not the WebView). Alice closes the app (BACK up to Android 11, swiped away on newer versions): the
 Activity and WebView are destroyed, the node keeps running. Bob's app asks his own node for the

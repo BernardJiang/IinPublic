@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 /** Which of my Talks each person is still owed (the broadcast's target selection). */
 import {
   type BroadcastDeliverySelectionDeps,
@@ -6,6 +7,8 @@ import {
   getUnsentBroadcastTalkReceiverIds,
   isBroadcastUnsentForReceiver,
 } from '../../web/ui/broadcast-delivery-selection';
+
+import { setMyTalks } from '../../web/ui/my-talks-storage';
 
 const flowTalk = {
   id: 'flow-1',
@@ -27,6 +30,16 @@ function makeDeps(overrides: Partial<BroadcastDeliverySelectionDeps> = {}): Broa
 }
 
 describe('broadcast delivery selection', () => {
+  it('goes through a crowd without copying my Talks for each person (BUG-63)', () => {
+    setMyTalks({ 'flow-1': { talkId: 'flow-1', role: 'created', title: 'Flow', type: 'flow', fullTalk: flowTalk } as never });
+    getUnsentBroadcastTalkIdsForReceiver('first'); // builds what is read from then on
+    const copy = jest.spyOn(JSON, 'parse');
+    try {
+      for (let index = 0; index < 100; index += 1) expect(getUnsentBroadcastTalkIdsForReceiver(`peer-${index}`)).toEqual(['flow-1']);
+      expect(copy).not.toHaveBeenCalled();
+    } finally { copy.mockRestore(); }
+  });
+
   it('treats a missing local talk as unsent without asking', () => {
     const owedTo = jest.fn(() => false);
     expect(isBroadcastUnsentForReceiver('peer-1', 'missing', makeDeps({ owedTo }))).toBe(true);

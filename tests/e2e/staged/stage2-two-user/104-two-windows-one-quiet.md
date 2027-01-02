@@ -1,5 +1,7 @@
 # Two windows, one "Quiet now"
 
+covers: SPEC-5.3, SPEC-6.1
+
 Alice has the app open in two windows of one browser; Bob is nearby and has her on his list (BUG-7).
 
 1. In the first window she turns on "Quiet now – hide me". Both windows take her out of Nearby at once, and she leaves Bob's

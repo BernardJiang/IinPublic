@@ -202,6 +202,13 @@ const RUMOUR_MAX_TRIES = 4;
 const RUMOUR_MAX_HOPS = 8;
 /** How soon a tick that found the mesh between rooms tries again. */
 const LINK_WAIT_RETRY_MS = 1_000;
+/**
+ * Whoever shows my list goes through all of it for each change. Up to this many people that is nothing;
+ * with more, changes are told together, the longer the list the further apart (BUG-63).
+ */
+export const TELL_AT_ONCE_PEOPLE = 50;
+const TELL_MS_PER_PERSON = 5;
+const TELL_MAX_WAIT_MS = 2_000;
 const MAX_VERIFIED_CACHE = 4_096;
 /** While the list is empty, ask the hub again after this long, doubling up to one gossip period. */
 const EMPTY_RETRY_MIN_MS = 5_000;
@@ -223,6 +230,10 @@ export class NearbyV3Service {
   private readonly contactedAt = new Map<string, number>();
   private lastGossipAt = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private tellTimer: ReturnType<typeof setTimeout> | null = null;
+  private toldAt = 0;
+  /** A change nobody was told of yet. */
+  private untold = false;
   private running = false;
   private runGeneration = 0;
   private ticking: Promise<void> | null = null;
@@ -302,6 +313,7 @@ export class NearbyV3Service {
     this.departed = false;
     this.runGeneration++;
     this.schedule(0);
+    if (this.untold) this.changed();
   }
 
   /**
@@ -312,6 +324,8 @@ export class NearbyV3Service {
     this.running = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.tellTimer) clearTimeout(this.tellTimer);
+    this.tellTimer = null;
     if (options.leave === false) return;
     this.departed = true;
     if (this.ownCard && this.deps.hub.leave) void this.deps.hub.leave(this.ownCard).catch(() => undefined);
@@ -1513,6 +1527,20 @@ export class NearbyV3Service {
   }
 
   private changed(): void {
+    this.untold = true;
+    const people = this.entries().length;
+    const apart = people > TELL_AT_ONCE_PEOPLE ? Math.min(TELL_MAX_WAIT_MS, people * TELL_MS_PER_PERSON) : 0;
+    // A clock set back must not make this wait longer.
+    const wait = Math.min(apart, apart - (Date.now() - this.toldAt));
+    if (wait > 0) this.tellTimer ??= setTimeout(() => this.tell(), wait);
+    else this.tell();
+  }
+
+  private tell(): void {
+    if (this.tellTimer) clearTimeout(this.tellTimer);
+    this.tellTimer = null;
+    this.untold = false;
+    this.toldAt = Date.now();
     this.deps.onChange?.(this.entries());
   }
 

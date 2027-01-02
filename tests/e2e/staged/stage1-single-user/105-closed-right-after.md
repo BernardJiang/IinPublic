@@ -1,5 +1,7 @@
 # Closed right after
 
+covers: SPEC-5.2, SPEC-31.9
+
 What I just did is still there when I open the app again (BUG-5).
 
 One user writes a Talk and turns on "Quiet now". Then, on the same browser profile:

@@ -21,6 +21,18 @@ describe('getPeerNameCache', () => {
     localStorage.setItem('peerNameCache', JSON.stringify({ u1: 'Alice' }));
     expect(getPeerNameCache()).toEqual({ u1: 'Alice' });
   });
+
+  it('is not parsed again for each person of a list, only when the stored names change (BUG-63)', () => {
+    localStorage.setItem('peerNameCache', JSON.stringify({ u1: 'Alice', u2: 'Bob' }));
+    getPeerNameCache();
+    const parse = jest.spyOn(JSON, 'parse');
+    try {
+      for (let index = 0; index < 100; index += 1) expect(getPeerNameCache().u2).toBe('Bob');
+      expect(parse).not.toHaveBeenCalled();
+    } finally { parse.mockRestore(); }
+    localStorage.setItem('peerNameCache', JSON.stringify({ u1: 'Alicia' }));
+    expect(getPeerNameCache()).toEqual({ u1: 'Alicia' });
+  });
 });
 
 describe('rememberPeerName', () => {

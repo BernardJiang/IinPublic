@@ -1,5 +1,7 @@
 # 100-web-signal-frames-leave-memory
 
+covers: SPEC-5.1, SPEC-28
+
 The browser's core worker forgets expired WebRTC signaling frames (`p2p-signal/<pair>/<nonce>`),
 as phone nodes and the hub do (`src/shared/gun-signal-sweep.ts`). Until 2026-12-14 only the Node
 side swept them, so an iinpublic.com tab left open beside failing or repeated peer connections kept

@@ -1,6 +1,6 @@
 # 98 — Automatic Talk exchange
 
-covers: OPEN-112, spec §6.1a
+covers: SPEC-6.1 (§6.1a, OPEN-112)
 
 There is no Broadcast button. Two people on each other's Nearby list:
 

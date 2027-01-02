@@ -2,10 +2,15 @@ import { setMyConversations } from './my-conversations-storage';
 import { appStorage } from '../services/core-storage';
 const PEER_NAME_CACHE_KEY = 'peerNameCache';
 
-export function getPeerNameCache(): Record<string, string> {
+/** Read for every person of a list each time it is drawn: parsed again only when the stored text is another (BUG-63). */
+let parsed: { raw: string; names: Readonly<Record<string, string>> } | undefined;
+
+export function getPeerNameCache(): Readonly<Record<string, string>> {
   try {
     const raw = appStorage.getItem(PEER_NAME_CACHE_KEY);
-    return raw ? JSON.parse(raw) as Record<string, string> : {};
+    if (!raw) return {};
+    if (parsed?.raw !== raw) parsed = { raw, names: JSON.parse(raw) as Record<string, string> };
+    return parsed.names;
   } catch {
     return {};
   }
@@ -28,8 +33,10 @@ export function rememberPeerName(
   if (!trimmedId || !trimmedName) return;
   const cache = getPeerNameCache();
   if (cache[trimmedId] === trimmedName) return;
-  cache[trimmedId] = trimmedName;
-  appStorage.setItem(PEER_NAME_CACHE_KEY, JSON.stringify(cache));
+  const names = { ...cache, [trimmedId]: trimmedName };
+  const raw = JSON.stringify(names);
+  appStorage.setItem(PEER_NAME_CACHE_KEY, raw);
+  parsed = { raw, names };
   try {
     const conversations = getMyConversations();
     let changed = false;

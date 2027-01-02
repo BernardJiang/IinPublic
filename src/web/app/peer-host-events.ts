@@ -39,10 +39,8 @@ export function presentNodeBroadcast(
   showOutgoing: (peers: string[]) => void,
 ): void {
   const when = new Date(at);
-  for (const peerId of peers) {
-    recordMatchCollectionOffer(peerId, talkId, when);
-    noteDelivery(talkId, peerId);
-  }
+  recordMatchCollectionOffer(peers, talkId, when);
+  for (const peerId of peers) noteDelivery(talkId, peerId);
   if (roomId === currentRoomId) showOutgoing(peers);
 }
 

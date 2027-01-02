@@ -1,5 +1,7 @@
 # Phone path 22 — v1 journal across host versions
 
+covers: SPEC-19.13, SPEC-31.9
+
 This opt-in test runs a built older embedded-node checkout and the current checkout against the
 same temporary device data. It stages and leases a synthetic v1 intent on the old node, restarts
 with the current node and completes it. It checks that the device identity stays and that the old host

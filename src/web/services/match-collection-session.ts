@@ -513,15 +513,16 @@ function sessionHoldingTalk(store: MatchCollectionStore, talkId: string): MatchC
   return [...store.sessions].reverse().find((session) => session.talkIds.includes(talkId));
 }
 
-/** Record that this person was sent this Talk in this outing (once per pair), and that they were reached. */
-function linkPair(store: MatchCollectionStore, session: MatchCollectionSession, peerId: string, talkId: string, now: Date): MatchCollectionSession {
-  if (!store.associations.some((row) => row.sessionId === session.id && row.peerId === peerId && row.talkId === talkId)) {
-    store.associations = [...store.associations, { sessionId: session.id, peerId, talkId, sentAt: now.toISOString() }];
-  }
+/** Record that these people were sent this Talk in this outing (once per pair), and that they were reached. */
+function linkPairs(store: MatchCollectionStore, session: MatchCollectionSession, peerIds: string[], talkId: string, now: Date): MatchCollectionSession {
+  const linked = new Set(store.associations.filter((row) => row.sessionId === session.id && row.talkId === talkId).map((row) => row.peerId));
+  const sentAt = now.toISOString();
+  const added = [...new Set(peerIds)].filter((peerId) => !linked.has(peerId)).map((peerId) => ({ sessionId: session.id, peerId, talkId, sentAt }));
+  if (added.length) store.associations = [...store.associations, ...added];
   const next: MatchCollectionSession = {
     ...session,
     talkIds: session.talkIds.includes(talkId) ? session.talkIds : [...session.talkIds, talkId],
-    reachedPeerIds: session.reachedPeerIds.includes(peerId) ? session.reachedPeerIds : [...session.reachedPeerIds, peerId],
+    reachedPeerIds: [...new Set([...session.reachedPeerIds, ...peerIds])],
   };
   store.sessions = store.sessions.map((candidate) => candidate.id === session.id ? next : candidate);
   return next;
@@ -545,21 +546,23 @@ export function recordMatchCollectionTalkAuthored(talkIdInput: string): MatchCol
 }
 
 /**
- * The transport offered this Talk to this person (sent over a link, or queued in their log until one
+ * The transport offered this Talk to these people (sent over a link, or queued in their log until one
  * opens). Every Talk delivery passes here, whatever started it — save, catch-up, retry — so this is
  * what fills an outing's reached people. A send during an outing is that outing's encounter; a send
  * after the outing that wrote the Talk ended (no outing active now) still belongs to it.
  * Not a receipt: the person may still be out of range.
+ * All of them in one write: the record holds every pair of the outing, and one write per person kept a
+ * page with ten Talks busy for half a minute among 400 people (BUG-63).
  */
-export function recordMatchCollectionOffer(peerIdInput: string, talkIdInput: string, now: Date = new Date()): MatchCollectionSession | null {
-  const peerId = clean(peerIdInput);
+export function recordMatchCollectionOffer(peerIdInput: string | readonly string[], talkIdInput: string, now: Date = new Date()): MatchCollectionSession | null {
+  const peerIds = (typeof peerIdInput === 'string' ? [peerIdInput] : peerIdInput).map(clean).filter(Boolean);
   const talkId = clean(talkIdInput);
-  if (!peerId || !talkId) return null;
+  if (!peerIds.length || !talkId) return null;
   const store = readStore();
   const session = store.sessions.find((candidate) => candidate.id === store.activeSessionId && !candidate.endedAt)
     ?? sessionHoldingTalk(store, talkId);
   if (!session) return null;
-  const next = linkPair(store, session, peerId, talkId, now);
+  const next = linkPairs(store, session, peerIds, talkId, now);
   writeStore(store);
   return next;
 }
@@ -580,7 +583,7 @@ export function recordMatchCollectionExchange(
   // from before this fix): it belongs to the Talk's outing.
   const session = sessionHoldingTalk(store, talkId);
   if (!session) return null;
-  linkPair(store, session, peerId, talkId, now);
+  linkPairs(store, session, [peerId], talkId, now);
   return appendMatchCollectionExchange(store, session.id, peerId, talkId, outcome, now);
 }
 
@@ -603,7 +606,7 @@ export function recordMatchCollectionExchangeForSession(
   if (!associated) {
     const session = store.sessions.find((candidate) => candidate.id === sessionId);
     if (!session?.talkIds.includes(talkId)) return null;
-    linkPair(store, session, peerId, talkId, now);
+    linkPairs(store, session, [peerId], talkId, now);
   }
   return appendMatchCollectionExchange(store, sessionId, peerId, talkId, outcome, now);
 }

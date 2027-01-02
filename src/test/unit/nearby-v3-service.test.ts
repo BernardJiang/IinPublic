@@ -979,6 +979,64 @@ describe('a page whose mesh joins Nearby only when the list pushes its roster (s
   });
 });
 
+describe('telling the app about a long list (BUG-63)', () => {
+  beforeEach(() => { jest.useFakeTimers({ now: START }); });
+  afterEach(() => { jest.useRealTimers(); });
+
+  async function listOf(people: number): Promise<{ service: NearbyV3Service; told: number[]; arrive: (name: string) => Promise<void> }> {
+    const told: number[] = [];
+    const service = new NearbyV3Service({
+      config: () => NEARBY_V3_DEFAULTS,
+      identity: () => ({ userId: 'user-me', pair: { pub: 'me', priv: 'x' } as SeaSigningPair }),
+      position: () => ({ point: SD, traveler: false, scope: 'nearby' }),
+      hub: { heartbeat: async () => undefined, introductions: async () => [] },
+      link: { ready: () => true, request: async () => null },
+      onChange: (entries) => { told.push(entries.length); },
+      sign: fakeSign as never,
+      verify: async () => true,
+      now: () => Date.now(),
+      log: () => undefined,
+    });
+    await service.tick();
+    const arrive = async (name: string): Promise<void> => {
+      await service.offerCard(await fakeSign({ userId: name, pair: { pub: name, priv: 'x' } as SeaSigningPair, point: SD, lifetimeMs: 900_000, now: new Date() }));
+    };
+    for (let index = 0; index < people; index += 1) await arrive(`p${index}`);
+    jest.advanceTimersByTime(5_000);
+    told.length = 0;
+    return { service, told, arrive };
+  }
+
+  it('tells every change at once while the list is short', async () => {
+    const { told, arrive } = await listOf(10);
+    await arrive('a');
+    await arrive('b');
+    expect(told).toEqual([11, 12]);
+  });
+
+  it('gathers the changes of a long list, at most two seconds, and the last one is never lost', async () => {
+    const { service, told, arrive } = await listOf(400);
+    for (let index = 0; index < 20; index += 1) { await arrive(`new${index}`); jest.advanceTimersByTime(200); }
+    expect(service.entries()).toHaveLength(420); // the list itself is never late
+    jest.advanceTimersByTime(2_000);
+    expect(told.at(-1)).toBe(420);
+    expect(told.length).toBeLessThanOrEqual(4); // was 20
+  });
+
+  it('tells after a stop and a new start what it had not told yet', async () => {
+    const { service, told, arrive } = await listOf(400);
+    await arrive('first');
+    await arrive('second');
+    expect(told).toEqual([401]);
+    service.stop({ leave: false });
+    jest.advanceTimersByTime(10_000);
+    expect(told).toEqual([401]);
+    service.start();
+    expect(told).toEqual([401, 402]);
+    service.stop({ leave: false });
+  });
+});
+
 describe('meeting new people in groups (§3.7)', () => {
   /** Run passes until every list stops changing. */
   async function settle(net: ReturnType<typeof network>, rounds = 12): Promise<void> {

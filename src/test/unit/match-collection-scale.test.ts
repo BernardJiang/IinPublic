@@ -5,6 +5,7 @@ import {
   MATCH_COLLECTION_STORE_KEY,
   recordMatchCollectionDelivery,
   recordMatchCollectionExchange,
+  recordMatchCollectionOffer,
   startMatchCollectionSession,
   summarizeMatchCollectionSession,
 } from '../../web/services/match-collection-session';
@@ -31,6 +32,21 @@ describe('match collection qualification models', () => {
     });
     expect(getMatchCollectionReviewPeople(session.id)).toHaveLength(498);
     expect(JSON.parse(appStorage.getItem(MATCH_COLLECTION_STORE_KEY) || '{}').associations).toHaveLength(498);
+  });
+
+  it('notes a Talk offered to a whole crowd in one write (BUG-63)', () => {
+    const session = startMatchCollectionSession({ label: 'Crowd', scopeId: 'nearby-v3' });
+    const peers = Array.from({ length: 400 }, (_, index) => `peer-${index}`);
+    const write = jest.spyOn(appStorage, 'setItem');
+    try {
+      recordMatchCollectionOffer(peers, 'first');
+      recordMatchCollectionOffer([...peers, 'late', 'late'], 'second');
+      expect(write).toHaveBeenCalledTimes(2);
+    } finally { write.mockRestore(); }
+    expect(summarizeMatchCollectionSession(session.id)).toMatchObject({ reached: 401, deliveries: 801, pending: 801 });
+    // Offered again: still once per person and Talk.
+    recordMatchCollectionOffer(peers, 'first');
+    expect(summarizeMatchCollectionSession(session.id)).toMatchObject({ reached: 401, deliveries: 801 });
   });
 
   it('models a 16-client moving outing with pending, delayed, and repeated encounters', () => {

@@ -57,6 +57,18 @@ describe('chatroom roster shows peers\' profile photos', () => {
     expect(avatar('plain').textContent).toBe('P');
   });
 
+  it('looks the rows up once, not once per person (BUG-63)', async () => {
+    const many = Array.from({ length: 50 }, (_, index) => ({ userId: `p${index}`, stageName: `P${index}` }));
+    updateChatroomMembers(buildDeps({ resolvePeerHeadshot: async () => PHOTO }), many, 'me');
+    const list = document.getElementById('chatroom-members-list')!;
+    const one = jest.spyOn(list, 'querySelector');
+    const all = jest.spyOn(list, 'querySelectorAll');
+    await flush();
+    expect(list.querySelectorAll('img.profile-avatar-image')).toHaveLength(50);
+    expect(one).not.toHaveBeenCalled();
+    expect(all).toHaveBeenCalledTimes(2); // the lookup, and this test's own
+  });
+
   it('fetches missing photos after the first render and patches the avatar in place', async () => {
     const resolvePeerHeadshot = jest.fn(async (id: string) => (id === 'honor' ? PHOTO : null));
     updateChatroomMembers(buildDeps({ resolvePeerHeadshot }), members, 'me');

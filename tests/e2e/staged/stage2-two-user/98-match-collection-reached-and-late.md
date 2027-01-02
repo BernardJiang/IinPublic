@@ -1,6 +1,6 @@
 # 98-match-collection-reached-and-late
 
-covers: OPEN-81 G7 (walk 2026-12-13 regression)
+covers: SPEC-3.6, SPEC-31.7 (OPEN-81 G7, walk 2026-12-13)
 
 Tom and Jerry are in Nearby. Tom's match collection ("Collect nearby matches") is on.
 

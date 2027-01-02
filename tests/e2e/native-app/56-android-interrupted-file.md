@@ -1,5 +1,5 @@
 # 56 — A file cut off while it arrives (two real phones)
-covers: REQ-MOBILE-BG-02, REQ-MOBILE-BG-06
+covers: SPEC-10.4, SPEC-25.4 (REQ-MOBILE-BG-02, REQ-MOBILE-BG-06)
 
 The real-phone run of `phone-path/32`. Alice and Bob match and chat, then Bob closes his app (BACK up to
 Android 11, swiped away from recents on newer versions). Alice sends a 12 MB file in the chat. As soon

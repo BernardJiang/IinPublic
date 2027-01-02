@@ -634,11 +634,8 @@ export function updateChatroomMembers(
         </div>
       `;
     } else {
-      renderMemberList(chatroomMembersList, otherMembers, deps);
+      renderMemberList(chatroomMembersList, otherMembers, deps, deps.apiBase && currentUserId ? memberStats(otherMembers) : undefined);
       hydrateMemberHeadshots(chatroomMembersList, otherMembers, deps);
-      if (deps.apiBase && currentUserId) {
-        void loadMemberStats(chatroomMembersList, otherMembers, currentUserId, deps);
-      }
     }
   }
 
@@ -656,14 +653,17 @@ export function updateChatroomMembers(
 function hydrateMemberHeadshots(container: HTMLElement, members: ChatroomMember[], deps: ChatroomsViewDeps): void {
   const resolve = deps.resolvePeerHeadshot;
   if (!resolve) return;
+  // Looked up once for everybody: a search of the whole list per person is people × people (BUG-63).
+  let avatars: Map<string, HTMLElement> | undefined;
   for (const member of members) {
     void resolve(member.userId)
       .then((headshot) => {
-        const escapeId = window.CSS?.escape ?? ((value: string) => value);
-        const avatar = container.querySelector(
-          `[data-user-id="${escapeId(member.userId)}"] .chatroom-member-avatar`,
-        ) as HTMLElement | null;
-        if (!avatar) return;
+        avatars ??= new Map([...container.querySelectorAll<HTMLElement>('[data-user-id]')].flatMap((row) => {
+          const avatar = row.querySelector<HTMLElement>('.chatroom-member-avatar');
+          return avatar ? [[row.dataset.userId!, avatar] as const] : [];
+        }));
+        const avatar = avatars.get(member.userId);
+        if (!avatar?.isConnected) return; // drawn anew since; that drawing resolves them again
         const signature = headshot ? String(headshot.length) : '';
         if ((avatar.dataset.headshotSig || '') === signature) return;
         avatar.dataset.headshotSig = signature;
@@ -827,25 +827,12 @@ function localMemberStats(memberId: string): PeerRelationshipStats {
   return exchangeStatsFor(memberId);
 }
 
-async function loadMemberStats(
-  container: HTMLElement,
-  members: ChatroomMember[],
-  currentUserId: string,
-  deps: ChatroomsViewDeps,
-): Promise<void> {
-  // P0 step 5: relationship stats derived locally — no server call.
-  const statsMap = new Map<string, PeerRelationshipStats>();
-  for (const member of members) {
-    if (!member.userId || member.userId === currentUserId) continue;
+/** What I exchanged with each of them; only people I know something about, so that nobody reads "Stranger" for a moment. */
+function memberStats(members: ChatroomMember[]): Map<string, PeerRelationshipStats> {
+  return new Map(members.flatMap((member) => {
     const stats = localMemberStats(member.userId);
-    // Only populate the map if there are known interactions (avoids "Stranger" flicker
-    // when stats are all zeros — buildMemberStatusText handles undefined correctly).
-    if (stats.totalTalks > 0) {
-      statsMap.set(member.userId, stats);
-    }
-  }
-  // Re-render with relationship labels while preserving the v3 roster order.
-  renderMemberList(container, members, deps, statsMap);
+    return stats.totalTalks > 0 ? [[member.userId, stats] as const] : [];
+  }));
 }
 
 /**

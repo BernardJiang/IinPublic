@@ -1,5 +1,7 @@
 # Places: leaving happens on its own
 
+covers: SPEC-3.3, SPEC-31.7
+
 Owner decision 2026-12-13: entering a Place stays a tap; leaving returns me to Nearby by itself, so
 nobody stays "in the coffee shop" all day and missing from Nearby.
 

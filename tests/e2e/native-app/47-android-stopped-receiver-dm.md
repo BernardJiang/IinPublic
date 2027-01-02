@@ -1,5 +1,7 @@
 # Stopped Android receiver DM
 
+covers: SPEC-19.4, SPEC-5.2
+
 Two named physical Android phones match and chat, then the receiver's app and embedded node are
 force-stopped. The sender writes a unique DM, the isolated hub confirms a new mailbox envelope,
 and the receiver restarts with the same identity and displays the message once. This tests the

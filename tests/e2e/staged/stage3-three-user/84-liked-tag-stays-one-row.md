@@ -1,5 +1,7 @@
 # 84 — A liked tag stays one row
 
+covers: SPEC-3.5, SPEC-31.3
+
 Ann writes two tags in lower case ("astronomy"). Ben and Cy like them. Every liked tag is public, so each tag then also
 travels from Ben and from Cy, in the corrected spelling ("Astronomy").
 
