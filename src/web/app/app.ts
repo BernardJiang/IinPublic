@@ -221,6 +221,7 @@ import { createPeerHostClient, libp2pMeshSessions, nodePeerCapabilities, peerHos
 import { WebMailboxClient } from '../services/web-mailbox-client';
 import { eraseDevice } from '../services/device-wipe';
 import { eraseKeepingId, takeUpAfterErase } from '../services/erase-keeping-id';
+import { goneUser } from '../services/kept-after-erase';
 import { erasedMarksHook } from '../services/erased-messages';
 import { parseLinkFragmentPayload, clearLinkFragmentFromUrl } from '../services/identity-link-fragment';
 import { listP2PSessions, onP2PSessionCreated, onP2PVersionMismatch, setP2PContactIdentityResolver, type P2PVersionMismatchEvent } from '../services/p2p-webrtc-session';
@@ -1742,7 +1743,11 @@ export class IinPublicApp {
     const erased = await takeUpAfterErase(keepId);
     if (erased === 'reload') await new Promise(() => undefined); // the page starts again
     if (erased === 'failed') this.uiManager.showNotification(this.uiText('eraseDeviceFailed'), 'warning');
-    this.uiManager.setEraseKeepingId((revokeLinks) => eraseKeepingId(keepId, this.currentUser!, revokeLinks));
+    this.uiManager.setErase((revokeLinks) => eraseKeepingId(keepId, this.currentUser!, revokeLinks), async () => {
+      if (!this.currentUser) return;
+      void this.nearbyRuntime.stop().catch(() => undefined); // my card: the next person here met me in Nearby
+      await this.userService.publishErased(goneUser(this.currentUser), this.currentUser);
+    });
     this.gunService.getGun().get('public').get('chatroom-hierarchy').on((raw: unknown) => {
       applyPublicChatroomHierarchy(raw);
     });

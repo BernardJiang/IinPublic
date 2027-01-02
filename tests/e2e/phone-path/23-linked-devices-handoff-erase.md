@@ -13,7 +13,7 @@ A is on phone A; B is on a phone node this spec starts on a data folder that sur
 3. **Unlink while away.** B's app closes and its node stops. A unlinks B ("Removed"). B's node and
    app start again on the same data, and B's row turns "Removed" from A's signed revocation.
 4. **Erase the retired device.** B erases ("No linked device is online"); the next start has a new
-   identity.
+   identity. The server no longer shows the old person's public answers (BUG-65).
 
 Journey body: `journeys/device-link-journey.ts`. Web route: `stage2/73-identity-link-mutual`,
 `stage2/74-device-handoff-transfer`, `stage2/72-sync-before-erase`.

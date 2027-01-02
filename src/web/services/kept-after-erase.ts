@@ -90,6 +90,10 @@ export function keptUser(user: User, nameOf: (userId: string) => string | undefi
   };
 }
 
+/** What the server may still show of someone who erased everything: a name for the friends who have it, nothing else. */
+export const goneUser = (user: User): User =>
+  ({ ...keptUser(user, () => undefined), headshot: '', languages: [], knownPeople: [], blockedUserIds: [] });
+
 /* ── The record itself ─────────────────────────────────────────────────────── */
 
 export const KEPT_AFTER_ERASE_DATABASE = 'iinpublic-kept-after-erase';

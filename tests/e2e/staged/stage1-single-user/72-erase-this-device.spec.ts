@@ -10,8 +10,10 @@ import { test, expect } from '../../helpers/fixtures';
 import { gotoWebApp } from '../../helpers/clear-database';
 import { clearGunForStage1Spec } from '../../helpers/e2e-stage-pipeline';
 import { afterNav, afterSync, waitForAppReady } from '../../helpers/timing';
-import { webBaseURL } from '../../helpers/ports';
+import { gunBaseURL, webBaseURL } from '../../helpers/ports';
 import { backToSettingsMenu } from '../../helpers/settings-nav';
+import { stallHub } from '../../helpers/ui-responsiveness';
+import { eraseKeepingId } from '../../journeys/erase-keeping-id-journey';
 
 test.describe('Erase this device', () => {
   let context: BrowserContext | undefined;
@@ -61,6 +63,63 @@ test.describe('Erase this device', () => {
     ]);
     await waitForAppReady(p, 30_000);
     expect(await user(p)).not.toBe(before);
+  });
+
+  test('"Erase everything" takes my answers, tags and my place in Nearby off the server', async () => {
+    const p = page!;
+    const me = await p.evaluate(async () => {
+      const app = (window as any).__iinpublic_app.getApp();
+      await app.userService.updateProfileFoundation(app.currentUser.id, {
+        languages: ['en'], interests: [{ tag: 'bird-watching', weight: 5 }],
+        profile: [{ id: 'p1', question: 'Hobby', answer: 'Watching herons', isPublic: true }],
+      }, app.currentUser);
+      return { id: app.currentUser.id as string, name: app.currentUser.stageName as string };
+    });
+    const onServer = async () => JSON.stringify(await (await fetch(`${gunBaseURL()}/api/users/${me.id}`)).json());
+    await expect.poll(onServer, { timeout: 20_000 }).toContain('Watching herons');
+    expect(await onServer()).toContain('bird-watching');
+    const online = async () => Number((await (await fetch(`${gunBaseURL()}/api/nearby/v3/stats`)).json()).online);
+    await expect.poll(online, { timeout: 20_000, message: 'I am in Nearby' }).toBeGreaterThan(0);
+    const before = await online();
+
+    await p.locator('.nav-btn[data-view="settings"]').click();
+    await backToSettingsMenu(p);
+    await p.getByTestId('settings-erase-device-btn').click();
+    await p.getByTestId('erase-choice-all').check();
+    await p.getByTestId('erase-confirm-input').fill('ERASE');
+    await Promise.all([
+      p.waitForEvent('framenavigated', { predicate: (frame) => frame === p.mainFrame(), timeout: 30_000 }),
+      p.getByTestId('erase-device-btn').click(),
+    ]);
+    await waitForAppReady(p, 30_000);
+    const now = await onServer();
+    expect(now).not.toContain('Watching herons');
+    expect(now).not.toContain('bird-watching');
+
+    // The next person here is there alone: my old self is not introduced to them.
+    await expect.poll(() => p.evaluate(() => !!(window as any).__iinpublic_app.getApp().nearbyV3?.service?.ownCard), { timeout: 20_000 }).toBe(true);
+    await afterSync();
+    expect(await online()).toBe(before);
+    expect(await p.evaluate((id) => (window as any).__iinpublic_app.getApp().nearbyV3.service.list?.entries().some((entry: any) => entry.card.userId === id) ?? false, me.id)).toBe(false);
+  });
+
+  test('"keep my ID" works while the server does not answer, which drops my answers once it is back', async () => {
+    const p = page!;
+    const id = await p.evaluate(async () => {
+      const app = (window as any).__iinpublic_app.getApp();
+      await app.userService.updateProfileFoundation(app.currentUser.id, {
+        languages: ['en'], interests: [], profile: [{ id: 'p1', question: 'Hobby', answer: 'Watching herons', isPublic: true }],
+      }, app.currentUser);
+      return app.currentUser.id as string;
+    });
+    const onServer = async () => (await fetch(`${gunBaseURL()}/api/users/${id}`)).text();
+    await expect.poll(onServer, { timeout: 20_000 }).toContain('Watching herons');
+    const silent = await stallHub(p);
+    await eraseKeepingId(p);
+    expect(silent.intercepted()).toBeGreaterThan(0);
+    expect(await p.evaluate(() => (window as any).__iinpublic_app.getApp().currentUser.id)).toBe(id);
+    await silent.clear();
+    await expect.poll(onServer, { timeout: 60_000 }).not.toContain('Watching herons');
   });
 
   test('typed-confirm gate, cancel intact, wipe verified, fresh identity', async () => {

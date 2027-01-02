@@ -122,10 +122,16 @@ export class CoreRuntime implements CoreChangeSource {
   private revision = 0;
   private readonly listeners = new Set<(change: CoreChange) => void>();
   private readonly inFlight = new Map<Promise<unknown>, string>();
+  /**
+   * An erase has begun: nothing new starts. A `graph.pull` that was woken for it came straight back and held
+   * it up for its whole wait, 20 s (BUG-64).
+   */
+  private closing = false;
 
   constructor(private handler: CoreHandler) {}
 
   request = async (request: CoreRequest, broadcastGuard?: CoreBroadcastGuard): Promise<unknown> => {
+    if (this.closing) throw new Error('device erase in progress');
     const pending = this.handler(request, broadcastGuard);
     this.inFlight.set(pending, String(request?.name ?? '?'));
     try {
@@ -164,11 +170,11 @@ export class CoreRuntime implements CoreChangeSource {
   /** Stop a long poll from delaying erase. No write is cancelled. */
   wakePull(): void { this.handler.wakePull?.(); }
 
-  /** Before an erase: queued durable work is refused, so only the running writes are waited for. */
-  quiesce(): void { this.handler.quiesce?.(); }
+  /** Before an erase: new requests and queued durable work are refused, so only the running writes are waited for. */
+  quiesce(): void { this.closing = true; this.handler.quiesce?.(); }
 
   /** The erase gave up: the same core takes work again. */
-  resume(): void { this.handler.resume?.(); }
+  resume(): void { this.closing = false; this.handler.resume?.(); }
 
   /** Called only after draining requests, before deleting the host's backing files. */
   retire(): void {
@@ -179,6 +185,7 @@ export class CoreRuntime implements CoreChangeSource {
   replace(handler: CoreHandler): void {
     if (handler !== this.handler) this.handler.dispose?.();
     this.handler = handler;
+    this.closing = false;
     this.emit({ revision: ++this.revision, targets: ['*'], reset: true });
   }
 

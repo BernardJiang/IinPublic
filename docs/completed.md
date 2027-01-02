@@ -2,6 +2,28 @@
 
 Last updated 2027-01-01
 
+<a id="bug-65"></a>
+## 2027-01-01 — "Erase everything" also takes me off the server (BUG-65, 1.0.545, not released)
+
+- **The erase emptied the device and left my public record on the server:** picture, public answers, tags and languages, under an ID nobody could change any more, because its keys were gone. The code had a place for taking it back, which nothing used.
+- Now the app first sends an emptied record, signed with the keys that go next, and takes its card out of Nearby. Before, the next person on the device met the old one in Nearby and tried to connect to them.
+- It waits three seconds at most; without a network the erase goes on, and the record stays. The stage name stays in any case: friends have it in their lists.
+- Tests: `stage1/72` (answers, tags and the place in Nearby), `phone-path/23` (a phone), three unit tests. Each fails without the fix.
+
+<a id="bug-64"></a>
+## 2027-01-01 — "Erase my data, keep my ID" no longer takes 20 seconds in a browser (BUG-64, 1.0.545, not released)
+
+- The data part of the app always has one question waiting for news, for up to 20 seconds. The erase ended that wait, the page asked again at once, and the erase sat through the whole second wait. Phones were not affected: their node refuses new questions during an erase.
+- Now the shared part refuses them, in browser and phone alike. 20.2 s became 1.0 to 1.4 s ("Erase everything": 0.2 s).
+- Tests: `core-runtime.test.ts`, and a time limit in the journey (`stage2/105`, `phone-path/47`). Both fail without the fix.
+
+<a id="test-15"></a>
+## 2027-01-01 — A silent hub in the tests is really silent (TEST-15)
+
+- Found with the two bugs above: the tests that say "the hub does not answer" held back the page's requests, but the app's steady line to the hub belongs to a shared worker, which Playwright can neither see nor cut. So that line stayed up in all of them.
+- Now the hub's process is frozen for the time (`stallHub`). All 50 of these tests pass that way too.
+- "Erase while the hub does not answer" is a test now: the device starts empty, and the server drops the old answers once it is back.
+
 <a id="bug-61"></a>
 ## 2027-01-01 — In a crowd everybody sees a newcomer at once (BUG-61, 1.0.543, not released)
 

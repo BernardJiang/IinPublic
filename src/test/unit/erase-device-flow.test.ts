@@ -119,4 +119,11 @@ describe('openEraseDeviceDialog', () => {
     capturedOptions().onSyncFirst(progress);
     expect(sync).toHaveBeenCalledWith('p1', progress);
   });
+
+  it('"Erase everything" first takes back what the server shows of me (BUG-65)', async () => {
+    const takeBackPublic = jest.fn(async () => undefined);
+    openEraseDeviceDialog(deps({ takeBackPublic }));
+    await capturedOptions().onErase();
+    expect(eraseDeviceMock).toHaveBeenCalledWith(expect.objectContaining({ takeBackPublic }));
+  });
 });

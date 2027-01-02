@@ -1539,10 +1539,12 @@ export class UIManager extends EventEmitter {
       identityLinkUnlinker: this.identityLinkUnlinker,
       deviceHandoffSync: this.deviceHandoffSync,
       eraseKeepingId: this.eraseKeepingId,
+      takeBackPublic: this.takeBackPublic,
     });
   }
   private eraseKeepingId?: (revokeLinks: () => Promise<void>) => Promise<void>;
-  setEraseKeepingId(erase: (revokeLinks: () => Promise<void>) => Promise<void>): void { this.eraseKeepingId = erase; }
+  private takeBackPublic?: () => Promise<void>;
+  setErase(keepingId: (revokeLinks: () => Promise<void>) => Promise<void>, takeBackPublic: () => Promise<void>): void { this.eraseKeepingId = keepingId; this.takeBackPublic = takeBackPublic; }
 
   /** The app wires in who this device is, private key included: a backup without it would be someone else. */
   private backupIdentity: () => import('../../shared/p2p-runtime').SeaPrivateIdentityMaterial | null = () => null;

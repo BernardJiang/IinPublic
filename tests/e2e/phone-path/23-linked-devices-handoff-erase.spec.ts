@@ -62,7 +62,7 @@ test.describe('Two phones of one person: link, hand over, unlink while away, era
         return b.page;
       },
     });
-    const { before, after } = await eraseRetiredDevice(bPage);
+    const { before, after } = await eraseRetiredDevice(bPage, `http://127.0.0.1:${PHONE_PATH_PORTS.hub}`);
     test.info().annotations.push({ type: 'identity', description: `B erased: ${before.slice(0, 8)}… → ${after.slice(0, 8)}…` });
   });
 });

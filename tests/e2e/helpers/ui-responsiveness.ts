@@ -14,7 +14,7 @@
  *    browser dialog, a popup, a download or a file chooser) within a deadline.
  */
 import { expect, type BrowserContext, type Dialog, type Locator, type Page, type Route } from '@playwright/test';
-import { gunPort } from './ports';
+import { gunBaseURL, gunPort } from './ports';
 
 /** Visible reaction deadline for a tap. Above ~1 s a user taps again or thinks the app froze. */
 export const UI_RESPONSE_DEADLINE_MS = 1_000;
@@ -52,14 +52,15 @@ function hubUrlPattern(): RegExp {
 /**
  * Make the hub unreachable for this page's browser context, from now on.
  *
- * `stall`: every HTTP request to the hub is held forever and the WebSocket is replaced by a
- * silent mock — the "connected to Wi-Fi with no internet" / captive-portal / dead-cell case.
- * `fail`: every HTTP request fails immediately and the WebSocket is closed — airplane mode.
- *
- * Context-level routes also cover the device-core worker's requests (OPEN-91 P6).
+ * `stall`: the hub's process is frozen (for everybody on it) and every HTTP request of this context is held, so
+ * none is answered late — the "connected to Wi-Fi with no internet" / captive-portal / dead-cell case.
+ * `fail`: every HTTP request fails immediately — airplane mode, except that the app's steady line to the hub stays
+ * up: it is a WebSocket of the device core, a SharedWorker, which Playwright cannot route. Until 2027-01-01 it
+ * stayed up with `stall` too.
  */
 export async function applyHubFault(page: Page, fault: HubFault): Promise<HubFaultHandle> {
   const context = page.context();
+  const thaw = fault === 'stall' ? await freezeHub() : () => undefined;
   const pattern = hubUrlPattern();
   const held: Route[] = [];
   let intercepted = 0;
@@ -82,8 +83,18 @@ export async function applyHubFault(page: Page, fault: HubFault): Promise<HubFau
     clear: async () => {
       await context.unroute(pattern, handler).catch(() => undefined);
       for (const route of held.splice(0)) await route.abort('connectionreset').catch(() => undefined);
+      thaw();
     },
   };
+}
+
+/** A hub that is there and says nothing, to anybody. Thaws by itself after three minutes, should a test forget. */
+async function freezeHub(): Promise<() => void> {
+  const { pid } = await (await fetch(`${gunBaseURL()}/api/test/pid`)).json() as { pid: number };
+  const signal = (name: NodeJS.Signals): void => { try { process.kill(pid, name); } catch { /* gone */ } };
+  signal('SIGSTOP');
+  const timer = setTimeout(() => signal('SIGCONT'), 180_000);
+  return () => { clearTimeout(timer); signal('SIGCONT'); };
 }
 
 export const stallHub = (page: Page): Promise<HubFaultHandle> => applyHubFault(page, 'stall');

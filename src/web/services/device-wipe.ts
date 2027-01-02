@@ -21,11 +21,16 @@ import { KEPT_AFTER_ERASE_DATABASE, KEPT_IN_PLACE } from './kept-after-erase';
 export interface EraseHooks {
   /** Best-effort signed link revocations for any linked identities, while online. */
   revokeLinks?: () => Promise<void>;
-  /** Persist a "retired" marker for this identity, while online. */
-  markRetired?: () => Promise<void>;
+  /** Take back what the server shows of me, while online and while I still have my keys (BUG-65). */
+  takeBackPublic?: () => Promise<void>;
   /** Reload to a fresh boot (defaults to location.reload). */
   reload?: () => void;
 }
+
+/** How long an erase waits for the others to be told: it goes on without them. */
+const TELL_OTHERS_MS = 3_000;
+export const tellOthers = (work: Promise<unknown>): Promise<unknown> =>
+  Promise.race([work.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, TELL_OTHERS_MS))]);
 
 /** Clear every device storage surface. Native-custody removal is mandatory and verified. */
 export async function eraseDeviceStorage(): Promise<void> {
@@ -91,7 +96,7 @@ export async function clearPageStorage(options: { keepIdentity?: boolean } = {})
 }
 
 /**
- * Full erase: best-effort revocations + retired marker while still online, then
+ * Full erase: best-effort revocations and my public record taken back while still online, then
  * wipe storage and reload to a fresh boot.
  */
 export function eraseDevice(hooks: EraseHooks = {}): Promise<void> {
@@ -104,11 +109,7 @@ async function eraseAndReload(hooks: EraseHooks): Promise<void> {
   } catch {
     /* best effort */
   }
-  try {
-    await hooks.markRetired?.();
-  } catch {
-    /* best effort */
-  }
+  if (hooks.takeBackPublic) await tellOthers(hooks.takeBackPublic());
   await eraseDeviceStorage();
   const reload = hooks.reload ?? (() => window.location.reload());
   reload();

@@ -50,10 +50,13 @@ export async function eraseKeepingId(page: Page): Promise<void> {
   await page.getByTestId('erase-confirm-input').fill('ERASE');
   await expect(page.getByTestId('erase-device-btn'), 'nothing is chosen for the person').toBeDisabled();
   await page.getByTestId('erase-choice-keep').check();
+  const asked = Date.now();
   await Promise.all([
     page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 60_000 }),
     page.getByTestId('erase-device-btn').click(),
   ]);
+  // It waited out a whole `graph.pull` (20 s) each time (BUG-64).
+  expect(Date.now() - asked, 'ms until the app starts again').toBeLessThan(15_000);
   await page.waitForLoadState('load');
   await waitForAppReady(page, 60_000);
 }

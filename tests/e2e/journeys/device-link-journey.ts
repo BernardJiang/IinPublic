@@ -145,9 +145,19 @@ export async function unlinkWhileAway(
 }
 
 /** Erase a device that has no live link (a Removed row is not a sync target): next start is a new identity. */
-export async function eraseRetiredDevice(page: Page): Promise<{ before: string; after: string }> {
+export async function eraseRetiredDevice(page: Page, server?: string): Promise<{ before: string; after: string }> {
   const before = await devicePub(page);
   expect(before).not.toBe('');
+  // What the server shows of the old person goes as well (BUG-65).
+  const old = await page.evaluate(async () => {
+    const app = (window as any).__iinpublic_app.getApp();
+    await app.userService.updateProfileFoundation(app.currentUser.id, {
+      languages: ['en'], interests: [], profile: [{ id: 'p1', question: 'Hobby', answer: 'Watching herons', isPublic: true }],
+    }, app.currentUser);
+    return app.currentUser.id as string;
+  });
+  const shown = async () => (await fetch(`${server}/api/users/${old}`)).text();
+  if (server) await expect.poll(shown, { timeout: 30_000 }).toContain('Watching herons');
   const myTalkIds = (): Promise<string[]> => page.evaluate(() => Object.keys(((window as any).__iinpublic_collection?.('myTalks') ?? {})));
   const oldTalks = await myTalkIds();
   const close = page.locator('[data-testid="linked-devices-close"]');
@@ -173,5 +183,6 @@ export async function eraseRetiredDevice(page: Page): Promise<{ before: string; 
   await page.waitForTimeout(3_000);
   const left = (await myTalkIds()).filter((id) => oldTalks.includes(id));
   expect(left, 'the erased device still lists the old person\'s Talks').toEqual([]);
+  if (server) expect(await shown(), 'the server still shows the erased answers').not.toContain('Watching herons');
   return { before, after };
 }

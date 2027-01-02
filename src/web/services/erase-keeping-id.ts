@@ -10,7 +10,7 @@
 import type { User } from '../../shared/types';
 import type { KeptLogs } from '../../core/device-graph/sync/kept-logs';
 import { withExclusiveErase } from './device-session-lock';
-import { clearPageStorage } from './device-wipe';
+import { clearPageStorage, tellOthers } from './device-wipe';
 import { markMyMessages, type CoreRequester } from './erased-messages';
 import { RESTORED_KEY } from './device-backup';
 import { eraseNodeCore } from './node-core-link';
@@ -42,10 +42,6 @@ export interface KeepIdApp {
   reload?: () => void;
 }
 
-const TELL_OTHERS_MS = 3_000;
-const atMost = (work: Promise<unknown>, ms: number): Promise<unknown> =>
-  Promise.race([work.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, ms))]);
-
 /** `revokeLinks`: a linked device would send everything back, so the links go here too. */
 export function eraseKeepingId(app: KeepIdApp, user: User, revokeLinks?: () => Promise<void>): Promise<void> {
   return withExclusiveErase(async () => {
@@ -62,7 +58,7 @@ export function eraseKeepingId(app: KeepIdApp, user: User, revokeLinks?: () => P
       settings: keptValues({ ...settingsView.all(), ...Object.fromEntries(Object.entries(localStorage)) }, KEPT_SETTINGS),
       appData: await markMyMessages(core, pair.epriv, keptValues(appDataView.all(), KEPT_APP_DATA)),
     };
-    await atMost(app.users.publishErased(staying, user), TELL_OTHERS_MS);
+    await tellOthers(app.users.publishErased(staying, user));
     await writeKeptAfterErase(kept);
     await wipe(app, kept, pair.epriv);
   });

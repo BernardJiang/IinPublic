@@ -1563,6 +1563,9 @@ export function registerSystemRoutes(
       }
     });
 
+    /** Which process a test has to freeze to get a hub that is there and says nothing. */
+    app.get('/api/test/pid', (_req, res) => { res.json({ pid: process.pid }); });
+
     app.post('/api/test/shutdown-hub', (req, res) => {
       if (process.env.DISABLE_HMR !== 'true') {
         res.status(403).json({ error: 'shutdown-hub is only available in E2E mode' });

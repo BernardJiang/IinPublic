@@ -67,6 +67,25 @@ describe('CoreRuntime host invalidations', () => {
     expect(runtime.pendingNames()).toEqual([]);
   });
 
+  // BUG-64 (2027-01-01): "Erase my data, keep my ID" always took 20 s in a browser.
+  it('an erase does not wait for a pull that is asked again as soon as it is woken', async () => {
+    let wake: () => void = () => {};
+    const handler = Object.assign(() => new Promise((resolve) => { wake = () => resolve('nothing'); }), { wakePull: () => wake() });
+    const runtime = new CoreRuntime(handler as any);
+    let pulls = 0;
+    const loop = (async () => { for (;;) { pulls += 1; await runtime.request({ name: 'graph.pull', waitMs: 20_000 } as CoreRequest); } })().catch((error) => error.message);
+    runtime.wakePull();
+    runtime.quiesce();
+    expect(await runtime.settled(500)).toBe(true);
+    expect(await loop).toBe('device erase in progress');
+    expect(pulls).toBe(2);
+    // The erase gave up: the core takes work again.
+    runtime.resume();
+    const later = runtime.request({ name: 'graph.pull' } as CoreRequest);
+    runtime.wakePull();
+    expect(await later).toBe('nothing');
+  });
+
   // test:all 2026-12-14: a durable outbox write (`domain.execute`) is two storage writes in a row,
   // each waiting up to 8 s for its acknowledgement; phone nodes took ~15 s and every phone-path reset
   // failed with the old 10 s wait.

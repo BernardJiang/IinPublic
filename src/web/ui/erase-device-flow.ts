@@ -9,6 +9,8 @@ export type EraseDeviceFlowDeps = {
   identityLinkUnlinker?: ((pub: string) => Promise<'removed' | 'revocation-pending'>) | undefined;
   /** Erases everything but who I am (FEAT-14); absent while there is no identity to keep. */
   eraseKeepingId?: ((revokeLinks: () => Promise<void>) => Promise<void>) | undefined;
+  /** Takes back what the server shows of me, before everything is erased. */
+  takeBackPublic?: (() => Promise<void>) | undefined;
   deviceHandoffSync?: ((toPub: string, progress: (category: HandoffCategory) => void) => Promise<void>) | undefined;
 };
 
@@ -36,7 +38,7 @@ export function openEraseDeviceDialog(deps: EraseDeviceFlowDeps): void {
     },
     hasLinkedDevice: linked.length > 0,
     ...(givenDeviceName(linked[0]) ? { linkedDeviceName: givenDeviceName(linked[0]) } : {}),
-    onErase: async () => { await eraseDevice({ revokeLinks }); },
+    onErase: async () => { await eraseDevice({ revokeLinks, ...(deps.takeBackPublic ? { takeBackPublic: deps.takeBackPublic } : {}) }); },
     ...(deps.eraseKeepingId ? { onEraseKeepingId: () => deps.eraseKeepingId!(revokeLinks) } : {}),
     ...(deps.deviceHandoffSync && linked[0]?.pub
       ? { onSyncFirst: (progress: (category: HandoffCategory) => void) =>

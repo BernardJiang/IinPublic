@@ -240,6 +240,12 @@ describe('system routes', () => {
     expect(res.status).toBe(404);
   });
 
+  it('has no route that says which process it is, or that stops it, in production', async () => {
+    const { app } = buildApp('production');
+    expect((await request(app).get('/api/test/pid')).status).toBe(404);
+    expect((await request(app).post('/api/test/shutdown-hub')).status).toBe(404);
+  });
+
   it('exposes fixed portable core contracts only behind the explicit non-production flag', async () => {
     expect((await request(buildApp().app).get('/api/test/portable-core')).status).toBe(404);
 

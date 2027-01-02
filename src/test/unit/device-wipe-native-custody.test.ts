@@ -61,6 +61,24 @@ it.each(['blocked', 'failed'])('does not reload when a database deletion is %s',
   }
 });
 
+it.each(['never answers', 'refuses'])('erases and starts again when the server %s (BUG-65)', async (server) => {
+  const reload = jest.fn();
+  const order: string[] = [];
+  localStorage.setItem('identity-owned-data', 'present');
+  jest.useFakeTimers();
+  try {
+    const erased = eraseDevice({ reload, takeBackPublic: () => {
+      order.push(localStorage.getItem('identity-owned-data') ?? 'gone');
+      return server === 'refuses' ? Promise.reject(new Error('503')) : new Promise(() => undefined);
+    } });
+    await jest.advanceTimersByTimeAsync(3_001);
+    await erased;
+    expect(order).toEqual(['present']); // my keys were still there to sign with
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.length).toBe(0);
+  } finally { jest.useRealTimers(); }
+});
+
 describe('native custody device wipe', () => {
   it('removes and verifies OS-keystore custody before clearing browser storage', async () => {
     installAndroidBridge();
