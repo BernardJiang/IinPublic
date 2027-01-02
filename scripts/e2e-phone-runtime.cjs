@@ -19,11 +19,22 @@ function hideGlobal(name) {
 
 hideGlobal('crypto');
 
-// A full disk (phone-path/53): while the file E2E_FULL_DISK_WHILE exists, every write is refused, as Android does.
+// A full disk (phone-path/53): while the file E2E_FULL_DISK_WHILE exists, writes are refused, as Android does.
+// Deleting a file of 100 KB or more gives its room back.
 const fullWhile = process.env.E2E_FULL_DISK_WHILE;
 if (fullWhile) {
   const fs = require('fs');
-  const isFull = () => fs.existsSync(fullWhile);
+  const rmSync = fs.rmSync;
+  let room = 0;
+  const isFull = () => {
+    if (!fs.existsSync(fullWhile)) { room = 0; return false; }
+    return room <= 0;
+  };
+  fs.rmSync = (file, ...rest) => {
+    const size = fs.existsSync(fullWhile) ? fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0 : 0;
+    rmSync(file, ...rest);
+    if (size >= 100_000) room += size;
+  };
   const noSpace = (call) => Object.assign(new Error(`ENOSPC: no space left on device, ${call}`), { code: 'ENOSPC', syscall: call });
   const writes = { openSync: (flags) => /[wa]/.test(String(flags ?? 'r')), writeFileSync: () => true, appendFileSync: () => true };
   for (const [name, applies] of Object.entries(writes)) {

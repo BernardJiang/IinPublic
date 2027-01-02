@@ -25,6 +25,7 @@ import { radiskJournal } from '../../node-app/radisk-write-journal';
 import { BackupError, commitRestore, deviceState, forgetRestore, movedAt, restoredAt, setMoved, stageRestore, writeBackup, type BackupIdentity } from '../../node-app/device-backup';
 import { APP_VERSION } from '../../shared/app-version';
 import { beginKeptErase, endKeptErase, keptEraseLogs, markKeptErased } from '../../node-app/kept-erase';
+import { freeEraseReserve, holdEraseReserve } from '../../node-app/erase-reserve';
 import { gunNodeStore } from '../../core/device-graph/node-store';
 import { listSouls } from '../../core/gun-soul-list';
 import { logPositionPrefix, readLogPositions, writeKeptLogs } from '../../core/device-graph/sync/kept-logs';
@@ -452,6 +453,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
     // The old core's running requests finish first, or their writes land after the wipe.
     await stopCore('erase');
     try {
+      freeEraseReserve(dataDir);
       peerHost?.retire();
       if (keepLogsOf) await keepLogs(keepLogsOf);
       else endKeptErase(dataDir); // what an unfinished one kept goes as well
@@ -469,6 +471,7 @@ export function registerCoreRoutes(app: express.Application, gun: unknown, token
       // Also after an error: with some of the store gone, the same ID may not start its logs again.
       putBackLogs();
       await puttingBack;
+      holdEraseReserve(dataDir);
       // After a disk error, resnapshot the actual store. Never report a successful
       // erase or assume the directory is empty just because the handler changed.
       peerHost = makePeerHost();

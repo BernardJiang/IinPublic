@@ -31,6 +31,7 @@ import {
 import { compactGunChainWarnings, protectStdioFromWriteFailures } from '../server/logger';
 import { applyRestore } from './device-backup';
 import { finishKeptErase } from './kept-erase';
+import { holdEraseReserve } from './erase-reserve';
 
 protectStdioFromWriteFailures();
 compactGunChainWarnings();
@@ -286,6 +287,7 @@ export async function startEmbeddedNode(
   applyRestore(config.dataDir, (message) => console.warn(message));
   finishKeptErase(config.dataDir, (message) => console.warn(message));
   prepareDataDir(config);
+  holdEraseReserve(config.dataDir);
 
   // Import lazily and AFTER env is applied so the server reads embedded config.
   const serverModule = await import('../server/index');

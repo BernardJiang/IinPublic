@@ -69,7 +69,7 @@ a `covers:` claim on a skipped/excluded/failing test does NOT count.
 | SPEC-10.3 | Native Android Components | 4 | 1 | ✅ | `native-app/07-android-authoritative-talk-commit.spec.ts`<br>`native-app/26-android-camera-and-file-permissions.spec.ts`<br>`native-app/34-android-portable-core-contracts.spec.ts`<br>`staged/stage1-single-user/90-app-update-reminder-banner.spec.ts` |
 | SPEC-10.4 | Android unattended node, chatbot and IPFS services | 6 | 0 | ⚠️ declared only | `native-app/49-android-unattended-attachment.spec.ts`<br>`native-app/50-android-unattended-match-share.spec.ts`<br>`native-app/53-android-closed-phones-find-each-other.spec.ts`<br>`native-app/54-android-closed-app-follows-location.spec.ts`<br>`native-app/56-android-interrupted-file.spec.ts`<br>`phone-path/28-unattended-match-share.spec.ts` |
 | SPEC-11 | API & Interface Standardization | 0 | 0 | — |  |
-| SPEC-11.1 | Frontend ↔ Backend Interface | 0 | 0 | — |  |
+| SPEC-11.1 | Frontend ↔ Backend Interface | 1 | 0 | ⚠️ declared only | `phone-path/53-full-phone.spec.ts` |
 | SPEC-11.2 | App ↔ Gun Database Interface | 3 | 2 | ✅ | `phone-path/23-linked-devices-handoff-erase.spec.ts`<br>`staged/stage2-two-user/74-device-handoff-transfer.spec.ts`<br>`staged/stage2-two-user/95-device-sync-continuous.spec.ts` |
 | SPEC-11.3 | Shared Logic ↔ Platform-Specific Logic Interface | 3 | 1 | ✅ | `native-app/34-android-portable-core-contracts.spec.ts`<br>`phone-path/23-linked-devices-handoff-erase.spec.ts`<br>`staged/stage2-two-user/74-device-handoff-transfer.spec.ts` |
 | SPEC-12 | Gun.js Data Model Specifications | 0 | 0 | — |  |
@@ -223,7 +223,7 @@ a `covers:` claim on a skipped/excluded/failing test does NOT count.
 - **SPEC-10.2** Battery-Level Feature Tiering
 - **SPEC-10.4** Android unattended node, chatbot and IPFS services _(declared by 6 spec(s), none passing in latest report)_
 - **SPEC-11** API & Interface Standardization
-- **SPEC-11.1** Frontend ↔ Backend Interface
+- **SPEC-11.1** Frontend ↔ Backend Interface _(declared by 1 spec(s), none passing in latest report)_
 - **SPEC-12** Gun.js Data Model Specifications
 - **SPEC-12.1** Core Data Structure
 - **SPEC-12.2** Data Schemas

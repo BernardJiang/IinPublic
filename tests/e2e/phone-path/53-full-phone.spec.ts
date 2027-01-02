@@ -1,5 +1,5 @@
 /**
- * J-DM-FULL-01 (BUG-66, BUG-67): a phone whose storage is full. The steps are in 53-full-phone.md.
+ * J-DM-FULL-01 (BUG-66, BUG-67) and J-ERASE-FULL-01 (BUG-68): a phone whose storage is full. The steps are in 53-full-phone.md.
  * The disk is full while a marker file exists (scripts/e2e-phone-runtime.cjs).
  */
 import * as fs from 'node:fs';
@@ -35,9 +35,10 @@ test.describe('A phone with no storage space left', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
+  const start = () => startPhoneNode(PHONE_PATH_SPEC_PORTS.fullPhone, PHONE_PATH_PORTS.hub, dir, undefined, { E2E_FULL_DISK_WHILE: full });
+
   test('says so, and keeps what was written once there is space again', async ({ browser }) => {
     test.setTimeout(300_000);
-    const start = () => startPhoneNode(PHONE_PATH_SPEC_PORTS.fullPhone, PHONE_PATH_PORTS.hub, dir, undefined, { E2E_FULL_DISK_WHILE: full });
     phone = await start();
     let alice = users[0] = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
     const bob = users[1] = await openUser(browser, 'Bob', 'phoneB');
@@ -71,4 +72,31 @@ test.describe('A phone with no storage space left', () => {
     await expect.poll(() => shown(alice.page), { timeout: 30_000, message: 'what Alice sees after the restart' })
       .toEqual(['with space', 'on the full phone', 'an answer']);
   });
+
+  for (const choice of ['keep', 'all'] as const) {
+    test(`can be erased: ${choice === 'keep' ? 'my data, not my ID' : 'everything'}`, async ({ browser }) => {
+      test.setTimeout(180_000);
+      phone = await start();
+      const { page } = users[0] = await openUser(browser, 'Alice', 'phoneA', { baseUrl: phone.url });
+      const me = () => page.evaluate(() => String((window as any).__iinpublic_app?.getApp?.()?.currentUser?.id ?? '')).catch(() => '');
+      const talks = () => page.evaluate(() => JSON.stringify((window as any).__iinpublic_collection?.('myTalks') ?? {}));
+      const before = await me();
+      await page.evaluate(() => (window as any).__iinpublic_collection_edit('myTalks', { set: { old: { title: 'Before the erase' } } }));
+      await expect.poll(talks).toContain('Before the erase');
+      await new Promise((resolve) => setTimeout(resolve, 2_000)); // on the disk
+
+      fs.writeFileSync(full, '');
+      await page.locator('.nav-btn[data-view="settings"]').evaluate((element) => (element as HTMLElement).click());
+      await page.getByTestId('settings-erase-device-btn').click();
+      await page.getByTestId(`erase-choice-${choice}`).check();
+      await page.getByTestId('erase-confirm-input').fill('ERASE');
+      await Promise.all([
+        page.waitForEvent('framenavigated', { predicate: (frame) => frame === page.mainFrame(), timeout: 30_000 }),
+        page.getByTestId('erase-device-btn').click(),
+      ]);
+      await expect.poll(me, { timeout: 60_000 }).not.toBe('');
+      expect(await me() === before, 'the same person').toBe(choice === 'keep');
+      expect(await talks()).not.toContain('Before the erase');
+    });
+  }
 });

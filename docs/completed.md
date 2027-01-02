@@ -2,6 +2,13 @@
 
 Last updated 2027-01-01
 
+<a id="bug-68"></a>
+## 2027-01-01 — A full phone can be erased (BUG-68, 1.0.547, not released)
+
+- Before an erase deletes anything it writes small files: where each conversation stood (for "keep my ID") and the signed manifest. With no space left that failed, and the app said "Erase did not finish": a dead end, as erasing is what would have freed the space.
+- Now the phone's node holds 1 MB for it while more than 20 MB are free, and lets go of it when an erase begins. A phone that was already nearly full when it got this version has no reserve yet, and there the old answer stays.
+- Checked on a real disk with 0 KB left: both kinds of erase in under 10 s. Tests: `phone-path/53` (both fail without the reserve), `erase-reserve.test.ts`.
+
 <a id="bug-66"></a>
 ## 2027-01-01 — A full phone no longer deletes what it had saved (BUG-66, 1.0.546, not released)
 
