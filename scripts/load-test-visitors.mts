@@ -6,6 +6,7 @@
  *   npm run build:server
  *   npm run load-test:visitors -- <visitors> <seconds in which they arrive> <seconds they stay>
  *   IINPUBLIC_HUB_FLOOD=1 npm run load-test:visitors -- 100 40 45      # the hub up to 1.0.541
+ *   LOAD_TEST_ATTEMPTS=0 npm run load-test:visitors -- 400 100 45     # nobody is connecting to anybody
  *   LOAD_TEST_WHOLE_LIST=1 npm run load-test:visitors -- 400 100 45    # apps up to 1.0.542: the whole list each time
  *
  * Hub and visitors share this computer and its loopback network: the numbers compare two versions, they
@@ -30,6 +31,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const LINKS_EACH = 6;
 const FRAMES_PER_LINK = 5;
 const RECORDS_ON_ARRIVAL = 48;
+/** Connections a page with public Talks is trying to open at any time: each asks for signals every 0.6 s (counted 2027-01-01). */
+const ATTEMPTS = Number(process.env.LOAD_TEST_ATTEMPTS ?? 3);
 const WHOLE_LIST = process.env.LOAD_TEST_WHOLE_LIST === '1';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -120,6 +123,15 @@ async function visit(i: number, pair: any): Promise<void> {
       } });
       await sleep(40);
     }
+  }
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    void (async () => {
+      await sleep(Math.random() * 600);
+      while (!over) {
+        await call('GET', `/api/p2p/signaling-relay/mesh%3Anearby-v3%3A${me}%3A${idOf(Math.floor(Math.random() * visitors))}?recipientPub=${encodeURIComponent(pair.pub)}`);
+        await sleep(600);
+      }
+    })();
   }
   for (let second = 3; !over; second += 3) {
     await sleep(3_000);

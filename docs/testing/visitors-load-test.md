@@ -3,7 +3,8 @@
 Tool: `npm run build:server`, then `npm run load-test:visitors -- <visitors> <arrive s> <stay s>`
 (`scripts/load-test-visitors.mts`). It starts a hub of its own in memory and lets simulated visitors do what a
 real page was counted doing on 2027-01-01: load the website, show a card, ask who is nearby, write 48 small records,
-link up with six others, then poll the mailbox every 3 s and the list of people every 21 s.
+link up with six others, then poll the mailbox every 3 s and the list of people every 21 s. Since 1.0.544 each visitor is
+also trying to open three connections all the time and asks for signals every 0.6 s per attempt: a page with public Talks does.
 
 Hub and visitors share one Mac and its loopback network. The numbers compare versions; they do not say what the
 live server can take. Talks and chats are not simulated: they go from device to device.
@@ -33,6 +34,25 @@ Visitors say whom they have on their list and get only the others ([BUG-60](../c
 | | now | 14 Mbit/s | 106 KB | 27 % |
 | staying, per 45 s | before | 18 Mbit/s | 245 KB | 26 % |
 | | now | 6 Mbit/s | 84 KB | 22 % |
+
+## 2027-01-01, 1.0.544
+
+What visitors with public Talks add: 2,000 questions a second for signals. "Without" is `LOAD_TEST_ATTEMPTS=0`.
+
+| 400 visitors | | Hub sends | Hub, share of a core | Calls, slowest 5 % from |
+|---|---|---:|---:|---:|
+| arriving in 25 s | without | 110 Mbit/s | 32 % | 1,102 ms |
+| | with | 111 Mbit/s | 37 % | 8 ms |
+| staying, per 20 s | without | 9 Mbit/s | 18 % | 11 ms |
+| | with | 11 Mbit/s | 31 % | 5 ms |
+
+The other side of a crowd, one visitor's own device ([BUG-63](../completed.md#bug-63)), measured with ten public Talks:
+
+- A browser page among 200 people who never answer: 3 to 4 attempts at a time, 5 to 7 questions a second.
+- Ten real pages with ten Talks each: every link was open after 13 s, half of them within 1.1 s.
+- Two real phones (Android 14 and 7) among 300 people who never answer: the page answers within 10 to 65 ms and never stands still
+  for more than 0.55 s. The app uses 1.3 to 2.6 processor cores, because Node tries 20 to 28 connections at once; that ends when
+  everybody was tried twice.
 
 ## All runs
 

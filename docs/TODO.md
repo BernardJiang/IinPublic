@@ -42,8 +42,10 @@ deferred items wait until the owner promotes them. Inside a category the most im
   phones on one LAN pass on each other's signalling reads (42 a minute, each a disk read), and each connect opens a second attempt that is then replaced. The battery run is TEST-3.
   A phone learns of a new connection by asking the hub (0.6 to 15 s apart). The hub could wake it for each such message over
   the long poll it already has for knocks, which would replace those requests. Needs a new hub, so with a release.
-- [ ] **BUG-62 — A large crowd, what is left** ([BUG-58](completed.md#bug-58), [BUG-60](completed.md#bug-60)). Reads the hub cannot
+- [ ] **BUG-62 — A large crowd, what is left** ([BUG-58](completed.md#bug-58), [BUG-60](completed.md#bug-60), [BUG-63](completed.md#bug-63)). Reads the hub cannot
   answer still go to everyone, once in 10 s. The live server was never tested with a crowd.
+  A phone with public Talks among many people who do not answer tries 20 to 28 connections at once (a browser 3 to 4), until everybody was tried twice
+  ([numbers](testing/visitors-load-test.md)).
 - [ ] **BUG-5 — Browser tabs.** Confirm overnight on the live site that an idle tab no longer grows (it held for 60
   minutes locally); needs the new version there. Closing a tab abruptly loses nothing ([checked](completed.md#closed-right-after-2026-12-26)).
 - [ ] **BUG-20 — Huawei's power manager stopped the app about 9 minutes after it was left.** Not with 1.0.478 (hike, below). On battery the P30's system force-stopped it three times
