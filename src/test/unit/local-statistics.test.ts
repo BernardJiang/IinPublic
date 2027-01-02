@@ -1,5 +1,8 @@
 /** @jest-environment jsdom */
 
+import { applyContactsPrune, getPrunedPeerIds } from '../../web/services/contacts-prune';
+import { unnumberedResponseId } from '../../core/exchanges';
+import { resetExchangeViewForTests } from '../../web/services/exchange-view';
 import { displayContextualStatistics, displayStatisticsDashboard, showStatisticsDialog, type LocalStatisticsDeps } from '../../web/ui/local-statistics';
 
 function setExchanges(entries: Array<{
@@ -40,6 +43,7 @@ function deps(overrides: Partial<LocalStatisticsDeps> = {}): LocalStatisticsDeps
 const originalFetch = global.fetch;
 
 beforeEach(() => {
+  resetExchangeViewForTests();
   localStorage.clear();
   document.body.innerHTML = '';
 });
@@ -117,6 +121,42 @@ describe('displayStatisticsDashboard', () => {
     // My answer to someone else's Talk is not a row of my Talks, but is counted.
     expect(document.querySelectorAll('[data-testid="stats-talk-row"]')).toHaveLength(1);
     expect((document.querySelector('[data-testid="stats-talk-row"]') as HTMLElement).dataset.graphOpen).toContain('talk-id-1');
+  });
+
+  it('drops cleared graph replies without hiding older saved replies or blocked peers', () => {
+    setExchanges([
+      { peerId: 'visible', talkId: 'legacy', title: 'Legacy reply', outcome: 'match' },
+      { peerId: 'removed', talkId: 'current', title: 'Cleared reply', outcome: 'match' },
+      { peerId: 'blocked', talkId: 'hidden', title: 'Blocked reply', outcome: 'match' },
+    ]);
+    document.body.innerHTML = '<div id="statistics-content"></div>';
+    displayStatisticsDashboard(deps({ excludedResponders: () => new Set(['blocked']) }), undefined, {
+      current: { knownResponders: 0, responses: 0, matches: 0, ignores: 0, cohort: {} },
+    });
+    const rows = [...document.querySelectorAll('[data-testid="stats-talk-row"]')].map((row) => row.textContent);
+    expect(rows.some((row) => row?.includes('Legacy reply'))).toBe(true);
+    expect(rows.some((row) => row?.includes('Cleared reply') || row?.includes('Blocked reply'))).toBe(false);
+  });
+
+  it('refreshes an open dashboard after the contact cap removes retained exchange details', () => {
+    setExchanges([
+      { peerId: 'keep', talkId: 'kept-talk', title: 'Kept detail', outcome: 'match' },
+      { peerId: 'prune', talkId: 'pruned-talk', title: 'Pruned detail', outcome: 'match' },
+    ]);
+    const refresh = showStatisticsDialog(deps({
+      excludedResponders: () => getPrunedPeerIds(localStorage),
+      readActivity: (ids, _isOpen, show) => show(Object.fromEntries(ids.map((id) => {
+        const peer = id === 'kept-talk' ? 'keep' : 'prune';
+        const count = getPrunedPeerIds(localStorage).has(peer) ? 0 : 1;
+        return [id, { responses: count, matches: count, ignores: 0, knownResponders: count,
+          cohort: count ? { [peer]: { responseId: unnumberedResponseId(id, peer), version: 1 } } : {} }];
+      }))),
+    }));
+    const rows = () => [...document.querySelectorAll('[data-testid="stats-talk-row"]')].map((row) => (row as HTMLElement).dataset.talkId);
+    expect(rows()).toEqual(expect.arrayContaining(['kept-talk', 'pruned-talk']));
+    applyContactsPrune(['prune'], new Set(['keep']), localStorage);
+    refresh();
+    expect(rows()).toEqual(['kept-talk']);
   });
 
   it('has no buttons inside the view', () => {

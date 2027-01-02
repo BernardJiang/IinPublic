@@ -6,6 +6,7 @@
 // the verified acknowledgement and its clock skew, and a legacy or tampered head clears nothing
 // it should not.
 
+import { readOfferCoverage } from '../../core/device-graph/sync/offer-coverage';
 import { gunFixture } from '../support/gun-fixture';
 import { randomBytes } from 'crypto';
 import Gun from 'gun';
@@ -184,6 +185,7 @@ describe('signed acknowledgements and linked exchange sides', () => {
     const storedAnswer = (await adam.store.get(souls.event(answerId)))!;
     expect(storedAnswer.reEntryN).toBe(0);
     expect(storedAnswer.reEntryHash).toBe(sent.hash);
+    expect(await adam.graph.answers.answeredVersion(answerId)).toBe(talkId);
 
     // (c)+(d) The signed ack clears what Adam owed Eve and is stored, verifiable, on his side.
     await until(() => !adam.sync.owed().includes('eve-a'));
@@ -194,12 +196,39 @@ describe('signed acknowledgements and linked exchange sides', () => {
     expect(typeof ack.when).toBe('number');
     expect(await portableEcdsaVerify(ack.sig, canonicalJson({ n: ack.n, hash: ack.hash, when: ack.when }), keys.get('eve-a')!.pub)).toBe(true);
 
+    expect(await readOfferCoverage(adam.store, 'local/', talkId, talkId, []))
+      .toEqual({ versionId: talkId, offered: 1, confirmed: ['eve-a'] });
+    expect(await readOfferCoverage(adam.store, 'local/', talkId, talkId, ['eve-a']))
+      .toEqual({ versionId: talkId, offered: 0, confirmed: [] });
+
     // (g) The status reports the ack with the clock skew (Eve is ~5 s ahead of Adam).
     const status = await adam.sync.status('eve-a');
     expect(status.lastAck?.n).toBe(0);
     expect(status.lastAck?.when).toBe(ack.when);
     expect(status.lastAck!.skewMs).toBeGreaterThan(skew - 2_000);
     expect(status.lastAck!.skewMs).toBeLessThan(skew + 2_000);
+  });
+
+  it('keeps an answer tied to its original offer when an edit arrives while the answer waits', async () => {
+    const [author, responder] = [await device('author-edit'), await device('responder-edit')];
+    void pump();
+    await Promise.all([author.sync.open('responder-edit'), responder.sync.open('author-edit')]);
+    const talkId = await author.graph.talks.create(tennis());
+    await author.sync.offerTalk(talkId, ['responder-edit']);
+    await until(async () => !!(await responder.graph.arrivals.read(talkId)));
+    const original = (await responder.graph.arrivals.read(talkId))!;
+    const answerId = await responder.graph.answers.answer({
+      talkId, structure: original, withUser: 'author-edit', mode: 'manual', re: original.latestArrival,
+      steps: [{ questionId: 'q_0', answerIds: ['a_0_0'] }, { questionId: 'q_1', answerIds: ['a_1_0'] }],
+    });
+
+    const edited = await author.graph.talks.edit(talkId, { ...tennis(), title: 'Updated tennis' });
+    await author.sync.offerTalk(talkId, ['responder-edit']);
+    await until(async () => (await responder.graph.arrivals.read(talkId))?.versionId === edited);
+    await responder.sync.sendAnswer(answerId);
+    await until(async () => (await author.graph.answers.theirs(talkId))['responder-edit'] === answerId);
+    expect(await author.graph.answers.answeredVersion(answerId)).toBe(talkId);
+    expect((await author.store.get(souls.event(answerId)))?.reEntryN).toBe(0);
   });
 
   /** Lee's link frame to Kim, as Lee's device would send it. */

@@ -161,9 +161,10 @@ Details, plans and progress are in [FEATURE-TODO.md](FEATURE-TODO.md).
 - [ ] **FEAT-4 — [Match-collection outings](FEATURE-TODO.md#feature-open-81) (OPEN-81).** Left: cold start and abuse rules; the walk is TEST-3.
 - [ ] **FEAT-5 — [Precise location to one contact](FEATURE-TODO.md#feature-deferred-04) (DEFERRED-04).** Left: device permission and recovery after a restart.
 - [ ] **FEAT-6 — [List orders and statistics](FEATURE-TODO.md#feature-open-128) (OPEN-128).** The four
-  tabs have the proposed orders. Results and the dashboard use the same current reply identities,
-  and a 300-Talk, 500-peer desktop fixture covers the main paths. Remaining work includes confirmed
-  delivery denominators and broader block, retention, retraction and device qualification.
+  tabs have the proposed orders. Results shows acknowledged offers and the reply rate when the
+  recorded current-revision cohort supports it. Desktop tests cover 300 Talks, 500 peers, block,
+  contact pruning and retraction. Left: packaged Android measurements and backfill of older offer
+  positions from retained pair logs.
 - [ ] **FEAT-7 — [Starter Talks and first run without typing](FEATURE-TODO.md#feature-deferred-13) (DEFERRED-13, DRAFT-OPEN-82).**
 - [ ] **FEAT-8 — [Reviews after a coupon](FEATURE-TODO.md#feature-draft-open-84) (DRAFT-OPEN-84).** Only the survey template exists.
 - [ ] **FEAT-9 — [Moving to a new phone and two-device sync](FEATURE-TODO.md#feature-wp5) (WP5).** Left: new keys after unlink, safe erase of the old phone.

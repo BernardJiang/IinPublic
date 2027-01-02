@@ -1,3 +1,5 @@
+import { readOfferCoverage, recordOfferPositions } from '../../core/device-graph/sync/offer-coverage';
+import { putKeyed } from '../../core/device-graph/keyed-buckets';
 import { createExchangeIndex, type OutcomeRecord } from '../../core/device-graph/exchanged';
 import { memoryNodeStore } from '../../core/device-graph/node-store';
 import { DeviceGraphHostFacade } from '../../web/app/device-graph-host-facade';
@@ -6,7 +8,7 @@ import type { ExchangeRecord } from '../../core/exchanges';
 import { authorOutcomeFor, exchangeRecordFor } from '../../core/exchange-recording';
 import { buildTalkResponsesFromExchanges, deriveLocalCreatorReplies } from '../../core/peer-derivation';
 import { replyDetailKey } from '../../shared/talk-stats';
-import type { TalkResultActivity } from '../../shared/talk-stats';
+import type { TalkOfferCursor, TalkResultActivity } from '../../shared/talk-stats';
 import type { CoreRequest } from '../../core/protocol';
 
 it('qualifies 300 Talks and 500 peers with bounded outcome reads and exact retained reply details', async () => {
@@ -117,4 +119,37 @@ it('counts a reply that was stored without a number, and finds it again behind i
   const keys = buildTalkResponsesFromExchanges('coffee', counted).map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version));
   const rows = deriveLocalCreatorReplies('me', [stored]);
   expect(rows.map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version))).toEqual(keys);
+});
+
+
+it('pages the eligible delivery cohort for 500 peers and rejects a changed cohort', async () => {
+  const store = memoryNodeStore();
+  const peers = Array.from({ length: 500 }, (_, index) => `peer-${String(index).padStart(3, '0')}`);
+  const sent = 'local/sync/sent/talk';
+  await putKeyed(store, sent, Object.fromEntries([...peers.map((peer) => [peer, 'rev-2']), ['earlier', 'rev-1'], ['legacy', 'rev-2']]));
+  await recordOfferPositions(store, 'local/', 'talk', 'rev-2', peers.map((peer, n) => [peer, { n, hash: peer }]));
+  for (const [n, peer] of peers.entries()) {
+    await store.put(`local/ix/ack/${peer}`, { [n]: JSON.stringify({ n, hash: n === 499 ? 'different-entry' : peer }) });
+  }
+  const excluded = [peers[0]!, peers[1]!]; // a block and a pruned contact
+  const reads = jest.spyOn(store, 'get');
+  const writes = store.writes;
+  let next: TalkOfferCursor | undefined;
+  const confirmed: string[] = [];
+  let largestPageReads = 0;
+  do {
+    reads.mockClear();
+    const page = (await readOfferCoverage(store, 'local/', 'talk', 'rev-2', excluded, next))!;
+    largestPageReads = Math.max(largestPageReads, reads.mock.calls.length);
+    expect(page.offered).toBe(499);
+    confirmed.push(...page.confirmed);
+    next = page.next;
+  } while (next);
+  expect(confirmed).toEqual(peers.slice(2, -1));
+  expect(largestPageReads).toBeLessThanOrEqual(134);
+  expect(store.writes).toBe(writes);
+  const first = (await readOfferCoverage(store, 'local/', 'talk', 'rev-2', excluded))!;
+  await putKeyed(store, sent, { [peers[2]!]: null });
+  expect(await readOfferCoverage(store, 'local/', 'talk', 'rev-2', excluded, first.next)).toBeNull();
+  console.info(`500-peer delivery fixture: at most ${largestPageReads} reads per request`);
 });

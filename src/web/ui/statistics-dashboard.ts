@@ -9,7 +9,7 @@ export type StatisticsDashboardText = (key: UiTranslationKey) => string;
 export type StatisticsDashboardFormat = (key: UiTranslationKey, values: Record<string, string | number>) => string;
 
 /** A tag I know of, counted from my own exchanges (OPEN-113 `tagPopularity`, no hub counts). */
-export type StatisticsTagRow = { label: string; likes: number; passes: number; talkIds?: string[]; passerIds?: string[] };
+export type StatisticsTagRow = { label: string; likes: number; passes: number; likerIds?: string[]; passerIds?: string[] };
 
 export interface StatisticsDashboardOptions {
   container: HTMLElement;
@@ -70,7 +70,9 @@ function bars(rows: StatisticsTagRow[], formatText: StatisticsDashboardFormat): 
     const width = Math.max(2, Math.round((row.likes / max) * 100));
     const passers = row.passerIds?.length ? ` class="stats-link" ${graphOpenAttrs({ to: 'people', label: `✕ ${row.label}`, peerIds: row.passerIds })}` : '';
     const passes = row.passes > 0 ? ` <small${passers}>${escapeHtml(formatText('statsTagPasses', { count: row.passes }))}</small>` : '';
-    const likers = row.talkIds?.length && row.likes > 0 ? ` ${graphOpenAttrs({ to: 'likers', label: row.label, talkIds: row.talkIds })}` : '';
+    const likers = row.likerIds?.length
+      ? ` ${graphOpenAttrs({ to: 'people', label: row.label, peerIds: row.likerIds })}`
+      : '';
     return `<div class="stats-bar-row"${likers}><span title="${escapeHtml(row.label)}">${escapeHtml(row.label)}</span><div class="stats-bar-track"><i style="width:${width}%"></i></div><b>♡ ${row.likes}${passes}</b></div>`;
   }).join('')}</div>`;
 }

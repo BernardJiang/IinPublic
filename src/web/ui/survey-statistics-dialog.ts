@@ -27,6 +27,7 @@ import {
   buildSurveyFollowUpDraft,
   createSurveyQuestionLabel,
   formatKnownTalkActivity,
+  formatTalkOfferCoverage,
   questionsWithCounts,
   reconcileReplyDetails,
   renderStatisticsMetricCard,
@@ -50,7 +51,6 @@ export type SurveyStatisticsDialogOptions = {
   exchanges: LocalTalkExchange[];
   activity?: TalkStatsView | undefined;
   readActivity?: (isOpen: () => boolean, update: (activity: TalkResultActivity | undefined) => void) => void;
-  allowLegacyEmptyCohort?: boolean;
   readExchanges?: () => LocalTalkExchange[];
   readRevision?: (versionId: string, show: (body: SurveyStatisticsEntry['fullTalk'] | null) => void) => void;
   /** These replies are on the page now. */
@@ -147,6 +147,10 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   activity.className = 'stats-note';
   activity.dataset.talkResultsActivity = talkId;
   activity.dataset.testid = 'talk-results-activity';
+  const delivery = document.createElement('p');
+  delivery.className = 'stats-note';
+  delivery.dataset.testid = 'talk-results-offer-coverage';
+  delivery.hidden = true;
   const coverage = document.createElement('p');
   coverage.className = 'stats-note';
   coverage.setAttribute('role', 'status');
@@ -158,7 +162,7 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   revision.dataset.testid = 'talk-results-revision';
   revisionLabel.append(' ', revision);
   const details = document.createElement('div');
-  body.append(activity, coverage, revisionLabel, details);
+  body.append(activity, delivery, coverage, revisionLabel, details);
   let grouped: Map<string, LocalTalkExchange[]> | undefined;
   const versionsRead = new Map<string, SurveyStatisticsEntry['fullTalk'] | null>();
   let rendered = '';
@@ -200,12 +204,18 @@ export function showSurveyStatisticsDialog(options: SurveyStatisticsDialogOption
   };
   const display = (next: TalkResultActivity | undefined): void => {
     if (next?.cohortPending) {
+      delivery.textContent = formatTalkOfferCoverage(next, formatText);
+      delivery.hidden = !delivery.textContent;
       coverage.textContent = text('talkResultsChecking');
       return;
     }
-    grouped = next?.cohort && (!options.allowLegacyEmptyCohort || next.knownResponders)
-      ? reconcileReplyDetails(talkId, options.readExchanges?.() ?? exchanges, next.cohort) : undefined;
-    const covered = grouped ? [...grouped.values()].reduce((total, rows) => total + rows.length, 0) : allResponses.length;
+    delivery.textContent = formatTalkOfferCoverage(next, formatText);
+    delivery.hidden = !delivery.textContent;
+    const currentExchanges = options.readExchanges?.() ?? exchanges;
+    grouped = next?.cohort ? reconcileReplyDetails(talkId, currentExchanges, next.cohort) : undefined;
+    const covered = grouped
+      ? [...grouped.values()].reduce((total, rows) => total + rows.length, 0)
+      : buildTalkResponsesFromExchanges(talkId, currentExchanges).length;
     activity.dataset.replyDetailCount = String(covered);
     updateTalkResultsActivity(activity, next?.knownResponders === undefined ? options.activity : next, text, formatText);
     coverage.textContent = !grouped && options.readActivity && covered ? text('talkResultsUnverified') : '';

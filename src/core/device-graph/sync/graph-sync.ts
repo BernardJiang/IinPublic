@@ -16,6 +16,7 @@
  *
  * Nothing is sent while two people are apart (D2): the log waits on my device until their link opens.
  */
+import { recordOfferPositions, type OfferPosition } from './offer-coverage';
 import { getKeyedMany, putKeyed, readKeyed } from '../keyed-buckets';
 import { portableSha256Hex } from '../../../shared/portable-sha256';
 import { talkGrammarErrors } from '../../../shared/grammar-filter';
@@ -334,13 +335,13 @@ export function createGraphSync(options: {
   type PendingLogItem = {
     body: LogBody;
     size: number;
-    resolve: (n: number) => void;
+    resolve: (position: OfferPosition | undefined) => void;
     reject: (error: unknown) => void;
     eligible?: () => boolean;
   };
   const pendingOut = new Map<string, PendingLogItem[]>();
-  function append(peerUserId: string, body: LogBody, eligible?: () => boolean): Promise<number> {
-    return new Promise<number>((resolve, reject) => {
+  function append(peerUserId: string, body: LogBody, eligible?: () => boolean): Promise<OfferPosition | undefined> {
+    return new Promise<OfferPosition | undefined>((resolve, reject) => {
       const queue = pendingOut.get(peerUserId) ?? [];
       queue.push({ body, size: JSON.stringify(body).length, resolve, reject, ...(eligible ? { eligible } : {}) });
       pendingOut.set(peerUserId, queue);
@@ -449,10 +450,10 @@ export function createGraphSync(options: {
       // writes. Revalidate the automatically selected entries at the pair log's commit boundary.
       let body: LogBody | undefined;
       let included = -1;
-      const n = await writeEntry(peerUserId, () => {
+      const position = await writeEntry(peerUserId, () => {
         for (let i = take.length - 1; i >= 0; i -= 1) {
           const item = take[i]!;
-          if (item.eligible && !item.eligible()) { take.splice(i, 1); item.resolve(-1); }
+          if (item.eligible && !item.eligible()) { take.splice(i, 1); item.resolve(undefined); }
         }
         if (included !== take.length) {
           included = take.length;
@@ -460,7 +461,7 @@ export function createGraphSync(options: {
         }
         return body;
       });
-      if (n < 0) return;
+      if (!position) return;
       batching.entries += 1;
       batching.items += take.length;
       batching.largest = Math.max(batching.largest, take.length);
@@ -470,20 +471,20 @@ export function createGraphSync(options: {
       }
       const size = take.length;
       batching.sizes[size === 1 ? 'one' : size < 10 ? 'few' : size < BATCH_MAX_ITEMS ? 'many' : 'full'] += 1;
-      for (const item of take) item.resolve(n);
+      for (const item of take) item.resolve(position);
     } catch (error) {
       for (const item of take) item.reject(error);
     }
   }
 
   /** Write one entry to my log for this person (inside its `out:` queue). */
-  async function writeEntry(peerUserId: string, currentBody: () => LogBody | undefined): Promise<number> {
+  async function writeEntry(peerUserId: string, currentBody: () => LogBody | undefined): Promise<OfferPosition | undefined> {
     const { secret, pairTag } = await pairWith(peerUserId);
     const stateSoul = `${prefix}sync/out/${encodeURIComponent(peerUserId)}`;
     const state = await store.get(stateSoul);
     const n = typeof state?.n === 'number' ? state.n + 1 : 0;
     const body = currentBody();
-    if (!body) return -1;
+    if (!body) return undefined;
     const unsigned = { n, prev: typeof state?.hash === 'string' ? state.hash : '', when: now(), by: me.userId, body };
     const entry: LogEntry = { ...unsigned, sig: await crypto.sign(signedPart(unsigned), me.pair.priv) };
     const hash = entryHash(entry);
@@ -510,7 +511,7 @@ export function createGraphSync(options: {
       link.owedMs = undefined;
       resendWhileOwed(peerUserId, link);
     }
-    return n;
+    return { n, hash };
   }
 
   /**
@@ -751,7 +752,8 @@ export function createGraphSync(options: {
       if (!talk) { options.log?.(`[graph-sync] answer to unknown Talk ${answer.talkId}`); return; }
       const ok = await graph.answers.receiveAnswer({
         talkId: answer.talkId, structure: talk, eventId: answer.eventId, byUser: fromUserId, when: answer.when, device: answer.device,
-        mode: answer.mode, set: answer.set, ...(answer.replaces ? { replaces: answer.replaces } : {}),
+        mode: answer.mode, set: answer.set, ...(answer.versionId ? { talkVersionId: answer.versionId } : {}),
+        ...(answer.replaces ? { replaces: answer.replaces } : {}),
         ...(answer.reEntry ? { reEntry: answer.reEntry } : {}),
       });
       if (ok) options.events?.onAnswer?.(answer.talkId, fromUserId, answer.eventId, answer.context);
@@ -1427,16 +1429,22 @@ export function createGraphSync(options: {
       // One entry per person; offers made at the same time share it (`append`).
       const written = (async () => {
         const logBody = { offer: { talkId, versionId: talk.versionId, head, content, ...(context ? { context } : {}) } };
-        const committed = (await Promise.all(fresh.map(async (peerUserId) => (
-          await append(peerUserId, logBody, opts.eligible && (() => opts.eligible!(peerUserId))) >= 0 ? peerUserId : null
-        )))).filter((peer): peer is string => peer !== null);
+        const positions = (await Promise.all(fresh.map(async (peer) => {
+          const position = await append(peer, logBody, opts.eligible && (() => opts.eligible!(peer)));
+          return position ? [[peer, position] as const] : [];
+        }))).flat();
+        const committed = positions.map(([peer]) => peer);
         // Only a hint for the next offer (skip who has this version): the offers are in the pair logs
         // already. A write the store never acknowledges (Gun in a busy browser stalls some for over
         // 8 s) must not fail them — at worst the version is offered again and the receiver, holding
         // it, ignores it (stage5 starter-tags sent 28 of 30, 2026-11-15).
         if (committed.length) {
-          await putKeyed(store, sentSoul, Object.fromEntries(committed.map((peerUserId) => [peerUserId, talk.versionId])))
-            .catch((error) => console.warn(`[graph-sync] who was sent ${talkId} was not recorded:`, error));
+          await Promise.all([
+            putKeyed(store, sentSoul, Object.fromEntries(committed.map((peerUserId) => [peerUserId, talk.versionId])))
+              .catch((error) => console.warn(`[graph-sync] who was sent ${talkId} was not recorded:`, error)),
+            recordOfferPositions(store, prefix, talkId, talk.versionId, positions)
+              .catch((error) => options.log?.(`[graph-sync] offer positions for ${talkId} were not recorded: ${String(error)}`)),
+          ]);
         }
         if (opts.afterWritten && committed.length) await opts.afterWritten(committed);
         return committed;
@@ -1552,21 +1560,20 @@ export function createGraphSync(options: {
       if (!author) throw new Error(`Talk ${talkId} has no author on this device`);
       const set = await graph.answers.answerSet(answerEventId);
       if (!set) throw new Error(`answer ${answerEventId} has no answer set`);
-      // Which version I answered and the arrival that brought it: the Talk itself is not read.
-      const received = await graph.arrivals.latest(talkId);
-      // Name the offer's log entry this answer replies to, so the author can link the sides
-      // (REQ-GRAPH-44): the arrival of the version answered carries it.
-      let reEntry: { n: number; hash: string } | undefined;
-      if (received) {
-        const arrival = await store.get(souls.event(received.latestArrival));
-        if (typeof arrival?.entryN === 'number' && typeof arrival.entryHash === 'string') {
-          reEntry = { n: arrival.entryN, hash: arrival.entryHash };
-        }
-      }
+      // An answer waiting in the outbox belongs to the arrival it answered, even if a newer
+      // revision arrived while the devices were apart. Older answer events can lack that link.
+      const savedArrival = linkSoul(event.re);
+      const latest = savedArrival ? undefined : await graph.arrivals.latest(talkId);
+      const arrival = savedArrival ? await store.get(savedArrival)
+        : latest ? await store.get(souls.event(latest.latestArrival)) : undefined;
+      const version = linkSoul(arrival?.rev) ? savedArrival : linkSoul(arrival?.re);
+      const versionId = version?.startsWith(souls.event('')) ? version.slice(souls.event('').length) : latest?.versionId;
+      const reEntry = typeof arrival?.entryN === 'number' && typeof arrival.entryHash === 'string'
+        ? { n: arrival.entryN, hash: arrival.entryHash } : undefined;
       const body: LogBody = {
         answer: {
           talkId, eventId: answerEventId, when: Number(event.when), device: String(event.device ?? ''), mode: String(event.mode ?? 'manual'), set,
-          ...(received ? { versionId: received.versionId } : {}),
+          ...(versionId ? { versionId } : {}),
           ...(linkSoul(event.replaces) ? { replaces: linkSoul(event.replaces)!.slice(souls.event('').length) } : {}),
           ...(reEntry ? { reEntry } : {}),
           ...(context ? { context } : {}),

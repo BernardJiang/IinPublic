@@ -26,6 +26,7 @@ Three users: Tom, Jerry, and Bob, all in the shared Nearby room.
 - ✅ Creator receives no match notification for survey-type talks.
 - ✅ Each responder sees the survey as "answered" in their own Me/Answers tab.
 - ✅ Survey outcomes use `mismatch` label (no match concept).
+- Results counts two acknowledged offers and two replies. Blocking one responder reduces both to one. Retracting the Talk removes its row from the open Statistics dashboard.
 
 > **Why this matters:** Confirms that survey talks behave differently from matching talks — they aggregate responses without producing matches, and each responder's answer is reflected in their personal history.
 

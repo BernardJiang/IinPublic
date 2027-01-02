@@ -2,7 +2,6 @@ import { buildAllLocalTalkResponses, readLocalTalkExchanges } from '../services/
 import { aggregatePeerReputationStats, buildStatsDashboard, DEFAULT_STATS_PRIVACY_POLICY, replyDetailKey, type TalkResultActivity } from '../../shared/talk-stats';
 import { readExchangesForTalk } from '../services/exchange-view';
 import { reconcileReplyDetails } from './survey-statistics-model';
-import { tagPopularity } from '../../core/tag-stats';
 import { currentTagGraph } from './graph-focus';
 import { shownName } from './person-names';
 import { renderStatisticsDashboard, type StatisticsTagRow } from './statistics-dashboard';
@@ -17,6 +16,7 @@ export type LocalStatisticsDeps = {
   tf: (key: UiTranslationKey, values: Record<string, string | number>) => string;
   /** My Talks (`myTalks`): their titles name the rows. */
   myTalks?: () => Record<string, any>;
+  excludedResponders?: () => ReadonlySet<string>;
   readActivity?: (talkIds: string[], isOpen: () => boolean, show: (stats: Record<string, TalkResultActivity>) => void) => void;
 };
 
@@ -24,7 +24,8 @@ export function displayContextualStatistics(elementId: string, prefix: string, d
   const element = document.getElementById(elementId);
   if (!element) return;
   try {
-    const exchanges = readLocalTalkExchanges();
+    const excluded = deps.excludedResponders?.();
+    const exchanges = readLocalTalkExchanges().filter(({ peerId }) => !excluded?.has(peerId));
     const responsesByTalk = buildAllLocalTalkResponses(exchanges);
     const dashboard = buildStatsDashboard({
       responsesByTalk,
@@ -47,15 +48,21 @@ export function displayContextualStatistics(elementId: string, prefix: string, d
 }
 
 /** Tags I know of with their likes and passes, most liked first (the OPEN-113 tag graph). */
-function localTagRows(): StatisticsTagRow[] {
+function localTagRows(excluded?: ReadonlySet<string>): StatisticsTagRow[] {
   try {
     const graph = currentTagGraph();
     if (!graph) return [];
-    return Array.from(tagPopularity(graph).entries())
-      .map(([node, stats]) => ({
-        label: node.label, likes: stats.likes, passes: stats.passes,
-        talkIds: node.talkIds.length ? node.talkIds : [node.key], passerIds: [...node.passers.keys()],
-      }))
+    return [...new Set(graph.tags.values())].map((node) => {
+      const passerIds = [...node.passers.keys()].filter((id) => !excluded?.has(id));
+      const likerIds = [...node.likers.keys()].filter((id) => !excluded?.has(id));
+      return {
+        label: node.label,
+        likes: likerIds.length,
+        passes: passerIds.length,
+        likerIds,
+        passerIds,
+      };
+    })
       .filter((row) => row.likes + row.passes > 0)
       .sort((a, b) => b.likes - a.likes || b.passes - a.passes || a.label.localeCompare(b.label));
   } catch {
@@ -74,11 +81,20 @@ export function displayStatisticsDashboard(
 ): void {
   const target = container ?? document.getElementById('statistics-content');
   if (!target) return;
-  const exchanges = readLocalTalkExchanges();
-  const verified = activity && Object.values(activity).some((row) => row.cohort && row.knownResponders);
-  const counted = verified ? Object.entries(activity!).flatMap(([talkId, stats]) => stats.cohort
-    ? [...reconcileReplyDetails(talkId, readExchangesForTalk(talkId), stats.cohort).values()].flat()
-    : []) : exchanges;
+  const excluded = deps.excludedResponders?.();
+  const exchanges = readLocalTalkExchanges().filter(({ peerId }) => !excluded?.has(peerId));
+  const verified = Object.entries(activity ?? {}).filter(([, row]) => row.cohort !== undefined);
+  const legacy = activity || !deps.readActivity ? exchanges.filter(({ talkId }) => activity?.[talkId]?.cohort === undefined) : [];
+  const verifiedDetails = verified.flatMap(([talkId, stats]) =>
+    [...reconcileReplyDetails(talkId, readExchangesForTalk(talkId).filter(({ peerId }) => !excluded?.has(peerId)), stats.cohort!).values()].flat());
+  const counted = [...legacy, ...verifiedDetails];
+  const knownResponders = verified.reduce((sum, [, row]) => sum + (row.knownResponders ?? 0), 0);
+  const coverage = [
+    deps.readActivity && !activity ? deps.t('talkResultsChecking') : '',
+    knownResponders > 0 ? deps.tf('talkResultsMissingDetails', { count: verifiedDetails.length, total: knownResponders }) : '',
+    deps.readActivity && legacy.some((r) => r.direction !== 'received')
+      ? deps.t('talkResultsUnverified') : '',
+  ].filter(Boolean).join(' · ');
   const responsesByTalk = buildAllLocalTalkResponses(counted);
   // Only I see this, and a place leads to whom I met there: nothing to hide (UI-19).
   const dashboard = buildStatsDashboard({
@@ -110,21 +126,15 @@ export function displayStatisticsDashboard(
     myAnswerCount: answered.size,
     myAnsweredTalkIds: [...answered],
     answeredTalkIds: [...responsesByTalk.keys()],
-    ...(verified ? {
-      replyKeys: new Set([...responsesByTalk.values()].flatMap((rows) =>
-        rows.map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version)))),
-      coverage: deps.tf('talkResultsMissingDetails', {
-        count: dashboard.totals.responses,
-        total: Object.values(activity!).reduce((sum, row) => sum + (row.knownResponders ?? 0), 0),
-      }),
-    } : deps.readActivity && (!activity || dashboard.totals.responses)
-      ? { coverage: deps.t(activity ? 'talkResultsUnverified' : 'talkResultsChecking') } : {}),
-    tags: localTagRows(),
+    ...(activity ? { replyKeys: new Set([...responsesByTalk.values()].flatMap((rows) =>
+      rows.map((row) => replyDetailKey(row.talkId, row.responderId, row.responseId, row.version)))) } : {}),
+    coverage,
+    tags: localTagRows(excluded),
   });
 }
 
 /** Talks AppBar ⋯ → 📊 Statistics: a page of its own (graph-pages.ts), left by its ‹. */
-export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
+export function showStatisticsDialog(deps: LocalStatisticsDeps): () => void {
   document.getElementById('statistics-dialog')?.remove();
   const modal = document.createElement('div');
   modal.className = 'modal-overlay graph-page';
@@ -140,9 +150,17 @@ export function showStatisticsDialog(deps: LocalStatisticsDeps): void {
   bindGraphPageBack(modal, 'statistics-close-btn');
   const content = modal.querySelector<HTMLElement>('#statistics-content');
   displayStatisticsDashboard(deps, content);
-  if (deps.readActivity) {
+  let generation = 0;
+  const refresh = (): void => {
+    if (!modal.isConnected || !deps.readActivity) return;
+    const reading = ++generation;
     const ids = new Set(Object.entries(deps.myTalks?.() ?? {}).filter(([, row]) => row.role === 'created' || row.role === 'copied').map(([id]) => id));
     for (const row of readLocalTalkExchanges()) if (row.direction !== 'received') ids.add(row.talkId);
-    deps.readActivity([...ids], () => modal.isConnected, (activity) => displayStatisticsDashboard(deps, content, activity));
-  }
+    const isCurrent = () => modal.isConnected && reading === generation;
+    deps.readActivity([...ids], isCurrent, (activity) => {
+      if (isCurrent()) displayStatisticsDashboard(deps, content, activity);
+    });
+  };
+  refresh();
+  return refresh;
 }

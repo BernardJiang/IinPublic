@@ -1277,6 +1277,7 @@ export class IinPublicApp {
     });
     onStorageFull(() => this.uiManager.showNotification(this.uiText('storageFull'), 'error'));
     this.deviceGraphHost = new DeviceGraphHostFacade({
+      excludedResponders: () => this.uiManager.statisticsExcludedResponders(),
       onHostReset: () => { this.durableDelivery.resetCapabilities(this.nearbyRuntime); if (this.graphLinks) { this.graphLinks.stop(); void this.startGraphLinks(); } },
       applyTabSnapshot: (snapshot) => {
         if (setGraphTabSnapshot(snapshot)) {
@@ -4960,7 +4961,7 @@ export class IinPublicApp {
     if (!this.graphLinks?.isRunning()) await this.startGraphLinks();
     if (this.coreRequest) {
       void this.coreRequest({ name: 'graph.retract', talkId })
-        .then(() => refreshExchangeState())
+        .then(() => { this.scheduleStatsViewsRefresh(); return refreshExchangeState(); })
         .catch((err) => console.warn('[Retraction] graph deletion failed (non-fatal):', err));
     }
 
@@ -5988,6 +5989,7 @@ export class IinPublicApp {
       applyContactsPrune(drop, keepAlways);
       if (drop.length > 0) {
         console.log(`[contacts-prune] pruned ${drop.length} exchange-only contact(s) beyond the cap`);
+        this.scheduleStatsViewsRefresh();
         this.uiManager.displayContactsList();
       }
       // Me counts each answer's 👥 when it renders: once a burst of exchanges settles, show the new
@@ -6334,9 +6336,18 @@ export class IinPublicApp {
    * list and chatbot as one that arrived in a Talk frame, under its graph id (OPEN-106 step 2e).
    */
   private handleGraphEvent(event: GraphEvent): void {
-    if (event.type === 'declined') { if (!this.nodeOwnsBroadcastOn) this.declinedRetry.declined(event.from); return; }
+    if (event.type === 'declined') {
+      if (!this.nodeOwnsBroadcastOn) this.declinedRetry.declined(event.from);
+      if (document.querySelector('[data-testid="talk-results-dialog"]')) this.scheduleStatsViewsRefresh();
+      return;
+    }
     if (event.type !== 'owed') void this.refreshGraphTabSnapshot();
-    if (event.type === 'owed') { this.graphOwedPeers = event.peers; this.pushGraphOwedToMesh(); return; }
+    if (event.type === 'owed') {
+      this.graphOwedPeers = event.peers;
+      this.pushGraphOwedToMesh();
+      if (document.querySelector('[data-testid="talk-results-dialog"]')) this.scheduleStatsViewsRefresh();
+      return;
+    }
     if (event.type === 'answer') { this.handleGraphAnswer(event); return; }
     if (event.type === 'answer-deleted') { this.handleGraphAnswerDeleted(event.appTalkId ?? event.talkId, event.from); return; }
     if (event.type === 'talk-deleted') {
@@ -6452,6 +6463,7 @@ export class IinPublicApp {
       this.statsViewsRefreshTimer = null;
       invalidateTagPopularity();
       this.uiManager.refreshOpenTalkResults?.();
+      this.uiManager.refreshOpenStatistics?.();
       if (document.getElementById('contacts-view')?.classList.contains('active')) this.uiManager.displayContactsList();
       if (document.getElementById('me-view')?.classList.contains('active')) this.uiManager.displayAnswersList();
     };
@@ -6489,6 +6501,7 @@ export class IinPublicApp {
       this.uiManager.markConversationWithdrawn(from, talkId, now, 'answer-deleted');
     }
     this.uiManager.showNotification(this.uiManager.formatAnswerDeletedByPeer(from), 'info');
+    this.scheduleStatsViewsRefresh();
     void refreshExchangeState();
     void this.uiManager.refreshCreatorReplies();
     this.uiManager.displayTalksList();
@@ -7876,7 +7889,10 @@ export class IinPublicApp {
       writeCachedUser: (user) => this.writeCachedUser(user),
       refreshStatusBar: () => this.refreshStatusBar(),
       refreshNearby: () => { void this.nearbyRuntime.refresh(); },
-      syncPeerPolicy: () => { if (this.nodeOwnsBroadcastOn) void this.peerHost?.syncSettings?.(); },
+      syncPeerPolicy: () => {
+        if (this.nodeOwnsBroadcastOn) void this.peerHost?.syncSettings?.();
+        this.scheduleStatsViewsRefresh();
+      },
       currentRoomId: () => this.currentChatroomId,
       backendApiBase: () => this.getBackendApiBase(),
       renderSupportGreeting: () => this.techSupportRuntime.renderGreeting({ notify: false }),

@@ -1,3 +1,5 @@
+import { link, memoryNodeStore } from '../../core/device-graph/node-store';
+import type { GraphCrypto } from '../../core/device-graph/sync/graph-sync';
 /** @jest-environment jsdom */
 /** OPEN-91 P1 / OPEN-88 part 2: the exchange log in the device core, and the GUI's view of it. */
 import { createCoreHandler } from '../../core/core-handler';
@@ -29,6 +31,25 @@ describe('the exchange log in the device core', () => {
     expect(await store.childKeys('local/exchanges')).toHaveLength(3);
     expect(await log.removePeers(['ann'])).toBe(2);
     expect((await log.all()).map((record) => record.peerId)).toEqual(['ben']);
+  });
+
+  it('hides retracted Talk results even if the archived app id and local reply still exist', async () => {
+    const nodeStore = memoryNodeStore();
+    const handle = createCoreHandler(memoryGraphStore(), { deviceGraph: {
+      nodeStore, randomBytes: (size) => new Uint8Array(size), gun: {}, crypto: {} as GraphCrypto,
+    } });
+    const talkId = 'legacy-app-id';
+    await nodeStore.put(`local/ix/copy/${talkId}`, { talk: link('local/ev/graph-talk') });
+    await nodeStore.put('local/mine/talk/graph-talk', { latest: link('local/ev/graph-talk') });
+    await handle({ name: 'graph.recordOutcome', talkId, responderId: 'ann',
+      record: { responseId: 'reply', version: 1, outcome: 'matched', respondedAt: '2026-10-25T10:00:00Z' } });
+    await handle({ name: 'exchanges.upsert', records: [exchange('ann', talkId, 'sent')] });
+    const request = { name: 'graph.outcomes' as const, talkIds: [talkId], forStatistics: true };
+    expect(await handle(request)).toEqual({ [talkId]: { ann: 'matched' } });
+    await nodeStore.put('local/mine/talk/graph-talk', { deleted: true });
+    expect(await handle(request)).toEqual({ [talkId]: {} });
+    expect(await handle({ name: 'graph.talkOfferCoverage', talkId })).toEqual({ retracted: true });
+    expect(await handle({ name: 'exchanges.snapshot' })).toHaveLength(1);
   });
 
   it('answers the GUI’s requests through one handler, as every host will', async () => {

@@ -53,6 +53,16 @@ export interface TalkStatsView {
   unknownReceiptCount?: number;
 }
 
+/** Current-revision offer coverage, limited to locally verified receipts. */
+export type TalkOfferCursor = { after: string; scope: string };
+
+export interface TalkOfferCoverage {
+  versionId: string;
+  offered: number;
+  confirmed: string[];
+  next?: TalkOfferCursor;
+}
+
 /** Only the open Results page requests the current reply identities for one Talk. */
 export interface TalkResultActivity extends TalkStatsView {
   cohort?: Record<string, {
@@ -61,6 +71,7 @@ export interface TalkResultActivity extends TalkStatsView {
     talkVersionId?: string;
   }>;
   cohortPending?: boolean;
+  offerCoverage?: TalkOfferCoverage;
 }
 
 /** A reply without a version is the first, as its recorded outcome says (`authorOutcomeFor`). */

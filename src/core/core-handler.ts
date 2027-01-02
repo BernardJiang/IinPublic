@@ -21,6 +21,7 @@ import { createMyTalksBodies } from './device-graph/sync/my-talks-bodies';
 import { createIncomingList } from './device-graph/sync/incoming-list';
 import { createAppChatbot } from './device-graph/sync/app-chatbot';
 import type { GraphCrypto } from './device-graph/sync/graph-sync';
+import { readOfferCoverage } from './device-graph/sync/offer-coverage';
 import { exchangeAtoms, planOffer, type OfferPlan, type OutcomeRecord } from './device-graph/exchanged';
 import { redactEvent } from './device-graph/redact';
 import { linkSoul } from './device-graph/node-store';
@@ -437,7 +438,27 @@ export function createCoreHandler(store: GraphStore, options: {
       case 'graph.outcomes': {
         if (!graph.graph) return {};
         const exchange = graph.graph.exchange;
-        return Object.fromEntries(await Promise.all(request.talkIds.map(async (talkId) => [talkId, await exchange.outcomes(talkId)] as const)));
+        const ids = request.forStatistics ? request.talkIds.slice(0, 50) : request.talkIds;
+        const counts = await Promise.all(ids.map(async (talkId) => {
+          if (!request.forStatistics || !nodeStore) return [[talkId, await exchange.outcomes(talkId)] as const];
+          const mine = (await graph.ownTalks?.recordedTalk(talkId))?.state;
+          if (mine?.deleted === true) return [[talkId, {}] as const];
+          const outcomes = await exchange.outcomes(talkId);
+          // An old Talk without graph evidence can still have saved reply details.
+          const hasHistory = mine?.latest || Object.keys(outcomes).length
+            || await nodeStore.get(souls.index(`outcome/${talkId}`));
+          return hasHistory ? [[talkId, outcomes] as const] : [];
+        }));
+        return Object.fromEntries(counts.flat());
+      }
+      case 'graph.talkOfferCoverage': {
+        if (!nodeStore || !graph.graph) return null;
+        const recorded = await graph.ownTalks?.recordedTalk(request.talkId);
+        if (!recorded) return null;
+        if (recorded.state.deleted === true) return { retracted: true };
+        const latest = linkSoul(recorded.state.latest);
+        if (!latest) return null;
+        return readOfferCoverage(nodeStore, graph.graph.prefix, recorded.talkId, latest.slice(souls.event('').length), request.excludedPeers ?? [], request.cursor);
       }
       case 'graph.outcomeRecords': {
         if (!graph.graph) return {};

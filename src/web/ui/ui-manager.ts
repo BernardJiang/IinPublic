@@ -1,4 +1,5 @@
 import { tellAndroidLanguage } from './app-permissions-settings';
+import { getPrunedPeerIds } from '../services/contacts-prune';
 import { configureGraphText, openGraphPage, openMapPerson, type ReplyScope } from './graph-focus';
 import { openReplies } from './graph-open';
 import { setupGraphPages } from './graph-pages';
@@ -696,7 +697,7 @@ export class UIManager extends EventEmitter {
     configureGraphText(this.t.bind(this));
     setupGraphPages({
       showResults: (talkId) => this.showSurveyStatsDialog(talkId),
-      showStatistics: () => showStatisticsDialogImpl(this.localStatisticsDeps()),
+      showStatistics: () => { this.refreshOpenStatistics = showStatisticsDialogImpl(this.localStatisticsDeps()); },
       showReplies: (scope) => this.showCreatorReplies(scope),
       openChat: (conversationId, talkId) => this.showConversationDetail(conversationId, talkId),
     });
@@ -1299,7 +1300,9 @@ export class UIManager extends EventEmitter {
     if (!this.currentUserId) return;
     // P0 step 5: replies derived from localTalkExchanges — no server call to /api/users/:id/replies.
     // creatorReplyRows also feeds the OUT-row matched-names line in displayTalksList (line ~2313).
+    const excluded = this.statisticsExcludedResponders();
     this.creatorReplyRows = (deriveLocalCreatorReplies(this.currentUserId) as CreatorReplyRow[])
+      .filter(({ responderId }) => !excluded.has(responderId))
       .map((row) => ({ ...row, responderName: shownName(row.responderId, row.responderName) }));
     if (document.getElementById('talks-view')?.classList.contains('active')) {
       this.displayTalksList();
@@ -1733,6 +1736,13 @@ export class UIManager extends EventEmitter {
     });
   }
 
+  /** The current local visibility rules for Results, Statistics and reply drill-downs. */
+  statisticsExcludedResponders(): ReadonlySet<string> {
+    return new Set([...(this.currentUser?.blockedUserIds ?? []), ...getPrunedPeerIds()]);
+  }
+
+  refreshOpenStatistics?: () => void;
+
   private localStatisticsDeps(): LocalStatisticsDeps {
     return {
       apiBase: this.apiBase,
@@ -1740,6 +1750,7 @@ export class UIManager extends EventEmitter {
       t: (key) => this.t(key),
       tf: (key, values) => this.tf(key, values),
       myTalks: () => this.getMyTalks(),
+      excludedResponders: () => this.statisticsExcludedResponders(),
       readActivity: (talkIds, isOpen, show) => this.emit('needDashboardActivity', { talkIds, isOpen, show }),
     };
   }
@@ -2201,16 +2212,19 @@ export class UIManager extends EventEmitter {
     const entry = getMyTalk(talkId);
     const initialActivity = this.talkStatsMap[talkId];
     const owner = entry?.role === 'created' || entry?.role === 'copied';
-    const exchanges = readExchangesForTalk(talkId);
+    const readExchanges = () => {
+      const excluded = this.statisticsExcludedResponders();
+      return readExchangesForTalk(talkId).filter(({ peerId }) => !excluded.has(peerId));
+    };
+    const exchanges = readExchanges();
     const archived = !entry && exchanges.some((row) => row.direction !== 'received');
     const viewer = this.currentUserId;
     showSurveyStatisticsDialog({
       talkId,
       entry,
       exchanges,
-      readExchanges: () => readExchangesForTalk(talkId),
+      readExchanges,
       activity: initialActivity,
-      allowLegacyEmptyCohort: archived,
       readRevision: (versionId, show) => this.emit('needTalkResultRevision', { talkId, versionId, show }),
       onSeen: (stats) => { if (markRepliesReviewed(viewer, talkId, stats)) this.redrawTalksList(); },
       ...(owner || archived ? { readActivity: (isOpen, show) => {

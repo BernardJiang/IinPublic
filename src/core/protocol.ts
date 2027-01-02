@@ -12,6 +12,7 @@ import type { ExchangeRecord } from './exchanges';
 
 import type { CommittedResponse, ResponseCommitInput } from './response-commit';
 import type { Outcome, OutcomeRecord } from './device-graph/exchanged';
+import type { TalkOfferCoverage, TalkOfferCursor } from '../shared/talk-stats';
 
 import type { OwnTalksStatus } from './device-graph/sync/own-talks';
 import type { IncomingTalkClusterWire } from '../shared/peer-talk-delivery';
@@ -98,7 +99,8 @@ export type CoreRequest =
   | { name: 'graph.recordOutcome'; talkId: string; responderId: string; record: OutcomeRecord }
   | { name: 'graph.outcome'; talkId: string; responderId: string }
   /** Each answer to these Talks of mine: responder → outcome. */
-  | { name: 'graph.outcomes'; talkIds: string[] }
+  | { name: 'graph.outcomes'; talkIds: string[]; forStatistics?: boolean }
+  | { name: 'graph.talkOfferCoverage'; talkId: string; excludedPeers?: string[]; cursor?: TalkOfferCursor }
   /** Current response records, including locally observed receipt times where known. */
   | { name: 'graph.outcomeRecords'; talkIds: string[] }
   | { name: 'graph.outcomeRecordsFor'; talkId: string; responderIds: string[] }
@@ -177,6 +179,7 @@ export type CoreResponse<R extends CoreRequest> =
                           : R extends { name: 'graph.recordOutcome' } ? { ok: boolean }
                           : R extends { name: 'graph.outcome' } ? OutcomeRecord | null
                           : R extends { name: 'graph.outcomes' } ? Record<string, Record<string, Outcome>>
+                          : R extends { name: 'graph.talkOfferCoverage' } ? TalkOfferCoverage | { retracted: true } | null
                           : R extends { name: 'graph.outcomeRecords' } ? Record<string, Record<string, OutcomeRecord>>
                           : R extends { name: 'graph.outcomeRecordsFor' } ? Record<string, OutcomeRecord>
                           : R extends { name: 'graph.placeVisitTimes' } ? Record<string, number>

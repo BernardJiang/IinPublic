@@ -3058,9 +3058,11 @@ Keep the existing discovery eligibility and paging rules when ordering Nearby pe
   review uses local receipt instants. An excluded branch reduces the completion denominator only
   with evidence from the retained reply. Missing identities, revision labels and receipt times
   remain visible as coverage gaps.
-- [ ] Add delivery-denominator figures once the device can establish the eligible recipient cohort
-  from acknowledgements and offer history. Define how recipient and answer counts change after
-  retraction, contact pruning and rebuilding older histories.
+- [x] Show delivery coverage for the current revision in Results. Count each retained, eligible
+  offer once and confirm it when the local peer log holds the verified acknowledgement for that
+  offer's entry. Show a reply rate when the acknowledged offers cover the recorded cohort and every
+  current-revision reply belongs to it. Older offers without positions, missing acknowledgements
+  and unknown reply revisions leave the rate unavailable.
 - [x] Wire the My Talks row to chart, filter, drill-down and export. Answer percentages use the
   number of respondents who answered that question. A multi-select reply can contribute one count
   to each option it chose. Branch completion excludes replies with evidence they could never
@@ -3078,7 +3080,24 @@ Keep the existing discovery eligibility and paging rules when ordering Nearby pe
   before broadening sharing or export.
 - [x] Qualify a **300-Talk, 500-peer** fixture on desktop. The reference test covers sparse and busy Talks, repeated peers, replay, stale edits, late replies, cleared replies, unknown receipt times, and reopening the outcome index. Separate tests cover a missing index write and rebuilding the most recent Place visit from retained events. The browser fixture checks the dashboard and the Results time filter through the local browser worker. Interactive reads request at most 50 Talk indexes at once, sample up to 200 receipt records, and continue in pages of up to 100.
   One desktop Chromium run displayed the dashboard in 80 ms, verified the details in 944 ms and applied the Results time filter in 6 ms. Browser storage estimates rose by about 0.6 MB during seeding. The in-memory reference run used 533 node reads for the busy Talk, 1,380 for all 300 Talks, and no writes while reading.
-- [ ] Extend qualification to the full block, retention and Talk-retraction flows, and agree on performance budgets. The desktop fixture is a baseline. Device performance and delivery-denominator qualification are still open.
+- [x] Extend desktop qualification to block, contact pruning and Talk retraction. A local block
+  or contact prune excludes that person from Results and Statistics. A Talk retraction removes
+  its live results even when the device retains details of past exchanges. Reply-detail retention
+  can leave a verified reply without an available breakdown. Results and Statistics label that
+  coverage gap. The phone-path answer deletion journey also passed through two embedded nodes.
+- [ ] Qualify the statistics and offer coverage on the packaged Android app and agree on
+  on-device performance budgets. Backfill older offer positions from retained pair logs where
+  possible. The 500-peer desktop fixture checked 100 recipients per request in at most 134 node
+  reads, with up to 16 receipt checks in flight and zero writes while reading.
+
+The delivery read uses the private `sync/sent/<talkId>` version map for eligible offers, indexed
+log positions under `ix/offer-position/<talkId>`, and locally verified acknowledgements under
+`ix/ack/<peer>`. An acknowledgement must match the captured entry number and hash. The query
+checks these sources on each page. A revision, decline or eligibility change invalidates an
+in-flight cursor. Rates describe tracked offers for the current revision. An acknowledgement
+proves that a peer applied the entry and does not indicate that a person opened the Talk. An
+acknowledgement available only for a later log entry leaves the earlier offer unconfirmed in this
+read path. Delivery evidence stays in the local graph.
 
 The review is complete when the metric contract, first screen and source paths are agreed, the
 scale baseline and current correctness gaps are recorded, and implementation work is split into

@@ -89,6 +89,24 @@ describe('DeviceGraphHostFacade', () => {
     });
   });
 
+  it('reads the retained receipt after the initial sample contained only blocked respondents', async () => {
+    const show = jest.fn();
+    const facade = new DeviceGraphHostFacade({
+      applyTabSnapshot: jest.fn(), excludedResponders: () => new Set(['blocked']),
+    });
+    const matching = { responseId: 'visible-answer', version: 1, talkVersionId: 'v2', receivedAt: '2026-12-14T12:00:00Z' };
+    facade.connect(async (request) => {
+      if (request.name === 'graph.outcomes') return { talk: { blocked: 'matched', visible: 'matched' } };
+      if (request.name === 'graph.outcomeRecords') return { talk: { blocked: { ...matching, responseId: 'hidden-answer' } } };
+      if (request.name === 'graph.outcomeRecordsFor') return { visible: matching };
+      return null;
+    });
+    await facade.dashboardActivity(['talk'], () => true, show);
+    await eventually(() => expect(show).toHaveBeenCalledWith({ talk: expect.objectContaining({
+      knownResponders: 1, unknownReceiptCount: 0, cohort: { visible: matching }, cohortPending: false,
+    }) }));
+  });
+
   it('continues bounded samples until later Talks and responders have been examined', async () => {
     const facade = new DeviceGraphHostFacade({ applyTabSnapshot: jest.fn() });
     const progress = jest.fn();

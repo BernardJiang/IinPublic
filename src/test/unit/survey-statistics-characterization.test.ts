@@ -14,6 +14,7 @@ import {
   buildSurveyFollowUpDraft,
   toSurveyByRegionCsv,
   toSurveySummaryCsv,
+  formatTalkOfferCoverage,
 } from '../../web/ui/survey-statistics-model';
 import { uiText, type UiTranslationKey } from '../../web/ui/ui-translations';
 
@@ -225,4 +226,18 @@ describe('survey-statistics characterization', () => {
       counter: 0,
     });
   });
+});
+
+it('reports a reply rate only when current replies and confirmed offers share a complete cohort', () => {
+  const delivery = { versionId: 'v2', offered: 2, confirmed: ['ann', 'ben'] };
+  const reply = { version: 1, responseId: 'reply', talkVersionId: 'v2' };
+  const activity = { offerCoverage: delivery, responses: 1, knownResponders: 1, matches: 1, ignores: 0, cohort: { ann: reply } };
+  const format = (key: UiTranslationKey, values: Record<string, string | number>) =>
+    Object.entries(values).reduce((label, [name, value]) => label.replace(`{${name}}`, String(value)), uiText('en', key));
+  expect(formatTalkOfferCoverage(activity, format)).toContain('1 replied (50%)');
+  expect(formatTalkOfferCoverage({ ...activity, cohort: { ann: { ...reply, talkVersionId: 'v1' } } }, format)).toContain('0 replied (0%)');
+  expect(formatTalkOfferCoverage({ ...activity, cohort: { ann: { ...reply, talkVersionId: '' } } }, format)).not.toContain('%');
+  expect(formatTalkOfferCoverage({ ...activity, cohort: { outsider: reply } }, format)).not.toContain('%');
+  expect(formatTalkOfferCoverage({ ...activity, offerCoverage: { ...delivery, confirmed: ['ann'] } }, format)).not.toContain('%');
+  expect(formatTalkOfferCoverage({ ...activity, cohortPending: true }, format)).not.toContain('%');
 });

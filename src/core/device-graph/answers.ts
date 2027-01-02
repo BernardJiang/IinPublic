@@ -658,11 +658,17 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
       device: string;
       mode: string;
       set: Record<string, AnswerSetEntry>;
+      talkVersionId?: string;
       replaces?: string;
       /** The offer log entry (`n` and hash) this answer replies to, linking the exchange's sides
        * (REQ-GRAPH-44). Stored flat: a graph node's values are scalars and links only. */
       reEntry?: { n: number; hash: string };
     }): Promise<boolean> {
+      if (params.talkVersionId) {
+        const version = await store.get(souls.event(params.talkVersionId));
+        if (!linkSoul(version?.rev) || (params.talkVersionId !== params.talkId
+          && linkSoul(version?.talk) !== souls.event(params.talkId))) return false;
+      }
       // My Talk's situations as the responder computed them (a Pair tag reads from their side), by
       // walking every answer path it allows; indexed under my own key for each question.
       const authorKeys = questionKeysOf(params.structure, 'author');
@@ -695,6 +701,7 @@ export function createAnswerGraph(store: NodeStore, ids: EventIds, options: { pr
         v, when: params.when, device: params.device, by: link(personSoul(prefix, params.byUser)),
         talk: link(souls.event(params.talkId)), gave: link(souls.answerSet(key)), mode: params.mode,
       };
+      if (params.talkVersionId) event.re = link(souls.event(params.talkVersionId));
       const replaces = await this.replacedHere(params.talkId, params.byUser, params.eventId, params.replaces);
       if (replaces) event.replaces = link(souls.event(replaces));
       if (params.reEntry) { event.reEntryN = params.reEntry.n; event.reEntryHash = params.reEntry.hash; }

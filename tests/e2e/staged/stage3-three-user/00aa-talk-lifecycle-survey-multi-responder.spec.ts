@@ -25,6 +25,9 @@ import {
 } from '../../helpers/talks-matching-browsers';
 import { makeSurveyTalk } from '../../talks-matching/lib/four-types-talks';
 import { openCurrentChatroom } from '../../helpers/chatroom-nav';
+import { clickAppBarAction } from '../../helpers/list-row-actions';
+import { toggleBlockOnPersonPage } from '../../helpers/peer-more';
+import { getCurrentUserId } from '../../helpers/reputation-e2e-helpers';
 
 const RUN_ID = 900401;
 const SURVEY_TITLE = `E2E FourTypes Survey ${RUN_ID}`;
@@ -182,6 +185,36 @@ test.describe('Talk lifecycle — survey multi-responder matrix (D4)', () => {
     await expect(
       pageBob.locator('#answers-content .answer-talk-item').filter({ hasText: 'Rate our service' }).first(),
     ).toBeVisible({ timeout: 30_000 });
+
+    const resultsLink = pageTom.locator(`.talk-list-item[data-talk-id="${created.talkId}"]`).getByTestId('talk-results-link');
+    await resultsLink.click();
+    const offered = pageTom.getByTestId('talk-results-offer-coverage');
+    await expect(offered).toContainText('2 of 2 recorded offers acknowledged', { timeout: 20_000 });
+    await expect(offered).toContainText('2 replied (100%)');
+    await pageTom.locator('#survey-stats-close-btn').click();
+
+    const bobId = await getCurrentUserId(pageBob);
+    await pageTom.locator('.nav-btn[data-view="contacts"]').click();
+    await pageTom.locator(`.contact-item[data-contact-user-id="${bobId}"]`).first().click();
+    await toggleBlockOnPersonPage(pageTom, 'block');
+    await pageTom.locator('.nav-btn[data-view="talks"]').click();
+    await clickAppBarAction(pageTom, 'talks-statistics-btn');
+    const stats = pageTom.getByTestId('stats-dashboard');
+    const surveyRow = stats.getByTestId('stats-talk-row').filter({ hasText: created.title });
+    await expect(surveyRow.locator('td').nth(1)).toHaveText('1');
+    await surveyRow.click();
+    await expect(offered).toContainText('1 of 1 recorded offers acknowledged');
+    await expect(offered).toContainText('1 replied (100%)');
+    await pageTom.locator('#survey-stats-close-btn').click();
+
+    await expect(surveyRow.locator('td').nth(1)).toHaveText('1');
+    // Retraction leaves the historical exchange details stored. The live dashboard must drop them.
+    await pageTom.evaluate(async (talkId) => {
+      const app = (window as any).__iinpublic_app.getApp();
+      await app.coreRequest({ name: 'graph.retract', talkId });
+      app.scheduleStatsViewsRefresh();
+    }, created.talkId);
+    await expect(surveyRow).toHaveCount(0);
 
     await afterAction();
   });

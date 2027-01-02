@@ -44,6 +44,21 @@ export function formatKnownTalkActivity(
   return stats.knownResponders > 0 ? [count, text('talksLatestReceivedUnknown')].join(' · ') : count;
 }
 
+export function formatTalkOfferCoverage(activity: TalkResultActivity | undefined, format: SurveyFormatText): string {
+  if (!activity?.offerCoverage?.offered) return '';
+  const delivery = activity.offerCoverage;
+  const confirmed = new Set(delivery.confirmed);
+  const coverage = format('talkResultsAcknowledgedOffers', { confirmed: confirmed.size, offered: delivery.offered });
+  const cohort = Object.entries(activity.cohort ?? {});
+  if (delivery.next || activity.cohortPending || confirmed.size !== delivery.offered || cohort.length !== activity.knownResponders
+    || cohort.some(([, record]) => !record.talkVersionId)) return coverage;
+  const responders = cohort.filter(([, record]) => record.talkVersionId === delivery.versionId);
+  if (responders.some(([peer]) => !confirmed.has(peer))) return coverage;
+  return coverage + ' · ' + format('talkResultsReachedReplyRate', {
+    answered: responders.length, rate: Math.round(100 * responders.length / confirmed.size),
+  });
+}
+
 type SurveyAnswerSource = {
   id?: string;
   text?: string;

@@ -173,6 +173,19 @@ export function createOwnTalks(options: { store: NodeStore; graph: DeviceGraph; 
       return liveTalkId(appId);
     },
 
+    /** Results also needs the stored tombstone for an app id that was mapped to a graph Talk. */
+    async recordedTalk(appId: string) {
+      await inFlight.get(appId);
+      const direct = await store.get(mineSoul(appId));
+      if (direct) return { talkId: appId, state: direct };
+      const copy = await store.get(copySoul(appId));
+      const target = linkSoul(copy?.talk);
+      if (!target?.startsWith(eventPrefix)) return undefined;
+      const talkId = target.slice(eventPrefix.length);
+      const state = await store.get(mineSoul(talkId));
+      return state ? { talkId, state } : undefined;
+    },
+
     /** The app's id for my graph Talk: the id it was copied from, else its own. */
     async appTalkId(talkId: string): Promise<string> {
       const mine = await store.get(mineSoul(talkId));

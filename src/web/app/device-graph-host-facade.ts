@@ -2,7 +2,7 @@ import type { CoreRequest } from '../../core/protocol';
 import type { GraphConversationMessage, GraphTabSnapshot } from '../../core/device-graph/sync/graph-host';
 import type { CoreRequester } from '../services/node-core-link';
 import type { CoreChangeSource } from '../../core/core-runtime';
-import type { TalkResultActivity, TalkStatsView } from '../../shared/talk-stats';
+import type { TalkOfferCursor, TalkResultActivity, TalkStatsView } from '../../shared/talk-stats';
 import { noteFailedWrite } from '../services/storage-full';
 import type { OutcomeRecord } from '../../core/device-graph/exchanged';
 
@@ -22,6 +22,7 @@ function observeReceipt(stats: TalkStatsView, responderId: string, record: Outco
 export interface DeviceGraphHostFacadePorts {
   applyTabSnapshot(snapshot: GraphTabSnapshot): void;
   onHostReset?(): void;
+  excludedResponders?(): ReadonlySet<string>;
   log?(message: string, error?: unknown): void;
   repeatGapMs?: number;
 }
@@ -88,8 +89,39 @@ export class DeviceGraphHostFacade {
   ): Promise<void> {
     const requester = this.requester;
     const isCurrent = () => isOpen() && requester === this.requester;
-    const stats = await this.readTalkStats([talkId], isCurrent, (page) => show(page[talkId]), true);
-    if (stats && isCurrent()) show(stats[talkId]);
+    const coverage = requester && this.readOfferCoverage(requester, talkId, isCurrent);
+    const publish = async (activity: TalkResultActivity | undefined): Promise<void> => {
+      const delivery = await coverage;
+      if (!isCurrent()) return;
+      if (delivery && 'retracted' in delivery && delivery.retracted) {
+        show({ responses: 0, matches: 0, ignores: 0, knownResponders: 0, cohort: {} });
+      } else if (activity && delivery && 'versionId' in delivery && Array.isArray(delivery.confirmed)) {
+        show({ ...activity, offerCoverage: delivery });
+      } else show(activity);
+    };
+    const stats = await this.readTalkStats([talkId], isCurrent, (page) => { void publish(page[talkId]); }, true);
+    if (stats) await publish(stats[talkId]);
+  }
+
+  private async readOfferCoverage(request: CoreRequester, talkId: string, isCurrent: () => boolean) {
+    const excludedPeers = [...(this.ports.excludedResponders?.() ?? [])];
+    const read = (cursor?: TalkOfferCursor) => request({
+      name: 'graph.talkOfferCoverage', talkId, excludedPeers, ...(cursor ? { cursor } : {}),
+    }).catch(() => null);
+    const first = await read();
+    if (!first || !('versionId' in first) || !first.next || !Array.isArray(first.confirmed)) return first;
+    const confirmed = new Set(first.confirmed);
+    let cursor = first.next;
+    // Each request checks up to 100 receipts. Bound work even when a public Talk reaches a crowd.
+    for (let page = 1; page < 20 && isCurrent(); page += 1) {
+      const next = await read(cursor);
+      if (next && 'retracted' in next) return next;
+      if (!next || next.versionId !== first.versionId) return first;
+      for (const peer of next.confirmed) confirmed.add(peer);
+      if (!next.next) return { versionId: first.versionId, offered: first.offered, confirmed: [...confirmed] };
+      cursor = next.next;
+    }
+    return { ...first, confirmed: [...confirmed], next: cursor };
   }
 
   async dashboardActivity(
@@ -118,11 +150,15 @@ export class DeviceGraphHostFacade {
     const outcomes: Record<string, Record<string, string>> = {};
     if (requester) {
       for (let offset = 0; offset < talkIds.length && isCurrent(); offset += 50) {
-        try { Object.assign(outcomes, await requester({ name: 'graph.outcomes', talkIds: talkIds.slice(offset, offset + 50) })); }
+        try { Object.assign(outcomes, await requester({ name: 'graph.outcomes', talkIds: talkIds.slice(offset, offset + 50), forStatistics: true })); }
         catch (error) { this.ports.log?.('[graph] Talk stats read failed', error); }
       }
     }
     if (!isCurrent()) return null;
+    const excluded = this.ports.excludedResponders?.();
+    if (excluded?.size) for (const [id, rows] of Object.entries(outcomes)) {
+      outcomes[id] = Object.fromEntries(Object.entries(rows).filter(([peer]) => !excluded.has(peer)));
+    }
     let records: Record<string, Record<string, OutcomeRecord>> | null = null;
     const answeredIds = talkIds.filter((talkId) => Object.keys(outcomes[talkId] ?? {}).length > 0);
     if (requester && answeredIds.length) {
@@ -151,7 +187,7 @@ export class DeviceGraphHostFacade {
     // Continue incomplete samples in bounded pages, without delaying the first render. Each
     // update retains the incomplete label until every responder's record has been examined.
     const pending = records && requester && onProgress
-      ? answeredIds.filter((id) => Object.keys(records?.[id] ?? {}).length < Object.keys(outcomes[id] ?? {}).length)
+      ? answeredIds.filter((id) => Object.keys(outcomes[id] ?? {}).some((peer) => !Object.prototype.hasOwnProperty.call(records?.[id] ?? {}, peer)))
       : [];
     if (pending.length && requester && onProgress) {
       setTimeout(() => {
