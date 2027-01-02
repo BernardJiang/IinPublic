@@ -303,7 +303,12 @@ PLAT-1 has started in the simulator. The hardware and access for later work are 
 - [ ] **PLAT-2 — iPhone key storage (OPEN-26).** The app restored the same Keychain identity on
   both iOS simulators after relaunch. Physical iOS qualification and external review are open.
   Windows and Linux need a reviewed key store.
-- [ ] **PLAT-3 — iPhone ↔ Android without internet (OPEN-22).** Test Apple Wi-Fi Aware on real phones.
+- [ ] **PLAT-11 — iPhone ↔ iPhone without internet.** Comes before PLAT-3. Two real iPhones, no router: find each other
+  over Apple's direct Wi-Fi (`includePeerToPeer` in `AppleConnectivityBridge.swift`, started but never tried on real
+  phones), then Talk, match and chat. We expect no pairing here; check that first.
+- [ ] **PLAT-3 — iPhone ↔ Android without internet (OPEN-22). Deferred until PLAT-11 works (owner, 2027-01-01).** Wi-Fi Aware
+  is the only direct Wi-Fi both could share. For people who know each other only: Apple wants two devices paired on the
+  screen first. [Findings and steps](FEATURE-TODO.md#feature-open-22).
 - [ ] **PLAT-4 — Official-app proof on iPhone (iOS part of [WP7](FEATURE-TODO.md#feature-wp7)).**
 - [ ] **PLAT-5 — Windows app (OPEN-07).** Sign the installer and the installed program.
 - [ ] **PLAT-6 — macOS and Windows releases.** Builds and checks are paused; browser and Android come first.

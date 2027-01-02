@@ -59,7 +59,7 @@ means the numbered list of 2026-12-06.
 ### iOS and other platforms
 
 - **[iPhone app and coverage (OPEN-21)](#feature-open-21) — Started in the simulator.** Build and qualify the iOS shell with clean-profile automation.
-- **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred.** Prototype and verify supported iPhone–Android discovery and data paths on physical devices.
+- **[Apple Wi-Fi Aware (OPEN-22)](#feature-open-22) — Deferred until iPhone ↔ iPhone works.** iPhone–Android links without internet, for contacts only.
 - **[React Native / Expo (DEFERRED-10)](#feature-deferred-10) — Deferred.** Consider native presentation only with a separate owner, budget and migration plan.
 
 ## Recommended feature experiments after stabilization
@@ -315,9 +315,27 @@ These issues remain deferred until explicitly promoted and their prerequisites a
   matrix when the hardware is available.
 
 <a id="feature-open-22"></a>
-- [ ] **OPEN-22 — Prototype and verify Apple Wi-Fi Aware (deferred).** On supported physical
-  devices, test discovery and data paths in both iPhone→Android and Android→iPhone directions,
-  plus same-LAN iOS↔Android Gun convergence.
+- [ ] **OPEN-22 — Prototype and verify Apple Wi-Fi Aware. Deferred until iPhone ↔ iPhone works without internet
+  (PLAT-11; owner, 2027-01-01).**
+  **Found out 2027-01-01:**
+  - Apple: iPhone 12 and later with iOS 26. An app may connect to *paired* devices only; people pair on the screen of both
+    phones ([Apple](https://developer.apple.com/documentation/wifiaware/building-peer-to-peer-apps)). So it can serve
+    contacts, not strangers and not a chatbot that meets hundreds of people.
+  - iPhone ↔ Android: no report of a working data connection found. In
+    [Apple's forum](https://developer.apple.com/forums/thread/790195) (posts read up to September 2025) pairing sometimes
+    succeeded, but the iPhone did not answer the request for a data path.
+  - Android: needs Wi-Fi Aware *pairing* (Android 14, `isAwarePairingSupported()`), which many phones lack. One developer saw
+    it on a Galaxy S25, not on Pixel 9 or Xiaomi 14. None of our five test phones has Wi-Fi Aware at all.
+  - Two Android phones need no pairing, but there Wi-Fi Direct already does the work. Some phones cannot do both at once.
+  - Our `WifiAwareConnectivityProvider.kt` is never started and not finished: each side makes up its own passphrase, and a
+    network never becomes an address.
+  - Open: whether Apple's free developer account may use it (the `com.apple.developer.wifi-aware` entitlement).
+
+  **Steps:** (1) a small test app that only pairs an iPhone and an Android phone and sends data both ways; stop here if that
+  fails. Buy no Android phone before this step. (2) If it works: a menu item on a contact, `⋯` in the top bar, pairs the two
+  phones; from then on the app takes this link by itself when it is the best free one, with the same signed greeting as every
+  other link. (3) Same-LAN iPhone ↔ Android Gun convergence, which needs no Wi-Fi Aware.
+  For strangers the candidate is Bluetooth (OPEN-23): slow, but Talks are small.
 
 <a id="feature-open-23"></a>
 - [ ] **OPEN-23 — Prototype BLE discovery and route upgrade (deferred).** Measure throughput,
