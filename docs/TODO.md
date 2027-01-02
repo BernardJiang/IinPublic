@@ -98,7 +98,6 @@ deferred items wait until the owner promotes them. Inside a category the most im
 ### Coverage
 
 - [ ] **TEST-2 — Real-phone gaps** ([journey table](testing/journey-coverage.md)):
-  - [ ] Spec 39 now asks the node whether a background Talk arrived (Codex): run it once on the phones.
   - [ ] Keystore failure and retry on a packaged build. Low storage is covered by `phone-path/53` ([BUG-67](completed.md#bug-67)), not by a real full phone.
 - [ ] **TEST-3 — Runs that need the owner:** walk and transit (OPEN-81), at least six unplugged hours with the screen off plus one
   active hour (OPEN-76). [Steps](OWNER-TODO.md#open-81-g7--walk-and-transit-field-qualification)

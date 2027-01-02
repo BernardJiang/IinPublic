@@ -2,6 +2,11 @@
 
 Last updated 2027-01-01
 
+<a id="background-talk-2027-01-01"></a>
+## 2027-01-01 — A Talk reaches a phone whose app is in the background (TEST-2)
+
+- Spec 39 asks the phone's node itself now, and ran for the first time: with the app two minutes in the background on the M10 (Android 16), a Talk from the C10 was there after 0.35 s, over the hub's link only. With both apps open 1.6 to 3.2 s until it shows.
+
 <a id="bug-68"></a>
 ## 2027-01-01 — A full phone can be erased (BUG-68, 1.0.547, not released)
 
