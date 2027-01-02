@@ -3,6 +3,7 @@ import type { GraphConversationMessage, GraphTabSnapshot } from '../../core/devi
 import type { CoreRequester } from '../services/node-core-link';
 import type { CoreChangeSource } from '../../core/core-runtime';
 import type { TalkResultActivity, TalkStatsView } from '../../shared/talk-stats';
+import { noteFailedWrite } from '../services/storage-full';
 import type { OutcomeRecord } from '../../core/device-graph/exchanged';
 
 function observeReceipt(stats: TalkStatsView, responderId: string, record: OutcomeRecord): boolean {
@@ -57,7 +58,7 @@ export class DeviceGraphHostFacade {
       return;
     }
     try { await requester(request); }
-    catch (error) { this.ports.log?.(`[delivery] device core write failed: ${request.name}`, error); }
+    catch (error) { this.ports.log?.(`[delivery] device core write failed: ${request.name}`, error); noteFailedWrite(error); }
   }
 
   async conversationMessages(conversationId: string, limit = 200): Promise<GraphConversationMessage[]> {

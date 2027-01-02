@@ -15,6 +15,8 @@
  * reported written. So a journal line is confirmed only once it is forced to the disk (1-12 ms on the
  * test phones, 2026-12-24; writes that arrive meanwhile share the next one), and Radisk's own files are
  * forced too before the journal lines they replace go (`opt.sync`, scripts/patch-gun-radix.js).
+ *
+ * What a full disk refused stays in memory and is saved as soon as there is room (BUG-67, 2027-01-01).
  */
 import fs from 'fs';
 import path from 'path';
@@ -29,6 +31,11 @@ type Line = { text: string; written: (segment: Segment | undefined) => void };
 const SEGMENT_MS = 2_000;
 /** A file whose replay never finished (the process died in it) is given up after this many starts. */
 const MAX_REPLAYS = 3;
+/** How often refused records are tried again, and the free space it takes: Radisk writes files of up to 1 MB. */
+const RETRY_MS = 10_000;
+const ROOM_BYTES = 5_000_000;
+/** More refused records than this are not kept; the oldest go first. */
+const MAX_HELD = 20_000;
 /** Radisk's gathering time while it takes back what a killed process left. */
 const REPLAY_FLUSH_MS = 10;
 
@@ -51,7 +58,7 @@ export function radiskJournal(file: string): RadiskWriteJournal | undefined {
 }
 
 /** `opt` is the options object `rad` was made with: Radisk reads `opt.until` at each write. */
-export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir: string, log: (message: string) => void): RadiskWriteJournal {
+export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir: string, log: (message: string) => void, retryMs = RETRY_MS): RadiskWriteJournal {
   let current: Segment | undefined;
   let waiting: Line[] = [];
   let writing = false;
@@ -115,12 +122,45 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
     });
   };
 
+  // --- what the disk refused ---
+  const held = new Map<string, unknown>();
+  let heldTimer: ReturnType<typeof setTimeout> | undefined;
+  let era = 0; // an erase ends it: what was written before must not come back
+  const writtenAt = (data: unknown): number => Number((data as { '>'?: unknown } | undefined)?.['>']) || 0;
+  const room = (): boolean => {
+    try {
+      const disk = fs.statfsSync(path.dirname(dir));
+      return disk.bavail * disk.bsize > ROOM_BYTES;
+    } catch { return true; } // not known: the write itself will tell
+  };
+  const tryHeldLater = (): void => {
+    if (heldTimer || held.size === 0) return;
+    heldTimer = setTimeout(() => {
+      heldTimer = undefined;
+      if (room()) {
+        const records = [...held];
+        held.clear();
+        for (const [key, data] of records) save(key, data, undefined, []);
+      }
+      tryHeldLater();
+    }, retryMs);
+    heldTimer.unref?.();
+  };
+  const hold = (key: string, data: unknown): void => {
+    if (held.has(key) && writtenAt(held.get(key)) > writtenAt(data)) return;
+    held.delete(key);
+    held.set(key, data);
+    if (held.size > MAX_HELD) held.delete(held.keys().next().value!);
+    tryHeldLater();
+  };
+
   const save = (key: string, data: unknown, cb: Done | undefined, rest: unknown[]): void => {
     let answered = false;
     const answer: Done = (error, ok) => { if (!answered) { answered = true; cb?.(error, ok); } };
     let segment: Segment | undefined;
     let journaled = false;
     let stored: { error?: unknown } | undefined;
+    const began = era;
     unsettled += 1;
     const settle = (): void => {
       if (!segment || !stored) return;
@@ -144,7 +184,10 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
     rad(key, data, (error: unknown, ok: unknown) => {
       if (stored) return;
       stored = { error };
-      if (error) log(`[journal] Radisk could not store a record: ${String(error)}`);
+      if (error) {
+        log(`[journal] Radisk could not store a record: ${String(error)}`);
+        if (began === era) hold(key, data);
+      }
       // Not in the journal (or not yet): Radisk's own answer counts, as it always did.
       if (!journaled) answer(error, ok);
       settle();
@@ -169,7 +212,11 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
     const done = (): void => {
       if ((left -= 1) > 0) return;
       opt.until = flushMs;
-      for (const { file, failed } of files) if (!failed) try { fs.unlinkSync(file); } catch { /* already gone */ }
+      // Refused, as on a full disk: kept, and this start does not count. It counted until 1.0.545, and the
+      // fourth start of a full phone deleted what it had confirmed (BUG-66).
+      for (const { file, failed } of files) {
+        try { if (failed) fs.renameSync(file, file.replace(/\.\d+\.log$/, '.0.log')); else fs.unlinkSync(file); } catch { /* already gone */ }
+      }
       const reads = heldReads ?? [];
       heldReads = undefined;
       for (const read of reads) read();
@@ -208,7 +255,7 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
         rad(record[0], record[1], (error: unknown) => {
           if (once) return;
           once = true;
-          if (error) entry.failed = true;
+          if (error) { entry.failed = true; hold(record[0], record[1]); }
           done();
         });
       }
@@ -233,6 +280,8 @@ export function journalRadisk(rad: any, opt: { until?: number | undefined }, dir
       idle.push(done);
     }),
     wipe: async () => {
+      era += 1;
+      held.clear();
       // Never close a file that is being written: its number could already belong to another one.
       while (writing) await new Promise((resolve) => setTimeout(resolve, 5));
       // Records still on their way to Radisk no longer count on a file.

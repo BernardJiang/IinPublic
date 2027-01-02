@@ -764,6 +764,9 @@ try {
       // `finish-` matches every phone's). Dependencies on jobs left out are dropped. For reproducing a
       // sweep-only failure in minutes; never set by the release.
       if (only.length) {
+        // `core` for `core-` was skipped without a word, and the run said that everything had passed (2027-01-01).
+        const unknown = only.filter((id) => !jobs.some((job) => job.id === id || (id.endsWith('-') && job.id.startsWith(id))));
+        if (unknown.length) throw new Error(`ANDROID_SWEEP_ONLY: no such job: ${unknown.join(', ')} (one per phone: with a dash at the end, finish-; core- needs --with-core). Jobs: ${jobs.map((job) => job.id).join(', ')}`);
         const keep = jobs.filter((job) => includesJob(job.id));
         const kept = new Set(keep.map((job) => job.id));
         for (const job of keep) {

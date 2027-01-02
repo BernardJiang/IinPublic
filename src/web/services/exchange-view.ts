@@ -12,6 +12,7 @@
  *   a small localStorage list of unsaved writes, sent again at the next start.
  */
 import { forgetLocalReads, readLocal } from './local-read-scope';
+import { noteFailedWrite } from './storage-full';
 import { exchangeKey, type ExchangeRecord } from '../../core/exchanges';
 
 export type ExchangeCoreLink = {
@@ -91,12 +92,12 @@ function save(batch: ExchangeRecord[]): void {
       if (JSON.stringify(still[key]) === JSON.stringify(record)) delete still[key];
     }
     writeUnsaved(still);
-  }).catch((error) => console.warn('[exchanges] core write failed (kept as unsaved):', error));
+  }).catch((error) => { console.warn('[exchanges] core write failed (kept as unsaved):', error); noteFailedWrite(error); });
 }
 
 function send(write: (link: ExchangeCoreLink) => Promise<unknown>): void {
   if (!core) return;
-  write(core).catch((error) => console.warn('[exchanges] core write failed (kept in the view):', error));
+  write(core).catch((error) => { console.warn('[exchanges] core write failed (kept in the view):', error); noteFailedWrite(error); });
 }
 
 /** Imports an old-style localStorage blob, if one is present, and removes it. */

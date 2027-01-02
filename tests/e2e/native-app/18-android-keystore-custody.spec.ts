@@ -211,8 +211,11 @@ for (const serial of SERIALS) {
         await openEraseDevice(user.window);
         await user.window.getByTestId('erase-choice-all').check();
         await user.window.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
-        await user.window.locator('[data-testid="erase-device-btn"]').click();
-        await user.window.waitForLoadState('load').catch(() => {});
+        // The app first takes my record off the server (up to 3 s, BUG-65): until the new page is there, the old key is too.
+        await Promise.all([
+          user.window.waitForEvent('framenavigated', { predicate: (frame) => frame === user!.window.mainFrame(), timeout: 60_000 }),
+          user.window.locator('[data-testid="erase-device-btn"]').click(),
+        ]);
         await expect.poll(async () => (await readBridge(user!))?.read?.pair?.pub ?? null, { timeout: 60_000 }).not.toBeNull();
         const afterErasePair = (await readBridge(user))!.read.pair;
         expect(afterErasePair.pub).not.toBe(originalPair.pub);

@@ -19,6 +19,25 @@ function hideGlobal(name) {
 
 hideGlobal('crypto');
 
+// A full disk (phone-path/53): while the file E2E_FULL_DISK_WHILE exists, every write is refused, as Android does.
+const fullWhile = process.env.E2E_FULL_DISK_WHILE;
+if (fullWhile) {
+  const fs = require('fs');
+  const isFull = () => fs.existsSync(fullWhile);
+  const noSpace = (call) => Object.assign(new Error(`ENOSPC: no space left on device, ${call}`), { code: 'ENOSPC', syscall: call });
+  const writes = { openSync: (flags) => /[wa]/.test(String(flags ?? 'r')), writeFileSync: () => true, appendFileSync: () => true };
+  for (const [name, applies] of Object.entries(writes)) {
+    const real = fs[name];
+    fs[name] = (file, second, ...rest) => { if (applies(second) && isFull()) throw noSpace(name); return real(file, second, ...rest); };
+  }
+  for (const name of ['writeFile', 'appendFile']) {
+    const real = fs[name];
+    fs[name] = (...args) => (isFull() ? setImmediate(args[args.length - 1], noSpace(name)) : real(...args));
+  }
+  const statfsSync = fs.statfsSync;
+  fs.statfsSync = (...args) => (isFull() ? { ...statfsSync(...args), bavail: 0, bfree: 0 } : statfsSync(...args));
+}
+
 if (process.env.E2E_PHONE_RUNTIME_QUIET !== '1') {
   // eslint-disable-next-line no-console
   console.log(`[e2e-phone-runtime] globalThis.crypto hidden (typeof crypto = ${typeof globalThis.crypto})`);

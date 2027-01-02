@@ -133,7 +133,11 @@ test.describe('mutual direct identity linking', () => {
       );
       await b.page.getByTestId('erase-choice-all').check();
       await b.page.locator('[data-testid="erase-confirm-input"]').fill('ERASE');
-      await b.page.locator('[data-testid="erase-device-btn"]').click();
+      // Until the new page is there the old key is too: the app first takes my record off the server (BUG-65).
+      await Promise.all([
+        b.page.waitForEvent('framenavigated', { predicate: (frame) => frame === b.page.mainFrame(), timeout: 30_000 }),
+        b.page.locator('[data-testid="erase-device-btn"]').click(),
+      ]);
       await b.page.waitForLoadState('load');
       await afterLoad();
       await expect.poll(

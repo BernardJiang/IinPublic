@@ -266,6 +266,11 @@ the interrupted file, the match while away with the Back key, and the two walks.
 `ANDROID_SWEEP_ONLY`, each still runs by itself. Starter tags (43) stay alone: they count what two people have
 in common, so nobody may have met before.
 
+**Only some jobs.** `ANDROID_SWEEP_ONLY=id,id` runs the named jobs. Jobs that exist once per phone end with a dash:
+`finish-` is the permission test on every phone, `core-` the unit tests (they also need `--with-core`). A name that
+matches nothing stops the run with the list of names. Until 2027-01-01 it was skipped without a word, and the run said
+that everything had passed.
+
 **No waiting for the app's own long timers.** What only happens every 5 minutes or once a minute is asked for:
 `__iinpublic_peer_test().aliveCheckNow()` (who on my Nearby list is still there) and the mailbox watcher's own
 alarm, which debug builds take from adb (`letWatcherLook` in spec 48). The real periods are still checked: the five minutes in

@@ -302,6 +302,7 @@ import { AppLifecycleRuntime } from './app-lifecycle-runtime';
 import { DeviceGraphRuntime } from './device-graph-runtime';
 import { DEVICE_LOCAL_CACHED_USER_PATH, StartupSessionRuntime, userFields, withChangesSince } from './startup-session-runtime';
 import { TechSupportRuntime } from './tech-support-runtime';
+import { onStorageFull } from '../services/storage-full';
 
 /** Private records that held Talk bodies before the device graph (erased, never read): the SEA
  *  Talk copies (authored, received, their index) and the incoming rows envelope. */
@@ -1274,6 +1275,7 @@ export class IinPublicApp {
       notificationsMuted: () => this.uiManager.isSupportNotificationsMuted(),
       notify: (message) => this.uiManager.showNotification(message, 'info'),
     });
+    onStorageFull(() => this.uiManager.showNotification(this.uiText('storageFull'), 'error'));
     this.deviceGraphHost = new DeviceGraphHostFacade({
       onHostReset: () => { this.durableDelivery.resetCapabilities(this.nearbyRuntime); if (this.graphLinks) { this.graphLinks.stop(); void this.startGraphLinks(); } },
       applyTabSnapshot: (snapshot) => {

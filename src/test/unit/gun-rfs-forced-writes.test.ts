@@ -69,4 +69,25 @@ describe("Radisk's files on disk", () => {
     expect(result.answers).toEqual(Array(15).fill('ok'));
     expect(result.after).toEqual(['f0 v2', 'f7 v4', 'f11 v1']);
   });
+
+  // BUG-66 (2027-01-01): on a full phone each refused write left its half-written copy until the next start.
+  it('leave nothing behind when the disk refuses one, and the next write goes through', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'iinpublic-rfs-'));
+    const script = `
+const fs = require('fs'); const dir = process.argv[process.argv.length - 1]; const say = console.log; console.log = () => {};
+const Store = require('gun/lib/rfs'); const writeFile = fs.writeFile; let full = true;
+fs.writeFile = (file, data, options, cb) => writeFile(file, full ? data.slice(0, 2) : data, options, (error) => cb(full ? Object.assign(new Error('no space'), { code: 'ENOSPC' }) : error));
+const store = Store({ file: dir + '/radata', sync: true, log() {} });
+const put = (data) => new Promise((done) => store.put('f', data, (error) => done(error ? error.code : 'ok')));
+(async () => {
+  const refused = [await put('one'), await put('two')];
+  await new Promise((done) => setTimeout(done, 100));
+  const left = fs.readdirSync(dir); full = false;
+  say(JSON.stringify({ refused, left, then: await put('three'), file: fs.readFileSync(dir + '/radata/f', 'utf8') }));
+})();`;
+    const out = await new Promise<string>((resolve, reject) => execFile(process.execPath, ['-e', script, '--', dir], { cwd: ROOT, timeout: 30_000 },
+      (error, stdout) => (error ? reject(error) : resolve(stdout))));
+    fs.rmSync(dir, { recursive: true, force: true });
+    expect(JSON.parse(out.trim().split('\n').pop()!)).toEqual({ refused: ['ENOSPC', 'ENOSPC'], left: ['radata'], then: 'ok', file: 'three' });
+  });
 });

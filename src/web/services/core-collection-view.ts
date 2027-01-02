@@ -11,6 +11,7 @@
  *   again at the next start; while listed it wins over the core's copy.
  */
 import { forgetLocalReads, readLocal } from './local-read-scope';
+import { noteFailedWrite } from './storage-full';
 import type { CoreCollection } from '../../core/collections';
 
 export type CollectionCoreLink = {
@@ -246,7 +247,7 @@ export class CoreCollectionView<T> {
         if (JSON.stringify(this.localUnconfirmed.get(key)) === JSON.stringify(value)) this.localUnconfirmed.delete(key);
       }
       this.writeUnsaved(still);
-    }).catch((error) => console.warn(`[${this.collection}] core write failed (kept as unsaved):`, error));
+    }).catch((error) => { console.warn(`[${this.collection}] core write failed (kept as unsaved):`, error); noteFailedWrite(error); });
     this.pending.add(write);
     void write.finally(() => this.pending.delete(write));
   }

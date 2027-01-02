@@ -114,11 +114,11 @@ describe('the journal itself', () => {
   type Saved = { key: string; data: any; cb: (error?: unknown, ok?: unknown) => void };
   const at = path.join(dir, 'radata-journal');
   const until = async (ready: () => boolean): Promise<void> => { for (let i = 0; i < 400 && !ready(); i += 1) await new Promise((r) => setTimeout(r, 5)); expect(ready()).toBe(true); };
-  const open = () => {
+  const open = (retryMs?: number) => {
     const saves: Saved[] = []; const reads: string[] = [];
     const rad = (key: string, data: any, cb: any) => { if (typeof data === 'function') { reads.push(key); data(); } else saves.push({ key, data, cb }); };
     const log: string[] = [];
-    const journal: RadiskWriteJournal = journalRadisk(rad, { until: 1000 }, at, (line) => log.push(line));
+    const journal: RadiskWriteJournal = journalRadisk(rad, { until: 1000 }, at, (line) => log.push(line), retryMs);
     return { saves, reads, log, journal };
   };
 
@@ -181,6 +181,57 @@ describe('the journal itself', () => {
     second.saves[0]!.cb(undefined, 1);
     expect(second.reads).toEqual(['a']);
     expect(files()).toEqual([]);
+  });
+
+  // BUG-66 (2027-01-01): each start of a full phone counted as a failed one, and the fourth deleted the file.
+  it('keeps what it confirmed through any number of starts on a full disk', async () => {
+    const first = open();
+    let acked = false;
+    first.journal.rad('a', { ':': 'x', '>': 5 }, () => { acked = true; });
+    await until(() => acked);
+    first.saves[0]!.cb('disk full');
+    for (let i = 0; i < 6; i += 1) {
+      const start = open();
+      expect(start.saves.map(({ key }) => key)).toEqual(['a']);
+      start.saves[0]!.cb('disk full');
+      expect(files()).toHaveLength(1);
+    }
+    const room = open();
+    room.saves[0]!.cb(undefined, 1);
+    expect(files()).toEqual([]);
+  });
+
+  // BUG-67 (2027-01-01): my own message sent from a full phone showed as sent and was gone after a restart.
+  it('saves what the disk refused as soon as it takes it, the newest value only', async () => {
+    fs.writeFileSync(at, 'not a folder'); // the journal cannot be written either
+    const { saves, journal } = open(20);
+    const acks: unknown[] = [];
+    journal.rad('a', { ':': 'old', '>': 1 }, (error: unknown) => acks.push(error));
+    journal.rad('a', { ':': 'new', '>': 2 }, (error: unknown) => acks.push(error));
+    await new Promise((r) => setTimeout(r, 20));
+    saves[1]!.cb('disk full'); saves[0]!.cb('disk full');
+    expect(acks).toEqual(['disk full', 'disk full']);
+    await until(() => saves.length === 3);
+    expect(saves[2]!.data).toEqual({ ':': 'new', '>': 2 });
+    saves[2]!.cb('disk full'); // still full
+    fs.unlinkSync(at);
+    await until(() => saves.length === 4);
+    saves[3]!.cb(undefined, 1);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(saves).toHaveLength(4);
+    expect(acks).toHaveLength(2);
+  });
+
+  it('an erase also forgets what the disk refused', async () => {
+    const { saves, journal } = open(20);
+    journal.rad('a', { ':': 'x', '>': 1 }, () => undefined);
+    journal.rad('b', { ':': 'y', '>': 1 }, () => undefined);
+    await until(() => files().length === 1);
+    saves[0]!.cb('disk full');
+    await journal.wipe();
+    saves[1]!.cb('disk full'); // its answer comes after the erase
+    await new Promise((r) => setTimeout(r, 80));
+    expect(saves).toHaveLength(2);
   });
 
   it('gives up on a file whose replay never finishes', async () => {

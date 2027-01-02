@@ -2,6 +2,28 @@
 
 Last updated 2027-01-01
 
+<a id="bug-66"></a>
+## 2027-01-01 — A full phone no longer deletes what it had saved (BUG-66, 1.0.546, not released)
+
+- The app writes each record to a small file first, and keeps that file until the big store has it. A file the store could not take at three starts was deleted at the fourth. Meant for a start that crashes; but on a full phone every start ends that way.
+- On a 16 MB test disk with 700 KB left, **544 of 1,260 confirmed records were gone after the fourth start.** Now none, after five.
+- Each refused write also left its half-written copy, up to 1 MB, until the next start. It goes at once now.
+- Tests: `radisk-write-journal.test.ts` and `gun-rfs-forced-writes.test.ts`. Both fail without the fix. In all released versions since 1.0.396.
+
+<a id="bug-67"></a>
+## 2027-01-01 — A full phone says so, and saves later what it could not (BUG-67, 1.0.546, not released)
+
+- On a full phone everything looked normal: my message showed as sent and reached the other person. After a restart it was missing on my own phone. Messages from others came again, because their apps repeat what was not confirmed.
+- Now what the disk refused stays in memory (up to 20,000 records) and is saved within ten seconds once 5 MB are free, without a restart. Erasing clears that too. If the app ends before there is space, it is still lost, so the app says it: "No storage space left on this device. Free some space, or what you write now may be lost." (once in ten minutes, English and Chinese).
+- Left: started again while still full, the app does not show the newest records until there is space. They are not lost.
+- Tests: `phone-path/53` (fails without the fix), four unit tests. In a browser only the notice applies, and nobody has tried it with a full disk there.
+
+<a id="test-16"></a>
+## 2027-01-01 — A phone run with a wrong job name stops (TEST-16)
+
+- `ANDROID_SWEEP_ONLY=core` ran nothing for that name (it has to be `core-`, with `--with-core`) and still ended with "failures: none". Now an unknown name stops the run and the message lists the right ones. The release runs all jobs and never used this.
+- The phone's test of "Erase everything" (`native-app/18`) and the web's (`stage2/73`) compared the keys before the new page was there. Since BUG-65 the old page stays a moment longer, 1.6 s in all on the P30, so the phone's test failed. Both wait for the new page now.
+
 <a id="bug-65"></a>
 ## 2027-01-01 — "Erase everything" also takes me off the server (BUG-65, 1.0.545, not released)
 

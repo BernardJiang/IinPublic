@@ -13,7 +13,6 @@
     "background-talk-agent.test.ts",
     "block-signal.test.ts",
     "block-status-cache.test.ts",
-    "broadcast-delivery-selection.test.ts",
     "broadcast-selection-sendable.test.ts",
     "broadcast-tag-targeting.test.ts",
     "built-in-comparisons.test.ts",
@@ -353,6 +352,10 @@
       "reason": "uses jest.mock (module mocks stay host-only)"
     },
     {
+      "file": "broadcast-delivery-selection.test.ts",
+      "reason": "needs a DOM test environment"
+    },
+    {
       "file": "broadcast-tag-popularity-store.test.ts",
       "reason": "imports server code"
     },
@@ -642,6 +645,10 @@
     },
     {
       "file": "durable-store-dir.test.ts",
+      "reason": "imports a Node built-in"
+    },
+    {
+      "file": "e2e-companion-pages.test.ts",
       "reason": "imports a Node built-in"
     },
     {

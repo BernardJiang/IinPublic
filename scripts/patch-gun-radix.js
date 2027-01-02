@@ -309,6 +309,34 @@ function patchRfsOneForcedWrite() {
 }
 
 /**
+ * A write that fails takes its half-written copy with it. On a full phone each new try left another one
+ * (up to ~1 MB) until the node's next start, and took the room that small writes still had (BUG-66).
+ */
+function patchRfsNoLeftovers() {
+  const target = path.join(targetRoot, 'node_modules', 'gun', 'lib', 'rfs.js');
+  const marker = 'IinPublic patch (scripts/patch-gun-radix.js): a failed write leaves nothing behind';
+  if (!fs.existsSync(target)) {
+    console.warn(`[patch-gun-radix] ${target} not found — gun not installed yet? skipping.`);
+    return;
+  }
+  let source = fs.readFileSync(target, 'utf8');
+  if (source.includes(marker)) return;
+  const written = `\t\t\tif(err){
+\t\t\t\tif(random === (puts[file]||'').id){ delete puts[file] }
+\t\t\t\treturn cb(err);`;
+  const moved = `\t\t\tmove(tmp, opt.file+'/'+file, function(err, ok){
+`;
+  for (const find of [written, moved]) {
+    if (source.split(find).length !== 2) throw new Error('[patch-gun-radix] rfs.js failure anchor not found; review the installed Gun version.');
+  }
+  source = source
+    .replace(written, () => written.replace('return cb(err);', `fs.unlink(tmp, function(){}); // ${marker}\n\t\t\t\treturn cb(err);`))
+    .replace(moved, () => `${moved}\t\t\t\tif(err){ fs.unlink(tmp, function(){}) }\n`);
+  fs.writeFileSync(target, source);
+  console.log('[patch-gun-radix] failed writes leave nothing behind in', target);
+}
+
+/**
  * The other half: a device whose directory already leaves files out (see above, or killed between a
  * new file and its directory) finds them again. At start the files on disk are compared with the
  * directory, and those it does not name are added. A name marked bad (0) stays out. Records written
@@ -604,6 +632,7 @@ patchStoreAnswered();
 patchRfsWriteOrder();
 patchRfsSync();
 patchRfsOneForcedWrite();
+patchRfsNoLeftovers();
 patchRadiskDirectory();
 patchRadiskLostWrites();
 patchRadiskSplitOrder();

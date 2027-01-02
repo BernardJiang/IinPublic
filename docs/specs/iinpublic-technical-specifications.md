@@ -3103,6 +3103,7 @@ If the relay hub restarts, presence repopulates as users reconnect; peers who al
 - On **send**: client writes message to local Gun (`conversations/<id>/messages/<msgId>`), then notifies peer over WebRTC (envelope may carry Gun path hint or ciphertext).
 - On **receive**: client applies peer update to local Gun; UI reads from Gun subscription (existing `StarGunConversationTransport` paths).
 - WebRTC MUST NOT be the sole copy of conversation history.
+- A device whose storage is full tells the user, and saves what the disk refused once there is space again (phone and desktop node). What it confirmed before stays, however often it starts meanwhile.
 
 **Contrast with superseded experiment:** `docs/TODO-direct-p2p.md` required "message bodies must not persist on the public Gun hub in direct mode" and used in-memory DataChannel storage. That privacy slice is **deprecated** for production. Local Gun persistence on the **device** is required; the hub must not retain copies.
 
